@@ -8,6 +8,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 
+SUBPROCESS_TEXT_ENCODING = "utf-8"
+SUBPROCESS_TEXT_ERRORS = "replace"
+
+
 def _resolve_windows_executable(name: str) -> str | None:
     resolved = shutil.which(str(name or "").strip())
     if not resolved:
@@ -77,6 +81,8 @@ def run_capture_output(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding=SUBPROCESS_TEXT_ENCODING,
+                errors=SUBPROCESS_TEXT_ERRORS,
                 env=run_env,
                 creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
             )
@@ -88,6 +94,8 @@ def run_capture_output(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding=SUBPROCESS_TEXT_ENCODING,
+                errors=SUBPROCESS_TEXT_ERRORS,
                 env=run_env,
                 start_new_session=True,
             )

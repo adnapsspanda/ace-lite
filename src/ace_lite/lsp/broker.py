@@ -83,6 +83,8 @@ class LspDiagnosticsBroker:
                         check=False,
                         capture_output=True,
                         text=True,
+                        encoding="utf-8",
+                        errors="replace",
                         timeout=self._timeout_seconds,
                     )
                 except (OSError, subprocess.TimeoutExpired) as exc:
@@ -199,6 +201,8 @@ class LspDiagnosticsBroker:
                         check=False,
                         capture_output=True,
                         text=True,
+                        encoding="utf-8",
+                        errors="replace",
                         timeout=self._timeout_seconds,
                     )
                 except (OSError, subprocess.TimeoutExpired) as exc:

@@ -33,6 +33,8 @@ def _run_command(command: list[str], *, cwd: Path | None) -> dict[str, Any]:
         check=False,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     return {
         "argv": list(command),
@@ -89,7 +91,8 @@ def _launch_detached_windows_update(
         "        cwd = str(item.get('cwd') or '').strip() or None\n"
         "        log.write('==> ' + ' '.join(argv) + '\\n')\n"
         "        log.flush()\n"
-        "        completed = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)\n"
+        "        completed = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, "
+        "encoding='utf-8', errors='replace', check=False)\n"
         "        if completed.stdout:\n"
         "            log.write(completed.stdout)\n"
         "        if completed.stderr:\n"

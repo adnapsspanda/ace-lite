@@ -2,16 +2,31 @@
 
 The repository uses a `src/` layout, so the test suite adds `src/` to
 `sys.path` once (here) instead of duplicating that setup in every test module.
+
+This file also pins the child-process text encoding. On Windows the default is
+the ANSI code page (GBK on zh-CN), so any test that shells out and reads the
+captured text can fail with ``UnicodeDecodeError`` purely because a report
+contains a non-ASCII byte. That produced a stable-looking baseline of "13
+pre-existing failures" which were really an environment artefact: the same
+suite passes 100% once the encoding is fixed. Pinning it here makes the suite
+platform-independent instead of encoding-dependent.
 """
 
 from __future__ import annotations
 
+import os
 import sys
 import textwrap
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+# Must run before any child process is spawned. ``PYTHONUTF8`` forces UTF-8 mode
+# in the child interpreter, which is what makes ``subprocess`` text capture
+# default to UTF-8 rather than the ANSI code page.
+os.environ.setdefault("PYTHONUTF8", "1")
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SRC_ROOT = _REPO_ROOT / "src"
