@@ -2,13 +2,77 @@ from __future__ import annotations
 
 import hashlib
 import importlib.metadata
+import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any, cast
 
 from ace_lite.parsers.base import ImportEntry, ParseResult, ReferenceEntry, SymbolEntry
 from ace_lite.parsers.languages import detect_language, module_name, normalize_languages
 from ace_lite.parsers.markdown_parser import parse_markdown
+
+PARSER_CACHE_DIR_ENV = "TREE_SITTER_LANGUAGE_PACK_CACHE_DIR"
+
+# Resolved once, at import time, and never re-read afterwards.
+#
+# Why pin it: ``tree_sitter_language_pack`` locates its cache on first use via
+# %LOCALAPPDATA% (Windows) / $HOME (Unix). Any code that rewrites ``os.environ``
+# in-process before that first use -- a test using ``CliRunner(env={"HOME": tmp})``
+# is the common case -- makes the lookup fail, and the failure is sticky: restoring
+# the environment afterwards does not repair it. The engine then silently degrades
+# to zero symbols for every file, which looks like a ranking bug rather than a
+# parser bug. Pinning a private directory at import time removes the coupling.
+_PINNED_PARSER_CACHE_DIR: str = ""
+
+
+def _pin_parser_cache_dir() -> str:
+    """Return a stable cache dir, setting the env var if it was not set."""
+
+    global _PINNED_PARSER_CACHE_DIR
+    if _PINNED_PARSER_CACHE_DIR:
+        return _PINNED_PARSER_CACHE_DIR
+
+    configured = str(os.environ.get(PARSER_CACHE_DIR_ENV) or "").strip()
+    if configured:
+        _PINNED_PARSER_CACHE_DIR = configured
+        return configured
+
+    try:
+        base = Path.home()
+    except Exception:  # pragma: no cover - defensive
+        base = Path(tempfile.gettempdir())
+    cache_dir = base / ".ace-lite" / "tree-sitter-language-pack"
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:  # pragma: no cover - defensive
+        cache_dir = Path(tempfile.gettempdir()) / "ace-lite-tree-sitter-language-pack"
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            return ""
+
+    os.environ[PARSER_CACHE_DIR_ENV] = str(cache_dir)
+    _PINNED_PARSER_CACHE_DIR = str(cache_dir)
+    return _PINNED_PARSER_CACHE_DIR
+
+
+# Last parser-resolution failure, surfaced so "parser unavailable" is never silent.
+_LAST_PARSER_ERROR: str = ""
+
+
+def get_last_parser_error() -> str:
+    """Reason the most recent parser resolution failed, or an empty string."""
+
+    return _LAST_PARSER_ERROR
+
+
+def _record_parser_error(message: str) -> None:
+    global _LAST_PARSER_ERROR
+    _LAST_PARSER_ERROR = str(message or "")
+
+
+_PINNED_PARSER_CACHE_DIR = _pin_parser_cache_dir()
 
 tree_sitter_get_parser: Any | None
 try:
@@ -156,12 +220,23 @@ class TreeSitterEngine:
 
         if get_parser is None:
             self._parsers[language] = None
+            _record_parser_error("tree-sitter-language-pack is not installed")
             return None
+
+        # Ensure the pinned cache dir is in place even if this module was imported
+        # before anything rewrote os.environ.
+        _pin_parser_cache_dir()
 
         try:
             parser = get_parser(language)
-        except Exception:
-            parser = None
+        except Exception as exc:
+            # Do NOT cache the failure: a transient condition (unwritable cache dir,
+            # first-run download failure) must not permanently disable a language for
+            # the life of the process. The reason is recorded so callers can report it
+            # instead of silently returning zero symbols for every file.
+            _record_parser_error(f"{type(exc).__name__}: {exc}")
+            return None
+        _record_parser_error("")
         self._parsers[language] = parser
         return parser
 
@@ -180,7 +255,18 @@ class TreeSitterEngine:
             return self._extract_go(root=root)
         if language == "solidity":
             return self._extract_solidity(root=root)
-        if language in {"rust", "java", "ruby", "php", "kotlin", "swift", "c_sharp", "bash", "lua"}:
+        if language in {
+            "rust",
+            "java",
+            "ruby",
+            "php",
+            "kotlin",
+            "swift",
+            "c_sharp",
+            "bash",
+            "lua",
+            "powershell",
+        }:
             return self._extract_generic_named_declarations(root=root)
         if language in {"c", "cpp"}:
             return self._extract_c_like(root=root)

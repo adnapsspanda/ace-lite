@@ -421,6 +421,20 @@ def _finalize_index(index: dict[str, Any]) -> dict[str, Any]:
     index["languages_covered"] = languages_covered
     index["chunk_cache_contract"] = build_chunk_cache_contract(files)
     index["indexed_at"] = datetime.now(timezone.utc).isoformat()
+
+    # A file whose parser failed keeps an entry (so retrieval can still match on
+    # path/module) but carries no symbols. That used to be invisible: the index
+    # reported a healthy file_count while every symbol list was empty. Aggregate
+    # the failures so a silently degraded parse surface is observable.
+    parse_errors: dict[str, int] = {}
+    for entry in files.values():
+        if not isinstance(entry, dict):
+            continue
+        reason = str(entry.get("parse_error") or "").strip()
+        if reason:
+            parse_errors[reason] = parse_errors.get(reason, 0) + 1
+    index["parse_error_count"] = sum(parse_errors.values())
+    index["parse_errors"] = dict(sorted(parse_errors.items(), key=lambda kv: (-kv[1], kv[0])))
     return index
 
 
