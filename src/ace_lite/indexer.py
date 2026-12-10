@@ -34,6 +34,12 @@ DEFAULT_EXCLUDE_DIRS: set[str] = {
 
 ACEIGNORE_FILENAME = ".aceignore"
 
+# Ignore files consulted in order, lowest priority first. `.aceignore` deliberately
+# wins over `.gitignore`: the repository-specific file is the escape hatch, so it
+# must be able to re-include something git ignores (`!path/`) without the user
+# having to duplicate the entire `.gitignore`.
+IGNORE_FILENAMES: tuple[str, ...] = (".gitignore", ACEIGNORE_FILENAME)
+
 
 def classify_tier(*, path: str, language: str) -> str:
     """Classify a source file as first-party or dependency."""
@@ -79,7 +85,7 @@ def discover_source_files(
         tuple(languages) if languages is not None else None
     )
     suffixes = supported_extensions(enabled_languages)
-    aceignore_patterns = _load_aceignore_patterns(root_path=root_path)
+    aceignore_patterns = _load_ignore_patterns(root_path=root_path)
 
     excluded = _default_exclude_dirs(enabled_languages=enabled_languages)
     if exclude_dirs:
@@ -147,7 +153,7 @@ def update_index(
     )
     excluded_dirs = _default_exclude_dirs(enabled_languages=enabled_languages)
     suffixes = supported_extensions(enabled_languages)
-    aceignore_patterns = _load_aceignore_patterns(root_path=root_path)
+    aceignore_patterns = _load_ignore_patterns(root_path=root_path)
 
     engine = TreeSitterEngine(enabled_languages)
     # Shallow copy: top-level dict + "files" dict are new objects.
@@ -319,25 +325,38 @@ def _iter_source_files(
     return collected
 
 
-def _load_aceignore_patterns(*, root_path: Path) -> list[str]:
-    path = root_path / ACEIGNORE_FILENAME
-    if not path.exists() or not path.is_file():
-        return []
+def _load_ignore_patterns(*, root_path: Path) -> list[str]:
+    """Collect ignore patterns from ``.gitignore`` and ``.aceignore``.
 
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return []
+    Reading ``.gitignore`` is what almost every comparable tool does, and it stops
+    the user from copying paths they already declared for git into a second file
+    just to keep generated output out of the index. ``.aceignore`` is applied last
+    so it can re-include paths with ``!``.
+    """
 
     patterns: list[str] = []
-    for line in text.splitlines():
-        raw = str(line or "").strip()
-        if not raw or raw.startswith("#"):
+    for filename in IGNORE_FILENAMES:
+        path = root_path / filename
+        if not path.exists() or not path.is_file():
             continue
-        normalized = raw.replace("\\", "/")
-        if normalized and normalized not in patterns:
-            patterns.append(normalized)
+
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+
+        for line in text.splitlines():
+            raw = str(line or "").strip()
+            if not raw or raw.startswith("#"):
+                continue
+            normalized = raw.replace("\\", "/")
+            if normalized and normalized not in patterns:
+                patterns.append(normalized)
     return patterns
+
+
+# Backwards-compatible alias: callers and tests still refer to the old name.
+_load_aceignore_patterns = _load_ignore_patterns
 
 
 def _aceignore_match(*, relative_posix_path: str, pattern: str) -> bool:

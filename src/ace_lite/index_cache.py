@@ -543,20 +543,36 @@ def _file_fingerprint(*, path: Path) -> tuple[int, int] | None:
     return max(0, int(mtime_ns)), max(0, int(size_bytes))
 
 
+# Both files change what is indexed, so both must invalidate the cache. Keying only
+# on `.aceignore` meant that editing `.gitignore` -- which the indexer now reads --
+# silently served a stale index.
+_IGNORE_STATE_FILENAMES: tuple[str, ...] = (".gitignore", ".aceignore")
+
+
 def _current_aceignore_state(*, root_dir: str | Path) -> dict[str, Any]:
-    aceignore_path = Path(root_dir).resolve() / ".aceignore"
-    fingerprint = _file_fingerprint(path=aceignore_path)
-    if fingerprint is None:
-        return {
-            "present": False,
-            "mtime_ns": 0,
-            "size_bytes": 0,
-        }
-    return {
-        "present": True,
-        "mtime_ns": int(fingerprint[0]),
-        "size_bytes": int(fingerprint[1]),
-    }
+    """Fingerprint the ignore files that decide what gets indexed."""
+
+    resolved_root = Path(root_dir).resolve()
+    per_file: dict[str, dict[str, Any]] = {}
+    for filename in _IGNORE_STATE_FILENAMES:
+        fingerprint = _file_fingerprint(path=resolved_root / filename)
+        if fingerprint is None:
+            per_file[filename] = {"present": False, "mtime_ns": 0, "size_bytes": 0}
+        else:
+            per_file[filename] = {
+                "present": True,
+                "mtime_ns": int(fingerprint[0]),
+                "size_bytes": int(fingerprint[1]),
+            }
+
+    aceignore_state = dict(per_file.get(".aceignore") or {})
+    aceignore_state["files"] = per_file
+    # Keep the historical top-level shape: downstream caches and reports still read
+    # `present` / `mtime_ns` / `size_bytes` as the `.aceignore` summary.
+    aceignore_state["combined_present"] = any(
+        bool(item.get("present")) for item in per_file.values()
+    )
+    return aceignore_state
 
 
 def _normalize_aceignore_state(value: Any) -> dict[str, Any]:
@@ -565,30 +581,119 @@ def _normalize_aceignore_state(value: Any) -> dict[str, Any]:
             "present": False,
             "mtime_ns": 0,
             "size_bytes": 0,
+            "files": {},
         }
-    try:
-        mtime_ns = int(value.get("mtime_ns", 0) or 0)
-    except (TypeError, ValueError):
-        mtime_ns = 0
-    try:
-        size_bytes = int(value.get("size_bytes", 0) or 0)
-    except (TypeError, ValueError):
-        size_bytes = 0
+
+    def _coerce_int(raw: Any) -> int:
+        try:
+            return max(0, int(raw or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    files: dict[str, dict[str, Any]] = {}
+    raw_files = value.get("files")
+    if isinstance(raw_files, dict):
+        for filename, entry in raw_files.items():
+            if not isinstance(entry, dict):
+                continue
+            files[str(filename)] = {
+                "present": bool(entry.get("present", False)),
+                "mtime_ns": _coerce_int(entry.get("mtime_ns")),
+                "size_bytes": _coerce_int(entry.get("size_bytes")),
+            }
+
     return {
         "present": bool(value.get("present", False)),
-        "mtime_ns": max(0, mtime_ns),
-        "size_bytes": max(0, size_bytes),
+        "mtime_ns": _coerce_int(value.get("mtime_ns")),
+        "size_bytes": _coerce_int(value.get("size_bytes")),
+        # Per-file detail is what makes a `.gitignore` edit invalidate the cache.
+        # Caches written before this field existed normalize to {}, which simply
+        # means the comparison falls back to the `.aceignore` summary.
+        "files": files,
     }
 
 
+def _ignore_files_view(value: Any) -> dict[str, dict[str, Any]]:
+    """Per-file ignore fingerprint, reduced to the files that carry information.
+
+    Two shapes have to compare equal:
+
+    * a cache written before ``.gitignore`` was consulted, which has no per-file
+      data at all (only the top-level ``.aceignore`` summary), and
+    * the current state, which lists every ignore file including the ones that are
+      absent.
+
+    Files that are absent are dropped from the view, so "never recorded" and
+    "recorded as absent" are indistinguishable -- which is exactly right, because
+    neither affects what gets indexed.
+    """
+
+    state = _normalize_aceignore_state(value)
+
+    def _entry(entry: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "present": bool(entry.get("present", False)),
+            "mtime_ns": int(entry.get("mtime_ns", 0) or 0),
+            "size_bytes": int(entry.get("size_bytes", 0) or 0),
+        }
+
+    raw_files = state.get("files")
+    if isinstance(raw_files, dict) and raw_files:
+        per_file = {
+            str(name): _entry(entry)
+            for name, entry in raw_files.items()
+            if isinstance(entry, dict)
+        }
+    else:
+        per_file = {".aceignore": _entry(state)}
+
+    return {name: entry for name, entry in per_file.items() if entry["present"]}
+
+
 def _aceignore_state_matches(*, cache: dict[str, Any], current: dict[str, Any]) -> bool:
-    return _normalize_aceignore_state(cache.get("aceignore")) == _normalize_aceignore_state(
-        current
+    cached_ignore = cache.get("aceignore")
+
+    # A cache with no recorded ignore state cannot prove anything is unchanged, so
+    # it is always treated as stale. This preserves the historical behaviour for
+    # payloads written before ignore fingerprints existed.
+    if not cached_ignore:
+        return False
+
+    cached_view = _ignore_files_view(cached_ignore)
+    current_view = _ignore_files_view(current.get("aceignore"))
+
+    if cached_view != current_view:
+        return False
+    if not cached_view and not current_view:
+        return True
+
+    cached_state = _normalize_aceignore_state(cached_ignore)
+    current_state = _normalize_aceignore_state(current.get("aceignore"))
+    return (
+        cached_state["present"] == current_state["present"]
+        and cached_state["mtime_ns"] == current_state["mtime_ns"]
+        and cached_state["size_bytes"] == current_state["size_bytes"]
     )
 
 
+def _is_ignore_state_path(path: str) -> bool:
+    """True when a changed path is one of the ignore files themselves.
+
+    Handles both a bare ``.aceignore`` and a ``./.aceignore`` prefix without using
+    ``str.lstrip("./")``, which strips any leading ``.`` or ``/`` character and
+    would mangle the filename.
+    """
+
+    normalized = str(path or "").strip().replace("\\", "/").lower()
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
+    return normalized in _IGNORE_STATE_FILENAMES
+
+
 def _aceignore_state_changed(*, cache: dict[str, Any], root_dir: str | Path) -> bool:
-    current = _current_aceignore_state(root_dir=root_dir)
+    # `_aceignore_state_matches` takes whole payloads and reads the "aceignore" key,
+    # so the freshly collected state has to be wrapped rather than passed directly.
+    current = {"aceignore": _current_aceignore_state(root_dir=root_dir)}
     return not _aceignore_state_matches(cache=cache, current=current)
 
 
@@ -911,10 +1016,7 @@ def build_or_refresh_index(
             )
         return cache, {"cache_hit": True, "mode": "cache_only", "changed_files": 0}
 
-    if any(
-        _normalize_changed_path(str(item or "")).lower() == ".aceignore"
-        for item in changed_files_detected
-    ):
+    if any(_is_ignore_state_path(str(item or "")) for item in changed_files_detected):
         if _aceignore_state_changed(cache=cache, root_dir=root_dir):
             payload = build_index(root_dir, languages=languages)
             payload["aceignore"] = dict(aceignore_state)
@@ -931,7 +1033,7 @@ def build_or_refresh_index(
         changed_files_detected = [
             item
             for item in changed_files_detected
-            if _normalize_changed_path(str(item or "")).lower() != ".aceignore"
+            if not _is_ignore_state_path(str(item or ""))
         ]
         if not changed_files_detected:
             cache = _sync_cache_metadata_if_needed(
