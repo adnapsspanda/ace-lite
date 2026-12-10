@@ -7,7 +7,7 @@ from ace_lite.cli_app.docs_links import get_help_template
 from ace_lite.cli_app.output import echo_json
 from ace_lite.cli_app.params import _to_csv_languages, _to_int
 from ace_lite.indexer import build_index
-from ace_lite.parsers.languages import parse_language_csv
+from ace_lite.parsers.languages import DEFAULT_LANGUAGE_PROFILE, parse_language_csv
 from ace_lite.repomap.builder import write_repo_map
 from ace_lite.repomap.ranking import RANKING_PROFILES
 
@@ -30,7 +30,7 @@ def repomap_group() -> None:
 )
 @click.option(
     "--languages",
-    default="python,typescript,javascript,go",
+    default=",".join(DEFAULT_LANGUAGE_PROFILE),
     show_default=True,
     help="Comma-separated language profile.",
 )

@@ -14,7 +14,19 @@ from ace_lite.cli_app.params_option_catalog import (
     RETRIEVAL_PRESET_CHOICES,
 )
 from ace_lite.cli_app.params_option_registry import OptionDescriptor
+from ace_lite.parsers.languages import DEFAULT_LANGUAGE_PROFILE
 from ace_lite.repomap.ranking import RANKING_PROFILES
+
+
+def _default_languages_csv() -> str:
+    """Default index language profile, derived from the parser profile.
+
+    This used to be a hand-written literal that drifted from
+    ``DEFAULT_LANGUAGE_PROFILE`` -- it omitted bash, powershell and tsx, so the
+    CLI silently indexed a narrower language set than the rest of the toolchain
+    assumed. One source of truth removes that class of bug.
+    """
+    return ",".join(DEFAULT_LANGUAGE_PROFILE)
 
 
 def _build_retrieval_preset_help() -> str:
@@ -414,7 +426,7 @@ SHARED_INDEX_OPTION_DESCRIPTORS: tuple[OptionDescriptor, ...] = (
     (
         ("--languages",),
         {
-            "default": "python,typescript,javascript,go,markdown",
+            "default": _default_languages_csv(),
             "show_default": True,
             "help": "Comma-separated index language profile.",
         },

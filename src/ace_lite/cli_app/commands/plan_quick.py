@@ -17,6 +17,7 @@ import click
 
 from ace_lite.cli_app.docs_links import get_help_template
 from ace_lite.cli_app.output import echo_json
+from ace_lite.parsers.languages import DEFAULT_LANGUAGE_PROFILE
 from ace_lite.plan_quick import build_plan_quick
 
 # Help examples for plan quick
@@ -71,7 +72,7 @@ See also:
 )
 @click.option(
     "--languages",
-    default="python,typescript,javascript,go",
+    default=",".join(DEFAULT_LANGUAGE_PROFILE),
     show_default=True,
     help="Comma-separated list of programming languages to index.",
 )
@@ -179,7 +180,7 @@ def run_plan_quick(
     query: str,
     root: str,
     top_k: int = 8,
-    languages: str = "python,typescript,javascript,go",
+    languages: str = ",".join(DEFAULT_LANGUAGE_PROFILE),
     tokenizer_model: str = "gpt-4o-mini",
 ) -> dict:
     """Programmatic entry point for plan_quick.

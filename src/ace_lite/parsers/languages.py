@@ -17,7 +17,24 @@ DEFAULT_LANGUAGE_PROFILE: tuple[str, ...] = (
     "php",
     "solidity",
     "markdown",
+    # Shell and PowerShell are part of the scripting surface of most repos:
+    # acceptance/CI scripts legitimately hold answers that no source file
+    # contains. Leaving "bash" out of the default profile silently filtered
+    # `.sh' out even though EXTENSION_TO_LANGUAGE already mapped it.
+    "bash",
+    "powershell",
 )
+
+# Languages that EXTENSION_TO_LANGUAGE knows about but that are deliberately kept
+# out of DEFAULT_LANGUAGE_PROFILE. Kotlin/Swift/Lua are documented as opt-in only
+# (docs/reference/COMPATIBILITY_MATRIX.md), so the extension map is a superset of
+# the default profile by design.
+#
+# Keeping this explicit is what lets the invariant test distinguish "deliberate
+# opt-in" from "someone added a mapping and forgot the profile" -- the exact drift
+# that made `.sh` files invisible for a whole release.
+OPT_IN_LANGUAGES: frozenset[str] = frozenset({"kotlin", "swift", "lua"})
+
 
 EXTENSION_TO_LANGUAGE: dict[str, str] = {
     ".py": "python",
@@ -45,7 +62,14 @@ EXTENSION_TO_LANGUAGE: dict[str, str] = {
     ".swift": "swift",
     ".sh": "bash",
     ".bash": "bash",
+    ".zsh": "bash",
     ".lua": "lua",
+    # PowerShell: `.ps1' is the CommonJS of Windows automation. `.psm1' and
+    # `.psd1' are modules and manifests; `.ps1xml' is data, not code, so it is
+    # deliberately absent.
+    ".ps1": "powershell",
+    ".psm1": "powershell",
+    ".psd1": "powershell",
     ".md": "markdown",
 }
 
@@ -76,6 +100,10 @@ def normalize_languages(languages: list[str] | tuple[str, ...] | set[str] | None
             value = "typescript"
         elif value in {"golang"}:
             value = "go"
+        elif value in {"ps", "ps1", "pwsh", "powershell"}:
+            value = "powershell"
+        elif value in {"shell", "sh"}:
+            value = "bash"
         if value and value not in normalized:
             normalized.append(value)
 
@@ -113,6 +141,7 @@ def module_name(relative_path: Path, language: str) -> str:
 __all__ = [
     "DEFAULT_LANGUAGE_PROFILE",
     "EXTENSION_TO_LANGUAGE",
+    "OPT_IN_LANGUAGES",
     "detect_language",
     "module_name",
     "normalize_languages",

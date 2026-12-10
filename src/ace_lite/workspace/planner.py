@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ace_lite.parsers.languages import DEFAULT_LANGUAGE_PROFILE as DEFAULT_LANGUAGE_PROFILE_TUPLE
 from ace_lite.plan_quick import build_plan_quick
 from ace_lite.workspace.common import tokenize as _tokenize
 from ace_lite.workspace.evidence import (
@@ -24,9 +25,7 @@ from ace_lite.workspace.summary_index import (
     summary_tokens_for_repo,
 )
 
-DEFAULT_WORKSPACE_LANGUAGES = (
-    "python,typescript,javascript,go,solidity,rust,java,c,cpp,c_sharp,ruby,php,markdown"
-)
+DEFAULT_WORKSPACE_LANGUAGES = ",".join(DEFAULT_LANGUAGE_PROFILE_TUPLE)
 DEFAULT_SUMMARY_TTL_SECONDS = 24 * 60 * 60
 
 

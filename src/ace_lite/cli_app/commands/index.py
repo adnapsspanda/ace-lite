@@ -14,7 +14,7 @@ from ace_lite.indexing_resilience import (
     IndexingResilienceConfig,
     build_index_with_resilience,
 )
-from ace_lite.parsers.languages import parse_language_csv
+from ace_lite.parsers.languages import DEFAULT_LANGUAGE_PROFILE, parse_language_csv
 
 
 @click.command("index", help="Build distilled project index and save as JSON.", epilog=get_help_template("index"))
@@ -32,7 +32,7 @@ from ace_lite.parsers.languages import parse_language_csv
 )
 @click.option(
     "--languages",
-    default="python,typescript,javascript,go,rust,java,c,cpp,c_sharp,ruby,php,markdown",
+    default=",".join(DEFAULT_LANGUAGE_PROFILE),
     show_default=True,
     help="Comma-separated language profile.",
 )

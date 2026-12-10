@@ -5,7 +5,19 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ace_lite.config import resolve_repo_identity
+from ace_lite.parsers.languages import DEFAULT_LANGUAGE_PROFILE
 from ace_lite.utils import normalize_lower_str, normalize_str
+
+
+def _default_languages_csv() -> str:
+    """Single source of truth: the parser profile, not a hand-maintained copy.
+
+    This string used to be a literal that drifted from
+    ``DEFAULT_LANGUAGE_PROFILE``: it omitted ``bash`` and ``tsx``, so an MCP
+    server configured with defaults silently dropped every ``.sh`` and
+    ``.ps1`` file even after the extension map learned about them.
+    """
+    return ",".join(DEFAULT_LANGUAGE_PROFILE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,7 +127,7 @@ class AceLiteMcpConfig:
             default_skills_dir=skills,
             default_languages=normalize_str(
                 os.getenv("ACE_LITE_DEFAULT_LANGUAGES"),
-                default="python,typescript,javascript,go,solidity,rust,java,c,cpp,c_sharp,ruby,php,markdown",
+                default=_default_languages_csv(),
             ),
             config_pack=normalize_str(os.getenv("ACE_LITE_CONFIG_PACK"), default=""),
             tokenizer_model=normalize_str(
