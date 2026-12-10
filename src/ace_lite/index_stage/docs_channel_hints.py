@@ -24,10 +24,22 @@ def extract_code_hints(
     module_scores: dict[str, float] = {}
     symbol_scores: dict[str, float] = {}
 
+    # The document that IS the answer is not a hint about some other file, so it
+    # never appeared in any hint table: path_scores was built only from paths
+    # mentioned *inside* the docs. For a question like "why can the core crate not
+    # be named core", the answer doc tops the evidence list and then got dropped,
+    # because nothing downstream knew docs could be candidates in their own right.
+    doc_path_scores: dict[str, float] = {}
+
     for rank, item in enumerate(evidence):
         base_score = float(item.get("score", 0.0) or 0.0)
         decay = 1.0 / float(rank + 1)
         weight = base_score * decay
+
+        own_path = normalize_path(str(item.get("path", "")))
+        if own_path:
+            doc_path_scores[own_path] = doc_path_scores.get(own_path, 0.0) + weight
+
         blob = " ".join(
             [
                 str(item.get("path", "")),
@@ -106,6 +118,10 @@ def extract_code_hints(
     normalized_path_scores = normalize_score_table(path_scores)
     normalized_module_scores = normalize_score_table(module_scores)
     normalized_symbol_scores = normalize_score_table(symbol_scores)
+    # Kept separate on purpose: "this doc is the answer" and "this doc talks about
+    # that file" are different kinds of evidence and must not be conflated when a
+    # caller decides whether to promote the entry itself.
+    normalized_doc_path_scores = normalize_score_table(doc_path_scores)
 
     return {
         "paths": [item["value"] for item in normalized_path_scores],
@@ -114,6 +130,7 @@ def extract_code_hints(
         "path_scores": normalized_path_scores,
         "module_scores": normalized_module_scores,
         "symbol_scores": normalized_symbol_scores,
+        "doc_path_scores": normalized_doc_path_scores,
         "query_tokens": list(query_tokens),
     }
 

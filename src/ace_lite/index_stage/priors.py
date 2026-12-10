@@ -253,6 +253,26 @@ def apply_candidate_priors(
     if docs_expand_candidates and docs_expand_limit > 0 and files_map:
         injection_weights: dict[str, float] = {}
 
+        # Docs that are themselves the answer. Without this the channel could only
+        # ever surface code referenced *by* a document, never the document -- so a
+        # "why is X like this" question, whose answer is prose, had no path into the
+        # candidate list even with docs_weight at 1.35.
+        doc_path_scores = docs_hints.get("doc_path_scores", [])
+        if isinstance(doc_path_scores, list) and docs_weight > 0.0:
+            for row in doc_path_scores:
+                if not isinstance(row, dict):
+                    continue
+                path = _normalize_path(str(row.get("value") or ""))
+                if not path or path in existing_paths or path not in files_map:
+                    continue
+                score = max(0.0, float(row.get("score", 0.0) or 0.0))
+                if score <= 0.0:
+                    continue
+                weight = docs_weight * score
+                injection_weights[path] = max(
+                    float(injection_weights.get(path, 0.0)), float(weight)
+                )
+
         hint_path_scores = docs_hints.get("path_scores", [])
         if isinstance(hint_path_scores, list) and docs_weight > 0.0:
             for row in hint_path_scores:

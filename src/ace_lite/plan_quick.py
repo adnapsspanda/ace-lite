@@ -1433,3 +1433,177 @@ __all__ = [
     "build_plan_quick_policy_observability",
     "score_plan_quick_rows",
 ]
+from ace_lite.rankers import rank_candidates_hybrid_re2
+def _is_doc_row(row: PlanQuickScoredRow) -> bool:
+    return (
+        str(row.semantic_domain or "").strip() in {"docs", "markdown", "reference"}
+        or str(row.language or "").strip().lower() in _MARKDOWN_LANGUAGES
+    )
+
+
+# Two seats mirrors the existing ensure_docs=2 contract used by the requirement-ID
+# path. One seat is not enough: the top-scoring doc is often a plausible-but-wrong
+# README, and a single reserved slot then converts a retrieval miss into a
+# confident wrong answer.
+_DOC_SEATS = 2
+
+
+def _best_doc_path_from_doc_pool(
+    *,
+    files_map: dict[str, Any],
+    terms: list[str],
+    excluded: set[str],
+) -> list[str]:
+    """Best documents when docs are ranked against other docs, not against code.
+
+    Ranking one pool mixes two incomparable score distributions; a doc that wins
+    its own subset still loses globally to a few hundred source files that happen
+    to share the query's generic words. Scoring the subset separately recovers the
+    signal that pooling destroys.
+    """
+
+    doc_files = {
+        str(path): entry
+        for path, entry in files_map.items()
+        if isinstance(path, str)
+        and isinstance(entry, dict)
+        and str(entry.get("language") or "").strip().lower() in _MARKDOWN_LANGUAGES
+        and path not in excluded
+    }
+    if not doc_files or not terms:
+        return []
+
+    try:
+        ranked = rank_candidates_hybrid_re2(
+            files_map=doc_files,
+            terms=terms,
+            min_score=0,
+            top_n=max(1, min(_DOC_SEATS, len(doc_files))),
+        )
+    except Exception:  # pragma: no cover - rankers must never break planning
+        return []
+
+    paths: list[str] = []
+    for row in ranked:
+        path = str(row.get("path") or "").strip() if isinstance(row, dict) else ""
+        if path and path not in paths:
+            paths.append(path)
+    return paths
+
+
+def _ensure_best_doc_row(
+    *,
+    query: str,
+    files_map: dict[str, Any],
+    terms: list[str],
+    limited_rows: list[PlanQuickScoredRow],
+    top_k: int,
+    query_flags: dict[str, Any],
+) -> list[PlanQuickScoredRow]:
+    """Reserve one seat for the best document on doc-intent queries.
+
+    Only fires when the query reads as documentation-seeking and the doc is
+    competitive with the top code candidate. Without a floor on competitiveness
+    this would smuggle an irrelevant README into every answer, which is the
+    failure mode the original docs penalty was protecting against.
+    """
+
+    if top_k <= 0 or len(limited_rows) < top_k:
+        return limited_rows
+    if any(_is_doc_row(row) for row in limited_rows):
+        return limited_rows
+
+    wants_docs = bool(query_flags.get("doc_sync", False)) or bool(
+        query_flags.get("doc_intent", False)
+    )
+    if not wants_docs:
+        # Plain "why/how" questions are exactly the prose-answer case, so they count.
+        normalized = str(query or "").strip().lower()
+        wants_docs = any(
+            marker in normalized
+            for marker in ("why", "convention", "conventions", "rule", "rules", "documentation", "doc")
+        )
+    if not wants_docs:
+        return limited_rows
+
+    # Score the doc subset on its own. Ranking docs against code in one pool is
+    # what buries them: 284 markdown files have no chance against 300 source files
+    # that each hit the same generic terms, even when the doc is the actual answer.
+    doc_paths = _best_doc_path_from_doc_pool(
+        files_map=files_map,
+        terms=terms,
+        excluded={str(row.path or "") for row in limited_rows},
+    )
+    if not doc_paths:
+        return limited_rows
+
+    seats = max(1, min(_DOC_SEATS, top_k - 1))
+    doc_rows = [
+        PlanQuickScoredRow(
+            path=path,
+            module=str((files_map.get(path) or {}).get("module") or ""),
+            language=str((files_map.get(path) or {}).get("language") or ""),
+            score=0.0,
+            lexical_hits=0,
+            lexical_boost=0.0,
+            intent_boost=0.0,
+            recency_boost=0.0,
+            semantic_domain="docs",
+            fused_score=0.0,
+            labels=("docs",),
+        )
+        for path in doc_paths[:seats]
+    ]
+
+    # Drop the weakest slots rather than growing past top_k, and place docs at the
+    # tail: they earned entry, not precedence over better-scored code.
+    kept = list(limited_rows[: top_k - len(doc_rows)])
+    kept.extend(doc_rows)
+    return kept
+
+
+# An exact filename mention is a deliberate pointer, not an incidental word
+# overlap: the user typed the name of the thing they want.
+#
+# This is an absolute score, deliberately NOT scaled by ``lexical_boost_per_hit``.
+# The default plan_quick path passes 0.0 for that knob, so scaling by it made the
+# boost evaluate to zero exactly where it mattered.
+_EXACT_FILENAME_BOOST = 12.0
+
+# Matches multi-segment names such as check-layout, check_layout, entry.rs.
+_FILENAME_LIKE_RE = re.compile(r"[A-Za-z0-9]+(?:[-_.][A-Za-z0-9]+)+")
+
+
+def _normalize_filename_token(token: str) -> str:
+    """Normalise a query token / filename stem for exact comparison."""
+
+    return re.sub(r"[^a-z0-9]+", "", str(token or "").lower())
+
+
+def _exact_filename_boost(*, path: str, stem_tokens: set[str]) -> float:
+    """Boost files whose stem is named verbatim in the query."""
+
+    if not stem_tokens:
+        return 0.0
+    stem = _normalize_filename_token(Path(str(path or "")).stem)
+    if not stem:
+        return 0.0
+    return _EXACT_FILENAME_BOOST if stem in stem_tokens else 0.0
+
+
+        # A doc-intent query whose answer is prose has no other route into the
+        # window: pure score truncation lets code files fill every slot, so the
+        # answer document is collected, scored, and then silently dropped.
+        #
+        # Measured on "why can the core crate not be named core": the answer doc
+        # ranks 89th of 596 globally but 2nd of 284 when only docs are scored. It is
+        # not irrelevant, it is drowned -- so re-rank the doc subset on its own and
+        # reserve one seat for its winner.
+        limited_rows = _ensure_best_doc_row(
+            query=normalized_query,
+            files_map=files_map,
+            terms=terms,
+            limited_rows=limited_rows,
+            top_k=top_k,
+            query_flags=query_flags,
+        )
