@@ -376,6 +376,17 @@ def _cache_manifest_digest(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def _cache_content_digest(raw: bytes) -> str:
+    """Digest of JSON cache content, insensitive to newline style.
+
+    The cache payload is JSON text; whether it lands on disk as LF or CRLF is not
+    semantic. Hashing the normalised form keeps the memo valid for files written
+    by any platform or by an older writer that used ``Path.write_text`` (which
+    emits CRLF on Windows).
+    """
+    return hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
+
+
 def _load_cache_payload(*, cache_path: Path, schema_version: str) -> dict[str, Any] | None:
     fingerprint = _cache_manifest_fingerprint(cache_path)
     if fingerprint is None:
@@ -390,7 +401,7 @@ def _load_cache_payload(*, cache_path: Path, schema_version: str) -> dict[str, A
             raw_bytes = cache_path.read_bytes()
         except OSError:
             return None
-        if _cache_manifest_digest(raw_bytes) == cached[1]:
+        if _cache_content_digest(raw_bytes) == cached[1]:
             return cached[2]
     try:
         raw = cache_path.read_text(encoding="utf-8")
@@ -407,7 +418,7 @@ def _load_cache_payload(*, cache_path: Path, schema_version: str) -> dict[str, A
         return None
     _INDEX_CANDIDATE_CACHE_MEMORY[memory_key] = (
         fingerprint,
-        _cache_manifest_digest(raw.encode("utf-8")),
+        _cache_content_digest(raw.encode("utf-8")),
         payload,
     )
     return payload
@@ -416,7 +427,11 @@ def _load_cache_payload(*, cache_path: Path, schema_version: str) -> dict[str, A
 def _write_cache_payload(*, cache_path: Path, payload: dict[str, Any]) -> None:
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    cache_path.write_text(raw, encoding="utf-8")
+    raw_bytes = raw.encode("utf-8")
+    # Write bytes, not text: Path.write_text applies newline translation on Windows
+    # (LF -> CRLF). The digest is newline-insensitive, but keeping the file LF-only
+    # makes byte-level diffs and cross-platform checksums comparable too.
+    cache_path.write_bytes(raw_bytes)
     fingerprint = _cache_manifest_fingerprint(cache_path)
     if fingerprint is None:
         _INDEX_CANDIDATE_CACHE_MEMORY.pop(
@@ -426,7 +441,7 @@ def _write_cache_payload(*, cache_path: Path, payload: dict[str, Any]) -> None:
         return
     _INDEX_CANDIDATE_CACHE_MEMORY[
         (str(payload.get("schema_version") or ""), str(cache_path.resolve()))
-    ] = (fingerprint, _cache_manifest_digest(raw.encode("utf-8")), payload)
+    ] = (fingerprint, _cache_content_digest(raw_bytes), payload)
 
 
 def _load_artifact_memory(

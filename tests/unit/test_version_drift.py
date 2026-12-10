@@ -18,9 +18,12 @@ def test_get_version_info_no_drift(monkeypatch) -> None:
     repair_steps = info["repair_steps"]
     assert isinstance(repair_steps, list)
     assert repair_steps
+    # Paths render with "\" on Windows; compare on a normalised form so the
+    # assertion is about the repair command, not the host separator.
+    normalized_steps = [str(step).replace("\\", "/") for step in repair_steps]
     assert any(
         "scripts/update.py --root" in step or "pip install -U ace-lite-engine" in step
-        for step in repair_steps
+        for step in normalized_steps
     )
 
 
