@@ -524,6 +524,10 @@ def test_local_notes_provider_supplement_mode_merges_and_tracks_stats(
         notes_path=notes_path,
         default_limit=5,
         mode="supplement",
+        # Expiry is covered by its own tests; these fixtures use fixed captured_at
+        # dates, so leaving the default TTL on would make the test rot with wall
+        # clock time instead of asserting merge semantics.
+        expiry_enabled=False,
     )
 
     rows = provider.search_compact("fix auth", container_tag="repo:a")
@@ -562,6 +566,7 @@ def test_local_notes_provider_namespace_filter_and_prefer_local_order(
         notes_path=notes_path,
         default_limit=4,
         mode="prefer_local",
+        expiry_enabled=False,
     )
 
     rows = provider.search_compact("fix auth", container_tag="repo:a")
@@ -599,6 +604,7 @@ def test_local_notes_provider_filters_cross_repo_notes_by_notes_path_boundary(
         notes_path=notes_path,
         default_limit=4,
         mode="local_only",
+        expiry_enabled=False,
     )
 
     rows = provider.search_compact("shutdown allowlist")
@@ -630,6 +636,7 @@ def test_local_notes_provider_allows_generic_notes_path_without_repo_boundary_fi
         notes_path=notes_path,
         default_limit=4,
         mode="local_only",
+        expiry_enabled=False,
     )
 
     rows = provider.search_compact("api endpoint 405 post method")
@@ -700,6 +707,7 @@ def test_local_notes_provider_local_only_skips_upstream_fetch(tmp_path: Path) ->
         notes_path=notes_path,
         default_limit=4,
         mode="local_only",
+        expiry_enabled=False,
     )
 
     rows = provider.search_compact("fix local", container_tag="repo:a")
@@ -772,6 +780,7 @@ def test_local_notes_provider_uses_cached_rows_when_file_unchanged(
         notes_path=notes_path,
         default_limit=3,
         mode="local_only",
+        expiry_enabled=False,
     )
 
     first = provider.search_compact("cache me", container_tag="repo:a")

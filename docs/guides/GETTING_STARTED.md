@@ -32,14 +32,20 @@ rg -n "shutdown|allowlist|withdraw" artifacts/demo/repo
 ```bash
 ace-lite doctor
 ace-lite index --root . --output context-map/index.json
-ace-lite plan --query "where is shutdown middleware implemented" --repo myrepo --root . --skills-dir skills --memory-primary none --memory-secondary none
+ace-lite plan --query "where is shutdown middleware implemented" --repo myrepo --root . --skills-dir skills
 ```
 
 Notes:
+- `--memory-primary/--memory-secondary` now default to `none`, so `plan` is fully local and fast
+  out of the box. Memory stays opt-in: pass `--memory-primary mcp` (or `rest`) only after an
+  OpenMemory / Memory Bridge endpoint is actually running, otherwise the stage blocks on
+  connect timeouts and the plan silently degrades to the `plan_quick` fallback.
 - `ace-lite doctor` now reports grouped runtime health including git launch diagnostics and install-drift/version-sync status.
 - `ace-lite self-update --check` shows the recommended upgrade path for the current install mode before changing anything.
 - `ace-lite index` reuses `context-map/index.json` on subsequent runs and can do incremental refresh on git repos.
 - If the full pipeline times out, `ace-lite plan` returns a `plan_quick`-style shortlist automatically.
+- A failing repo plugin no longer aborts the run: hook failures are recorded in
+  `observability.plugin_failures` and the plugin is skipped after 3 consecutive failures.
 
 ## 4) MCP workflow (agent-facing)
 
