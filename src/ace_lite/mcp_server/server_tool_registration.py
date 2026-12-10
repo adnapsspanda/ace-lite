@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import functools
+import inspect
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -34,16 +36,116 @@ MCP_TOOL_DESCRIPTIONS: dict[str, str] = {
 MCP_REGISTERED_TOOL_NAMES: tuple[str, ...] = tuple(MCP_TOOL_DESCRIPTIONS.keys())
 
 
-def _tool(server: FastMCP, name: str):
-    return server.tool(name=name, description=MCP_TOOL_DESCRIPTIONS[name])
+# Renames we will actively suggest when a caller uses a plausible-but-wrong name.
+# ``top_k`` was the documented pitfall: it is silently accepted and ignored, so the
+# caller sees a successful response with 8 results and concludes the parameter is
+# broken. Naming it explicitly turns a silent wrong answer into an actionable error.
+_TOOL_PARAM_ALIASES: dict[str, str] = {
+    "top_k": "top_k_files",
+    "k": "top_k_files",
+    "limit": "top_k_files",
+    "budget": "budget_tokens",
+    "max_tokens": "budget_tokens",
+    "lang": "languages",
+    "language": "languages",
+    "repo_root": "root",
+    "path": "root",
+    "depth": "repomap_neighbor_depth",
+    "neighbors": "repomap_neighbor_limit",
+    "expand": "repomap_expand",
+}
 
 
-def _register_core_tools(*, server: FastMCP, service: AceLiteMcpService) -> None:
-    @_tool(server, "ace_health")
+def _reject_unknown_tool_kwargs(*, tool_name: str, func: Any, kwargs: dict[str, Any]) -> None:
+    """Fail loudly on argument names the tool does not declare.
+
+    FastMCP builds a pydantic model from the signature and ignores undeclared keys
+    (the generated schema has no ``additionalProperties: false``). That makes a
+    typo indistinguishable from a working call, which wastes the caller's time in
+    exactly the way an error message would not.
+    """
+
+    signature = inspect.signature(func)
+    declared = {
+        parameter_name
+        for parameter_name, parameter in signature.parameters.items()
+        if parameter.kind
+        in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        )
+    }
+    unknown = sorted(set(kwargs) - declared)
+    if not unknown:
+        return
+
+    hints: list[str] = []
+    for argument in unknown:
+        suggestion = _TOOL_PARAM_ALIASES.get(argument)
+        if suggestion is None:
+            normalized = argument.replace("-", "_").lower()
+            suggestion = next(
+                (name for name in sorted(declared) if name.lower() == normalized),
+                None,
+            )
+        if suggestion:
+            hints.append(f"{argument!r} is not a parameter of {tool_name}; did you mean {suggestion!r}?")
+
+    detail = "; ".join(hints) if hints else (
+        f"unexpected argument(s) {unknown} for {tool_name}"
+    )
+    raise TypeError(f"{detail} Accepted parameters: {sorted(declared)}")
+
+
+def _install_argument_guard(*, server: FastMCP, tool_funcs: dict[str, Any]) -> None:
+    """Reject undeclared arguments before FastMCP silently drops them.
+
+    Why on the manager rather than on the function: FastMCP validates a call
+    against a pydantic model built from the signature, then invokes the function
+    with only the declared fields. An undeclared key is gone before the function
+    body runs, so the only place that still sees it is ``ToolManager.call_tool``,
+    which receives the raw ``arguments`` payload.
+
+    This matters because ``top_k`` (instead of ``top_k_files``) used to be
+    accepted and ignored: the caller got a successful response with the default 8
+    results and reasonably concluded the parameter was broken.
+    """
+
+    tool_manager = getattr(server, "_tool_manager", None)
+    if tool_manager is None:  # pragma: no cover - defensive
+        return
+
+    original_call_tool = tool_manager.call_tool
+
+    async def guarded_call_tool(name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        func = tool_funcs.get(name)
+        if func is not None:
+            _reject_unknown_tool_kwargs(
+                tool_name=name,
+                func=func,
+                kwargs=dict(arguments or {}),
+            )
+        return await original_call_tool(name, arguments, *args, **kwargs)
+
+    tool_manager.call_tool = guarded_call_tool
+
+
+def _tool(server: FastMCP, name: str, *, registry: dict[str, Any]):
+    def decorator(func: Any) -> Any:
+        registry[name] = func
+        return server.tool(name=name, description=MCP_TOOL_DESCRIPTIONS[name])(func)
+
+    return decorator
+
+
+def _register_core_tools(
+    *, server: FastMCP, service: AceLiteMcpService, registry: dict[str, Any]
+) -> None:
+    @_tool(server, "ace_health", registry=registry)
     def ace_health() -> dict[str, Any]:
         return service.health()
 
-    @_tool(server, "ace_index")
+    @_tool(server, "ace_index", registry=registry)
     def ace_index(
         root: str | None = None,
         languages: str | None = None,
@@ -73,7 +175,7 @@ def _register_core_tools(*, server: FastMCP, service: AceLiteMcpService) -> None
             include_payload=bool(include_payload),
         )
 
-    @_tool(server, "ace_repomap_build")
+    @_tool(server, "ace_repomap_build", registry=registry)
     def ace_repomap_build(
         root: str | None = None,
         languages: str | None = None,
@@ -93,14 +195,14 @@ def _register_core_tools(*, server: FastMCP, service: AceLiteMcpService) -> None
             output_md=output_md,
         )
 
-    @_tool(server, "ace_skills_catalog")
+    @_tool(server, "ace_skills_catalog", registry=registry)
     def ace_skills_catalog(
         root: str | None = None,
         skills_dir: str | None = None,
     ) -> dict[str, Any]:
         return service.skills_catalog(root=root, skills_dir=skills_dir)
 
-    @_tool(server, "ace_plan_quick")
+    @_tool(server, "ace_plan_quick", registry=registry)
     def ace_plan_quick(
         query: str,
         repo: str | None = None,
@@ -136,7 +238,7 @@ def _register_core_tools(*, server: FastMCP, service: AceLiteMcpService) -> None
             include_rows=bool(include_rows),
         )
 
-    @_tool(server, "ace_plan")
+    @_tool(server, "ace_plan", registry=registry)
     def ace_plan(
         query: str,
         repo: str | None = None,
@@ -177,8 +279,10 @@ def _register_core_tools(*, server: FastMCP, service: AceLiteMcpService) -> None
         )
 
 
-def _register_memory_tools(*, server: FastMCP, service: AceLiteMcpService) -> None:
-    @_tool(server, "ace_memory_search")
+def _register_memory_tools(
+    *, server: FastMCP, service: AceLiteMcpService, registry: dict[str, Any]
+) -> None:
+    @_tool(server, "ace_memory_search", registry=registry)
     def ace_memory_search(
         query: str,
         limit: int = 5,
@@ -192,7 +296,7 @@ def _register_memory_tools(*, server: FastMCP, service: AceLiteMcpService) -> No
             notes_path=notes_path,
         )
 
-    @_tool(server, "ace_memory_graph_view")
+    @_tool(server, "ace_memory_graph_view", registry=registry)
     def ace_memory_graph_view(
         db_path: str | None = None,
         fact_handle: str | None = None,
@@ -220,7 +324,7 @@ def _register_memory_tools(*, server: FastMCP, service: AceLiteMcpService) -> No
             root=root,
         )
 
-    @_tool(server, "ace_retrieval_graph_view")
+    @_tool(server, "ace_retrieval_graph_view", registry=registry)
     def ace_retrieval_graph_view(
         query: str,
         repo: str | None = None,
@@ -262,7 +366,7 @@ def _register_memory_tools(*, server: FastMCP, service: AceLiteMcpService) -> No
             max_hops=max_hops,
         )
 
-    @_tool(server, "ace_memory_store")
+    @_tool(server, "ace_memory_store", registry=registry)
     def ace_memory_store(
         text: str,
         namespace: str | None = None,
@@ -286,7 +390,7 @@ def _register_memory_tools(*, server: FastMCP, service: AceLiteMcpService) -> No
             task_id=task_id,
         )
 
-    @_tool(server, "ace_memory_wipe")
+    @_tool(server, "ace_memory_wipe", registry=registry)
     def ace_memory_wipe(
         namespace: str | None = None,
         notes_path: str | None = None,
@@ -294,8 +398,10 @@ def _register_memory_tools(*, server: FastMCP, service: AceLiteMcpService) -> No
         return service.memory_wipe(namespace=namespace, notes_path=notes_path)
 
 
-def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> None:
-    @_tool(server, "ace_feedback_record")
+def _register_feedback_tools(
+    *, server: FastMCP, service: AceLiteMcpService, registry: dict[str, Any]
+) -> None:
+    @_tool(server, "ace_feedback_record", registry=registry)
     def ace_feedback_record(
         query: str,
         selected_path: str,
@@ -321,7 +427,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             max_entries=max_entries,
         )
 
-    @_tool(server, "ace_feedback_stats")
+    @_tool(server, "ace_feedback_stats", registry=registry)
     def ace_feedback_stats(
         repo: str | None = None,
         user_id: str | None = None,
@@ -349,7 +455,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             max_entries=max_entries,
         )
 
-    @_tool(server, "ace_issue_report_record")
+    @_tool(server, "ace_issue_report_record", registry=registry)
     def ace_issue_report_record(
         title: str,
         query: str,
@@ -395,7 +501,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             issue_id=issue_id,
         )
 
-    @_tool(server, "ace_issue_report_list")
+    @_tool(server, "ace_issue_report_list", registry=registry)
     def ace_issue_report_list(
         repo: str | None = None,
         user_id: str | None = None,
@@ -419,7 +525,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             limit=limit,
         )
 
-    @_tool(server, "ace_issue_report_export_case")
+    @_tool(server, "ace_issue_report_export_case", registry=registry)
     def ace_issue_report_export_case(
         issue_id: str,
         root: str | None = None,
@@ -443,7 +549,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             append=append,
         )
 
-    @_tool(server, "ace_issue_report_apply_fix")
+    @_tool(server, "ace_issue_report_apply_fix", registry=registry)
     def ace_issue_report_apply_fix(
         issue_id: str,
         fix_id: str,
@@ -463,7 +569,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             resolved_at=resolved_at,
         )
 
-    @_tool(server, "ace_dev_issue_record")
+    @_tool(server, "ace_dev_issue_record", registry=registry)
     def ace_dev_issue_record(
         title: str,
         reason_code: str,
@@ -499,7 +605,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             issue_id=issue_id,
         )
 
-    @_tool(server, "ace_dev_fix_record")
+    @_tool(server, "ace_dev_fix_record", registry=registry)
     def ace_dev_fix_record(
         reason_code: str,
         repo: str,
@@ -529,7 +635,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             fix_id=fix_id,
         )
 
-    @_tool(server, "ace_dev_issue_from_runtime")
+    @_tool(server, "ace_dev_issue_from_runtime", registry=registry)
     def ace_dev_issue_from_runtime(
         invocation_id: str,
         stats_db_path: str | None = None,
@@ -555,7 +661,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             issue_id=issue_id,
         )
 
-    @_tool(server, "ace_dev_issue_apply_fix")
+    @_tool(server, "ace_dev_issue_apply_fix", registry=registry)
     def ace_dev_issue_apply_fix(
         issue_id: str,
         fix_id: str,
@@ -571,7 +677,7 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
             resolved_at=resolved_at,
         )
 
-    @_tool(server, "ace_dev_feedback_summary")
+    @_tool(server, "ace_dev_feedback_summary", registry=registry)
     def ace_dev_feedback_summary(
         repo: str | None = None,
         user_id: str | None = None,
@@ -589,9 +695,11 @@ def _register_feedback_tools(*, server: FastMCP, service: AceLiteMcpService) -> 
 
 
 def register_mcp_tools(*, server: FastMCP, service: AceLiteMcpService) -> None:
-    _register_core_tools(server=server, service=service)
-    _register_memory_tools(server=server, service=service)
-    _register_feedback_tools(server=server, service=service)
+    registry: dict[str, Any] = {}
+    _register_core_tools(server=server, service=service, registry=registry)
+    _register_memory_tools(server=server, service=service, registry=registry)
+    _register_feedback_tools(server=server, service=service, registry=registry)
+    _install_argument_guard(server=server, tool_funcs=registry)
 
 
 __all__ = [
