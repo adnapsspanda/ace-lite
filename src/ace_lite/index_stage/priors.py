@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ace_lite.index_cache import expand_changed_files_with_reverse_dependencies
@@ -414,7 +414,7 @@ def apply_candidate_priors(
     ):
         for row in rows:
             path = _normalize_path(str(row.get("path") or ""))
-            if not path or not path.startswith("tests/"):
+            if not path or not _is_test_path(path):
                 continue
             previous = float(row.get("score", 0.0) or 0.0)
             updated = max(0.0, previous - tests_penalty)
@@ -431,6 +431,49 @@ def apply_candidate_priors(
                 6,
             )
             tests_penalized_count += 1
+
+    impl_boosted_count = 0
+    impl_boost = max(0.0, float(policy.get("impl_path_boost", 0.0) or 0.0))
+    if (
+        impl_boost > 0.0
+        and tests_penalty > 0.0
+        and policy_source == "auto"
+        and policy_name
+        and policy_name != "bugfix_test"
+        and not _raw_query_mentions_tests(raw_query=str(query or ""))
+        and not _query_terms_mention_tests(query_terms=list(query_terms or []))
+    ):
+        # Symmetric counterpart to the test penalty. A flat subtraction is not
+        # enough on its own: when a test file out-scores the implementation by
+        # more than the penalty, subtracting from the test still leaves it on top
+        # (that is exactly what made the first attempt at this fix a no-op --
+        # crates/session-store/tests/legacy_zstd.rs still ranked #1 with the
+        # implementation at #8). Rewarding implementation bearing paths closes
+        # the gap from the other side.
+        penalised_areas = {
+            _path_area(_normalize_path(str(row.get("path") or "")))
+            for row in rows
+            if _is_test_path(_normalize_path(str(row.get("path") or "")))
+        }
+        penalised_areas.discard("")
+
+        for row in rows:
+            path = _normalize_path(str(row.get("path") or ""))
+            if not path or not _is_implementation_path(path):
+                continue
+            if not penalised_areas or _path_area(path) not in penalised_areas:
+                continue
+            previous = float(row.get("score", 0.0) or 0.0)
+            row["score"] = round(previous + impl_boost, 6)
+            breakdown = row.get("score_breakdown")
+            if not isinstance(breakdown, dict):
+                breakdown = {}
+                row["score_breakdown"] = breakdown
+            breakdown["prior_impl_path_boost"] = round(
+                float(breakdown.get("prior_impl_path_boost", 0.0) or 0.0) + impl_boost,
+                6,
+            )
+            impl_boosted_count += 1
 
     rankers_boosted_count = 0
     rankers_focus_boost = max(
@@ -759,6 +802,61 @@ def _state_hash(*, changed_paths: list[str], seed_paths: list[str]) -> str:
     }
     text = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8", "ignore")).hexdigest()
+
+
+_TEST_PATH_SEGMENTS = frozenset({"test", "tests", "__tests__", "spec", "specs"})
+
+# Directories whose contents are implementation rather than prose or scaffolding.
+# Cargo workspaces keep code under crates/<name>/src, so a plain "starts with src/"
+# check would miss every Rust file in this repo.
+_IMPL_PATH_SEGMENTS = frozenset({"src", "lib", "libs", "pkg", "internal", "app"})
+
+_TEST_NAME_MARKERS = ("test_", "_test", "_tests", "_spec", "conftest", ".test", ".spec")
+
+
+def _is_test_path(path: str) -> bool:
+    """True when ``path`` is test code, by directory segment or filename shape.
+
+    Checking only a leading ``tests/`` prefix silently disabled the whole
+    test-path penalty in Cargo workspaces, where tests live at
+    ``crates/<crate>/tests/...``. The repo root had no ``tests/`` directory at
+    all, so the penalty never fired once while 161 of 592 indexed files were
+    tests.
+    """
+
+    parts = PurePosixPath(path).parts
+    if not parts:
+        return False
+    if _TEST_PATH_SEGMENTS & {part.lower() for part in parts[:-1]}:
+        return True
+
+    # Same-directory test siblings: crates/foo/tests.rs, src/foo_test.py.
+    stem = PurePosixPath(parts[-1]).stem.lower()
+    if stem in {"test", "tests", "conftest", "spec"}:
+        return True
+    return any(marker in stem for marker in _TEST_NAME_MARKERS)
+
+
+def _path_area(path: str) -> str:
+    """Coarse area key: the crate for Cargo workspaces, else the first segment."""
+
+    parts = [part for part in str(path or "").split("/") if part]
+    if not parts:
+        return ""
+    if "crates" in parts:
+        index = parts.index("crates")
+        if index + 1 < len(parts):
+            return f"crates/{parts[index + 1]}"
+    return parts[0]
+
+
+def _is_implementation_path(path: str) -> bool:
+    """True when ``path`` lives in a source directory and is not test code."""
+
+    parts = PurePosixPath(path).parts
+    if not parts or _is_test_path(path):
+        return False
+    return bool(_IMPL_PATH_SEGMENTS & {part.lower() for part in parts[:-1]})
 
 
 def _normalize_path(value: str) -> str:

@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from ace_lite.index_stage.policy import resolve_retrieval_policy
+from ace_lite.index_stage.priors import _is_implementation_path, _is_test_path
 from ace_lite.parsers.languages import parse_language_csv
 from ace_lite.plan_quick_ranking import (
     build_candidate_details,
@@ -160,6 +161,48 @@ _DOC_ENTRYPOINT_BASENAMES: tuple[str, ...] = (
     "index",
     "overview",
 )
+# Path-shape priors for plan_quick. Values mirror the retrieval policy defaults
+# (tests_path_penalty 6.0 / impl_path_boost 2.0) but are applied here because
+# plan_quick ranks on its own fused_score instead of going through
+# apply_candidate_priors.
+_PLAN_QUICK_TEST_PATH_PENALTY = 6.0
+_PLAN_QUICK_IMPL_PATH_BOOST = 2.0
+
+
+def _path_area(path: str) -> str:
+    """Coarse area key for a repo path: the crate, or the top-level directory.
+
+    Used to keep the implementation boost local to the area whose tests were
+    penalised, instead of boosting every src/ file in the repository.
+    """
+
+    parts = [part for part in str(path or "").strip().replace("\\", "/").split("/") if part]
+    if not parts:
+        return ""
+    if "crates" in parts:
+        index = parts.index("crates")
+        if index + 1 < len(parts):
+            return f"crates/{parts[index + 1]}"
+    return parts[0]
+
+
+def _query_is_test_focused(query: str, query_flags: dict[str, Any]) -> bool:
+    """True when the user is explicitly asking about tests.
+
+    Mirrors the guard in ``apply_candidate_priors``: a query that mentions tests
+    must not have test files pushed down, or "where is this tested" stops working.
+    """
+
+    if bool(query_flags.get("test_intent", False)):
+        return True
+    for token in re.findall(r"[a-z0-9_]+", str(query or "").lower()):
+        if token in {"test", "tests", "pytest", "unittest", "spec", "specs"}:
+            return True
+        if token.startswith("test"):
+            return True
+    return False
+
+
 _MARKDOWN_LANGUAGES: frozenset[str] = frozenset({"markdown", "md"})
 _LATEST_DOC_DOMAINS: frozenset[str] = frozenset(
     {"docs", "planning", "repos", "reports", "reference", "markdown"}
@@ -1023,6 +1066,46 @@ def score_plan_quick_rows(
         rows=scored,
         query_flags=query_flags,
     )
+
+    # plan_quick sorts on fused_score and never calls apply_candidate_priors, so the
+    # tests_path_penalty configured in the retrieval policy had no effect on this
+    # entry point at all -- fixing its path matching alone left the ranking
+    # byte-for-byte identical. Apply the same prior here, and only when the query
+    # is not itself about tests.
+    if not _query_is_test_focused(normalized_query, query_flags):
+        # Which crate/area do the penalised test files belong to? The board only
+        # rewards implementation paths that sit in the same area, so a discounted
+        # test does not simply hand its slot to an unrelated src/ file. A blanket
+        # implementation boost did exactly that: it pushed scripts/ and docs/ out
+        # of the window and turned a working layout-stage-gate hit into a miss.
+        penalised_areas = {
+            _path_area(row.path) for row in scored if _is_test_path(row.path)
+        }
+        penalised_areas.discard("")
+
+        adjusted: list[PlanQuickScoredRow] = []
+        for row in scored:
+            if _is_test_path(row.path):
+                adjusted.append(
+                    replace(
+                        row,
+                        fused_score=float(row.fused_score) - _PLAN_QUICK_TEST_PATH_PENALTY,
+                    )
+                )
+            elif (
+                penalised_areas
+                and _is_implementation_path(row.path)
+                and _path_area(row.path) in penalised_areas
+            ):
+                adjusted.append(
+                    replace(
+                        row,
+                        fused_score=float(row.fused_score) + _PLAN_QUICK_IMPL_PATH_BOOST,
+                    )
+                )
+            else:
+                adjusted.append(row)
+        scored = adjusted
     scored.sort(key=lambda row: (-float(row.fused_score), str(row.path)))
     normalized_scored: list[PlanQuickScoredRow] = []
     for row in scored:
