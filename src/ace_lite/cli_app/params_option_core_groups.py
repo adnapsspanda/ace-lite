@@ -17,19 +17,26 @@ SHARED_MEMORY_OPTION_DESCRIPTORS: tuple[OptionDescriptor, ...] = (
     (
         ("--memory-primary",),
         {
-            "default": "mcp",
+            "default": "none",
             "show_default": True,
             "type": click.Choice(["mcp", "rest", "none"], case_sensitive=False),
-            "help": "Primary memory channel.",
+            "help": (
+                "Primary memory channel. Defaults to 'none' so plan/benchmark stay "
+                "fully local and fast; opt in with 'mcp' or 'rest' after starting "
+                "an OpenMemory / Memory Bridge endpoint."
+            ),
         },
     ),
     (
         ("--memory-secondary",),
         {
-            "default": "rest",
+            "default": "none",
             "show_default": True,
             "type": click.Choice(["rest", "mcp", "none"], case_sensitive=False),
-            "help": "Secondary memory channel.",
+            "help": (
+                "Secondary memory channel. Defaults to 'none' for the same reason "
+                "as --memory-primary."
+            ),
         },
     ),
     (
