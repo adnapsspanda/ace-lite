@@ -93,6 +93,7 @@ def build_orchestrator_plan_payload(
         "plugins_loaded": plugins_loaded,
         "plugin_action_log": list(projected["plugin_action_log"]),
         "plugin_conflicts": list(projected["plugin_conflicts"]),
+        "plugin_failures": list(projected["plugin_failures"]),
         "plugin_policy_summary": build_plugin_policy_summary_fn(
             stage_summary=projected["plugin_policy_stage"],
             pipeline_order=pipeline_order,

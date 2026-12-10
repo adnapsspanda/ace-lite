@@ -216,6 +216,26 @@ def apply_slot_contributions(
     }
 
 
+def _drain_hook_failures(hook_bus: HookBus) -> list[dict[str, Any]]:
+    """Pull isolated plugin hook failures off the hook bus.
+
+    ``HookBus`` records failures instead of raising them (see
+    ``ace_lite.pipeline.hooks``). The plugin runtime drains that buffer into
+    ``ctx.state["_plugin_failures"]`` so payloads and benchmark artifacts can
+    surface them without changing any stable stage contract.
+    """
+    drain = getattr(hook_bus, "drain_failures", None)
+    if not callable(drain):
+        return []
+    try:
+        drained = drain()
+    except Exception:  # pragma: no cover - defensive: isolation must never raise
+        return []
+    if not isinstance(drained, list):
+        return []
+    return [dict(item) for item in drained if isinstance(item, dict)]
+
+
 def summarize_slot_policy_events(
     *, slot_summary: dict[str, list[dict[str, Any]]]
 ) -> dict[str, int]:
@@ -352,6 +372,10 @@ class PluginRuntime:
         if slot_summary["conflicts"]:
             ctx.state.setdefault("_plugin_conflicts", []).extend(slot_summary["conflicts"])
 
+        hook_failures = _drain_hook_failures(hook_bus)
+        if hook_failures:
+            ctx.state.setdefault("_plugin_failures", []).extend(hook_failures)
+
         policy_counts = summarize_slot_policy_events(slot_summary=slot_summary)
         policy_stage = ctx.state.setdefault("_plugin_policy_stage", {})
         if isinstance(policy_stage, dict):
@@ -384,6 +408,7 @@ class PluginRuntime:
         tags["slot_policy_warn"] = policy_counts["warn"]
         tags["slot_policy_remote_applied"] = policy_counts["remote_applied"]
         tags["contract_valid"] = contract_valid
+        tags["plugin_failure_count"] = len(hook_failures)
         if contract_error is not None:
             tags["contract_error_code"] = contract_error.error_code
             tags["contract_reason"] = contract_error.reason

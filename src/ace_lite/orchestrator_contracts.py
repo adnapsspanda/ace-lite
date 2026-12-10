@@ -145,6 +145,7 @@ class OrchestratorStateProjection(TypedDict):
     validation: dict[str, Any]
     plugin_action_log: list[dict[str, Any]]
     plugin_conflicts: list[dict[str, Any]]
+    plugin_failures: list[dict[str, Any]]
     plugin_policy_stage: dict[str, Any]
     contract_errors: list[dict[str, Any]]
     agent_loop: dict[str, Any]
@@ -306,6 +307,7 @@ def project_orchestrator_state(
         "validation": validation,
         "plugin_action_log": coerce_mapping_list(state.get("_plugin_action_log")),
         "plugin_conflicts": coerce_mapping_list(state.get("_plugin_conflicts")),
+        "plugin_failures": coerce_mapping_list(state.get("_plugin_failures")),
         "plugin_policy_stage": coerce_mapping(state.get("_plugin_policy_stage")),
         "contract_errors": coerce_mapping_list(state.get("_contract_errors")),
         "agent_loop": coerce_mapping(state.get("_agent_loop")),
