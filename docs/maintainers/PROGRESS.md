@@ -319,3 +319,46 @@ pytest 2979 passed / 5 skipped · gate PASSED · ceilings 7/7
 **零指标收益**，但修掉一个真实用户缺陷（中文提问下文档通道 100% 不开启），并把「输入/输出侧」这条经验补上第三条：**评测集覆盖不到的地方，词表缺陷永远绿。**
 
 探针 5 个，全部调真实谓词；`src/` 只有 policy.py 一处改动。
+
+---
+
+## 2026-12-11 · 评测盲区：冻结集零中文题
+
+```markdown
+## 一句话
+发现整套门禁的结构性盲区：冻结集 20 题全是英文，中文侧任何缺陷永远绿。已补建中文用例集并纳入回归门，验证过会红。
+
+## 指标
+英文：file 18/20 · section 4/10 · symbol 2/9 · answer 4/10 · mrr 0.475476（不变）
+中文：file **3/5**（新基线；修复前 1/5）
+
+## 提交
+本轮 regression_gate.py + cases_zh.py + run_zh_cases.py + 文档
+
+## 门禁
+pytest **2979 passed**（实跑）· gate PASSED（refs/snippet/zh 三模式）· ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### MANAGER 的发现（已验证）
+中文 `strong_doc_markers` 只有 how/why 族，缺 what/which 族——与英文侧完全对称的缺陷换了个语种。修复加 `什么`/`哪些`/`哪个`/`哪一个`（`41b1b22`）。
+
+### 为什么六轮都没发现
+```text
+冻结集 20 道题，中文问句数 = 0
+```
+中文只出现在章节锚点里，从未作为问句出现。**任何以冻结集为准的门，对中文侧缺陷永远放行。**
+
+### 补建与接入
+- `cases_zh.py`：5 题，覆盖同一批文档，刻意独立于 `cases_frozen.py`
+- `run_zh_cases.py`：自己的 runner
+- `regression_gate.py`：`MODES` 加入 `zh` 作为第三模式
+- 前后对比：中文侧 **1/5 → 3/5**
+
+### 已验证会红
+撤销中文标记 → `zh: file_hits regressed 3 -> 1`，门禁立即 FAIL。
+
+### 数字纪律
+我此前文档写「2952 passed」，MANAGER 实测 **2979**。以后引用测试数一律实跑，不抄文档。

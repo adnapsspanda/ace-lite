@@ -31,7 +31,10 @@ ROOT = HERE.parents[1]
 CORPUS_REPO = Path(r"D:\Dev\dsh-rust")
 CORPUS_SHA = "5583019fc913689cfbbca9717e358d2745ca1b2c"
 DEFAULT_BASELINE = HERE / "regression_baseline.json"
-MODES = ("refs", "snippet")
+# `refs`/`snippet` are the frozen English set in two disclosure modes; `zh` is
+# the separate Chinese set. Same comparison logic, different case file, because
+# a language with no questions in the suite has no gate at all.
+MODES = ("refs", "snippet", "zh")
 # Summary counters are plural, per-case fields are singular. Conflating the two
 # silently disabled the per-case half of this gate once already.
 SUMMARY_COLUMNS = (
@@ -84,13 +87,27 @@ def _prepare_corpus(target: Path) -> Path:
 
 
 def _run_mode(corpus: Path, mode: str, output: Path) -> dict[str, Any]:
-    proc = subprocess.run(
-        [sys.executable, "-X", "utf8", str(HERE / "run_gate.py"),
-         str(corpus), str(output), mode],
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-    )
+    if mode == "zh":
+        # The Chinese set has its own runner and its own case file, so adding it
+        # here cannot disturb the English baseline. It exists because the frozen
+        # set holds 20 English questions and zero Chinese ones, which is why a
+        # Chinese word-table defect survived every gate until it was found by
+        # reading the source.
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", str(HERE / "run_zh_cases.py"),
+             str(corpus), str(output)],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+        )
+    else:
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", str(HERE / "run_gate.py"),
+             str(corpus), str(output), mode],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+        )
     if not output.is_file():
         raise SystemExit(
             f"gate run failed for {mode}:\n{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}"
