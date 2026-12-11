@@ -321,6 +321,10 @@ class TreeSitterEngine:
                 return "method"
             if lowered == "function_definition":
                 return "function"
+            # PowerShell / PowerShell-like grammars name a function
+            # `function_statement` with the name in a `function_name` child.
+            if lowered in {"function_statement", "function_definition_statement"}:
+                return "function"
             if lowered == "modifier_definition":
                 return "modifier"
             if lowered == "event_definition":
@@ -339,6 +343,11 @@ class TreeSitterEngine:
             if kind is not None:
                 name_node = node.child_by_field_name("name") if hasattr(node, "child_by_field_name") else None
                 name = self._node_text(name_node).strip() if name_node is not None else ""
+                if not name and node_type == str(getattr(node, "type", "") or "") and \
+                        node_type.lower() in {"function_statement", "function_definition_statement"}:
+                    # `child_by_field_name("name")` is empty for PowerShell; the
+                    # name lives in a `function_name` child node.
+                    name = self._child_text_by_type(node, "function_name")
                 if node_type == "constructor_definition":
                     name = "constructor"
                 if not name:
@@ -579,7 +588,18 @@ class TreeSitterEngine:
             name = self._node_text(name_node).strip() if name_node is not None else ""
             node_kind = kind_for(node_type)
             if node_kind is not None and not name:
+                # Not every grammar exposes a `name` field. PowerShell's
+                # `function_statement` keeps it in a `function_name` child, and
+                # without this the walk found only the type annotations inside
+                # `param(...)`, so a script's real functions were invisible.
+                name = self._child_text_by_type(node, "function_name")
+            if node_kind is not None and not name:
                 name = self._find_identifier_like(node, max_depth=2) or ""
+
+            # A `function_name` node is a name, not a declaration: skip it so it
+            # cannot be recorded a second time as its own symbol.
+            if node_type == "function_name":
+                return
 
             next_scope = scope
             if name and node_kind is not None:
@@ -594,6 +614,18 @@ class TreeSitterEngine:
 
         walk(root, [])
         return symbols, imports, references
+
+    def _child_text_by_type(self, node: Any, child_type: str) -> str:
+        """Text of the first descendant whose node type matches."""
+        if not hasattr(node, "children"):
+            return ""
+        for child in node.children:
+            if str(getattr(child, "type", "") or "") == child_type:
+                return self._node_text(child).strip()
+            found = self._child_text_by_type(child, child_type)
+            if found:
+                return found
+        return ""
 
     def _find_identifier_like(self, node: Any, *, max_depth: int) -> str | None:
         """Find a reasonable identifier-like name within a node.
