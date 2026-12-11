@@ -362,3 +362,93 @@ pytest **2979 passed**（实跑）· gate PASSED（refs/snippet/zh 三模式）�
 
 ### 数字纪律
 我此前文档写「2952 passed」，MANAGER 实测 **2979**。以后引用测试数一律实跑，不抄文档。
+
+---
+
+## 2026-12-11 · 第 4 轮（中文侧真正缺的是分词，不是词表）
+
+```markdown
+## 一句话
+`zh-which-directory-each-stage` 走 general 的表象下藏着更根本的问题：**中文查询
+`extract_terms` 返回空列表**。10 道中文问句里 4 道零词元、6 道零中文词，全靠写死的
+英文复合短语表硬撑。试修（CJK bigram 进查询词元）被证伪为严重回归，未改生产代码。
+
+## 指标
+file 18/20 · section 4/10 · symbol 2/9 · answer 4/10 · mrr 0.475476（不变）
+zh 3/5（不变，保持基线）
+
+## 提交
+3e94c23 test(retrieval): the Chinese missing piece is tokenisation, not the word table
+
+## 门禁
+pytest 2979 passed / 5 skipped（实跑）· gate PASSED（refs 18/4/2/4 · snippet 18/3/2/3 · zh 3/5）· ceilings 7/7
+
+## 需要人类决定
+中文查询分词需要「只对复合短语表未覆盖的查询补 CJK 词元」这类新机制，
+而不是 naive bigram（已证伪）。要不要立这个项，属设计决策。
+```
+
+### 本轮做了什么
+
+**1. 三门实跑** — pytest 2979、gate PASSED（含第三个 `zh` 模式 3/5）、ceilings 7/7。
+
+**我自己复核了「中文门会红」**，不采信报告：签出 `0a554c6` 的 policy.py → `zh 3/5 → 1/5`，门禁逐题报丢失。**这条成立。**
+
+**2. `目录` 的 code_intent 不对称：是真缺陷，但改了零收益**
+
+实测 4/4 组语言翻转路由：
+
+```text
+目录: zh=general(code=True)  en=doc_intent(code=False)
+文件: zh=general(code=True)  en=doc_intent(code=False)
+路径: zh=general(code=True)  en=doc_intent(code=False)
+模块: zh=general(code=True)  en=doc_intent(code=False)
+```
+
+中文 10 个通用名词全在表里，英文对应词全不在。标注证据：`目录` 的英文形态出现在**文档题** `doc-session-store-naming`，`函数` 出现在代码题 `subagent-delegation-digest`。
+
+**我改了真实代码让门禁裁决**：移除 `目录` → 路由 `general→doc_intent` 修正成功，但 **file 仍 3/5，零收益**。按 CHARTER 已回滚，**生产代码零改动**。
+
+**3. 找到真正根因：中文查询分词缺失**
+
+```
+每个阶段哪些目录被允许存在   -> extract_terms = []      <<< 空
+检索里有什么规则             -> extract_terms = []      <<< 空
+会话存储在哪里实现           -> extract_terms = []      <<< 空
+哪些依赖方向在 crate 之间…    -> ['crate']               (只一个英文词)
+```
+
+`re.findall(r"[a-z0-9_]+")` 对中文抽不出词元。中文能检索全靠写死的复合短语表（`"文档通道"→docs_channel`）。**这是 M3 修过的同一缺陷的另一半**：M3 只给章节加了 CJK bigram，查询词元从没加。
+
+**4. 试修被证伪**
+
+按 M3 形状给查询加 CJK bigram（走真实 `add_token` 规则），跑真实入口：
+
+| | 修复前 | 修复后 |
+| --- | ---: | ---: |
+| zh file | **3/5** | **1/5** |
+
+丢 `zh-what-crates-exist`（名次 7→0）和 `zh-why-core-cannot-be-named-core`（名次 2→0）。
+
+**原因有诊断价值**：中文 bigram 在 1825 章节里到处都有（IDF 极低），却挤占 16 词配额，把原本有效的英文词（`worktree_prior`、`index_cache`）挤出/压低。**这与停用词污染同一种病，只是从英文功能词换成了中文 bigram。**
+
+**探针可靠性**：第一版直接 append 绕过了 `_STOPWORDS`/去重/上限，我按真实 `add_token` 重写并重跑，**结果完全一致**，证明回归不是探针造成的。
+
+**5. 两题分层（都不是词表能解决）**
+
+| 题 | 路由 | 深度 |
+| --- | --- | --- |
+| `zh-which-directory-each-stage` | general（`目录` 挡） | **词元层**：`extract_terms=[]` |
+| `zh-how-does-docs-channel-load` | doc_intent ✅（8 条证据） | **排序层**：无截断名次 83 |
+
+**6. 第三处缺陷：找到了，但形状不同于预期**
+
+lead 猜「截断变体在中文侧有对称问题」。实测更严重：**不是截断变体，是整个中文查询分词缺失。**
+
+而且它有更强的隐蔽性：**复合短语表让 6/10 中文题"看起来能工作"，所以不查词元列表就发现不了另外 4 道是零词元。局部兜底掩盖整体缺陷。**
+
+### 结论
+
+**本轮无指标进展**（英文件 18/20、中文 3/5 均不变，生产代码零改动）。产出是：把「中文缺词表」这个判断**推进到更根本的层次**（缺分词，不是缺词），并**证伪了一条看似合理的修法**（naive CJK bigram 严重回归），同时说明了两题的真实缺口分层。
+
+新增探针 6 个，全部调真实入口/真实谓词。
