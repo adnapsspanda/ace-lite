@@ -5,10 +5,44 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+import re
+
 from ace_lite.explainability import build_selection_reason
 from ace_lite.scoring_config import (
     resolve_chunk_scoring_config,
 )
+
+
+def _symbol_tokens(*names: str) -> set[str]:
+    """Split symbol names into lowercase word tokens.
+
+    ``reap_child`` -> {reap, child}; ``McpClient.Child`` -> {mcpclient, child};
+    ``CloseOutcome::RefusedActiveTurn`` -> {closeoutcome, refusedactiveturn}.
+    ``_``, ``.``, ``::``, ``/`` and whitespace are boundaries; camelCase humps
+    are boundaries too, so ``McpClient`` also yields ``mcp`` and ``client``.
+    """
+    tokens: set[str] = set()
+    for name in names:
+        # `[._:/\s]` -- note the single backslash. A doubled one inside a raw
+        # string means "backslash or letter s", which split `Close` into
+        # `Clo` + `eOutcome`.
+        for part in re.split(r"[._:/\s]+", str(name or "")):
+            part = part.strip()
+            if not part:
+                continue
+            tokens.add(part.lower())
+            # Split camelCase / PascalCase BEFORE lowercasing: lowercasing
+            # first erases the humps and `McpClient` would stay one token.
+            # The lookbehind/lookahead pair keeps acronym runs together, so
+            # `RefusedActiveTurn` splits into three words rather than shredding
+            # `Close` into `clo` + `e`.
+            for piece in re.findall(
+                r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z0-9]+|[A-Z]+", part
+            ):
+                piece = piece.lower()
+                if piece:
+                    tokens.add(piece)
+    return tokens
 
 
 def score_chunk_candidate(
@@ -63,6 +97,7 @@ def score_chunk_candidate(
     qualified_lower = qualified_name.lower()
     name_lower = name.lower()
     signature_lower = signature.lower()
+    symbol_tokens = _symbol_tokens(qualified_name, name)
 
     for term in [str(item).strip().lower() for item in terms if str(item).strip()]:
         # Path matching
@@ -75,8 +110,13 @@ def score_chunk_candidate(
             score += module_match
             breakdown["module"] += module_match
 
-        # Symbol matching
-        if term in (qualified_lower, name_lower):
+        # Symbol matching. Exact requires the term to BE a token of the symbol
+        # name, or to equal the whole name — not merely to be a substring of it:
+        # a raw substring test let `child` count as exact for `McpClient.Child`
+        # while `reap_child` -- whose name is built from the query's own words --
+        # scored below it. Matching the whole name keeps a query that names the
+        # symbol outright ("process_user") on the exact weight.
+        if term in symbol_tokens or term in (qualified_lower, name_lower):
             score += symbol_exact
             breakdown["symbol"] += symbol_exact
         elif term in qualified_lower or term in name_lower:
