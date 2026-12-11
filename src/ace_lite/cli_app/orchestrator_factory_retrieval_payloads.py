@@ -8,6 +8,84 @@ from ace_lite.cli_app.orchestrator_factory_payload_core import (
     CanonicalFieldSpec,
     build_canonical_payload,
 )
+from ace_lite.scoring_config import (
+    BM25_B,
+    BM25_K1,
+    BM25_PATH_PRIOR_FACTOR,
+    BM25_SCORE_SCALE,
+    BM25_SHORTLIST_FACTOR,
+    BM25_SHORTLIST_MIN,
+    HEUR_CONTENT_CAP,
+    HEUR_CONTENT_IMPORT_FACTOR,
+    HEUR_CONTENT_SYMBOL_FACTOR,
+    HEUR_DEPTH_BASE,
+    HEUR_DEPTH_FACTOR,
+    HEUR_IMPORT_CAP,
+    HEUR_IMPORT_FACTOR,
+    HEUR_MODULE_CONTAINS,
+    HEUR_MODULE_EXACT,
+    HEUR_MODULE_TAIL,
+    HEUR_PATH_CONTAINS,
+    HEUR_PATH_EXACT,
+    HEUR_SYMBOL_EXACT,
+    HEUR_SYMBOL_PARTIAL_CAP,
+    HEUR_SYMBOL_PARTIAL_FACTOR,
+    HYBRID_RRF_K_DEFAULT,
+    HYBRID_SHORTLIST_FACTOR,
+    HYBRID_SHORTLIST_MIN,
+)
+
+# Scoring and fusion knobs that the factory does not expose as flat CLI keywords.
+# They are still part of ``RetrievalConfig``, so a caller may legitimately set
+# them through ``retrieval_config={...}``.  Dropping them here silently reset the
+# value to the model default, which is how an explicit ``multi_channel_rrf_enabled
+# = True`` used to arrive as ``False``.  Each entry is ``(field, default)`` and
+# the default must stay identical to the ``RetrievalConfig`` field default.
+_GROUP_ONLY_RETRIEVAL_FIELDS: tuple[tuple[str, object], ...] = (
+    ("hybrid_re2_shortlist_min", HYBRID_SHORTLIST_MIN),
+    ("hybrid_re2_shortlist_factor", HYBRID_SHORTLIST_FACTOR),
+    ("bm25_k1", BM25_K1),
+    ("bm25_b", BM25_B),
+    ("bm25_score_scale", BM25_SCORE_SCALE),
+    ("bm25_path_prior_factor", BM25_PATH_PRIOR_FACTOR),
+    ("bm25_shortlist_min", BM25_SHORTLIST_MIN),
+    ("bm25_shortlist_factor", BM25_SHORTLIST_FACTOR),
+    ("heur_path_exact", HEUR_PATH_EXACT),
+    ("heur_path_contains", HEUR_PATH_CONTAINS),
+    ("heur_module_exact", HEUR_MODULE_EXACT),
+    ("heur_module_tail", HEUR_MODULE_TAIL),
+    ("heur_module_contains", HEUR_MODULE_CONTAINS),
+    ("heur_symbol_exact", HEUR_SYMBOL_EXACT),
+    ("heur_symbol_partial_factor", HEUR_SYMBOL_PARTIAL_FACTOR),
+    ("heur_symbol_partial_cap", HEUR_SYMBOL_PARTIAL_CAP),
+    ("heur_import_factor", HEUR_IMPORT_FACTOR),
+    ("heur_import_cap", HEUR_IMPORT_CAP),
+    ("heur_content_symbol_factor", HEUR_CONTENT_SYMBOL_FACTOR),
+    ("heur_content_import_factor", HEUR_CONTENT_IMPORT_FACTOR),
+    ("heur_content_cap", HEUR_CONTENT_CAP),
+    ("heur_depth_base", HEUR_DEPTH_BASE),
+    ("heur_depth_factor", HEUR_DEPTH_FACTOR),
+    ("multi_channel_rrf_enabled", False),
+    ("multi_channel_rrf_k", HYBRID_RRF_K_DEFAULT),
+    ("multi_channel_rrf_pool_cap", 0),
+    ("multi_channel_rrf_code_cap", 0),
+    ("multi_channel_rrf_docs_cap", 0),
+    ("multi_channel_rrf_memory_cap", 0),
+)
+
+
+def _build_group_only_retrieval_specs(
+    retrieval_group: dict[str, Any],
+) -> tuple[CanonicalFieldSpec, ...]:
+    return tuple(
+        CanonicalFieldSpec(
+            (field,),
+            default,
+            default,
+            ((retrieval_group, ((field,),)),),
+        )
+        for field, default in _GROUP_ONLY_RETRIEVAL_FIELDS
+    )
 
 
 def build_retrieval_payload(
@@ -238,6 +316,7 @@ def build_retrieval_payload(
                     ),
                 ),
             ),
+            *_build_group_only_retrieval_specs(retrieval_group),
         ),
     )
 
