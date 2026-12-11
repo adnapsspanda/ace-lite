@@ -386,6 +386,10 @@ pytest 2979 passed / 5 skipped（实跑）· gate PASSED（refs 18/4/2/4 · snip
 ## 需要人类决定
 中文查询分词需要「只对复合短语表未覆盖的查询补 CJK 词元」这类新机制，
 而不是 naive bigram（已证伪）。要不要立这个项，属设计决策。
+
+另：`test_runtime_fingerprint_stays_within_budget_on_large_dirty_repo` 是时序敏感测试，
+全量跑时偶尔超 2000ms 预算而红（单跑连过 3 次、全量复跑自愈，本轮 src/tests 零改动）。
+要不要让它容忍机器抖动，属独立议题。
 ```
 
 ### 本轮做了什么

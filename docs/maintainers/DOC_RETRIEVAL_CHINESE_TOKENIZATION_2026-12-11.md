@@ -118,6 +118,26 @@ lead 猜的是「`extract_terms` 截断变体在中文侧有对称问题」。�
 - 新增探针 6 个，全部调用真实入口/真实谓词
 - 本轮**无指标进展**：中文 3/5 保持，英文件 18/20 保持
 
+## 7.1 一处发现：跑门 1 时出现过的时序抖动（已记录，未处置）
+
+第一次全量复跑出现 **1 failed**：
+
+```text
+FAILED tests/integration/test_runtime_fingerprint_large_repo.py
+       ::test_runtime_fingerprint_stays_within_budget_on_large_dirty_repo
+1 failed, 2978 passed, 5 skipped
+```
+
+查证结论：**时序敏感测试，与代码正确性无关，且非本轮引入**。
+
+- 该测试断言 `fingerprint.elapsed_ms <= 2000.0`，并在内部 `git init` + 160 个文件 + 96 处改动，靠真实 `git subprocess` 计时；
+- 全量套件并行跑时机器负载高，偶尔越过 2000ms 预算；
+- **单跑连续 3 次全过**（14.22s / 13.64s / 8.03s），全量复跑也 2979 passed 自愈；
+- 本轮对 `src/`、`tests/` **零 diff**（`git diff --stat 34d8188..HEAD -- src/ tests/` 为空），所以该失败不可能由本轮改动引入。
+
+**没有去改这个测试。** 它是时间预算测试，改断言等于降低它的价值；正确处置是让它容忍机器抖动，那是独立议题，不属于本轮授权范围。记在这里供后续决定。
+
+
 ## 8. 需要人类决定 / 后续方向
 
 1. **中文查询分词**需要新机制，且不能是 naive bigram（已证伪）。可行方向：只对「复合短语表未覆盖」的查询补 CJK 词元（避免稀释已达标的信号）——但这需要先有判断"是否已覆盖"的规则，属设计决策。
