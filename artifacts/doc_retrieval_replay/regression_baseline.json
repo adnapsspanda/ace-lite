@@ -4,19 +4,19 @@
     "refs": {
       "summary": {
         "n_cases": 20,
-        "file_hits": 16,
+        "file_hits": 18,
         "file_n": 20,
-        "file_rate": 0.8,
+        "file_rate": 0.9,
         "section_hits": 4,
         "section_n": 10,
         "section_rate": 0.4,
         "symbol_hits": 2,
         "symbol_n": 9,
         "symbol_rate": 0.222222,
-        "answer_visible": 3,
+        "answer_visible": 4,
         "answer_n": 10,
-        "answer_rate": 0.3,
-        "mrr": 0.400476,
+        "answer_rate": 0.4,
+        "mrr": 0.475476,
         "passed": 5
       },
       "rows": [
@@ -60,7 +60,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "what rejects an approval response whose argument digest changed after the request was raised",
-          "tokens_used": 240.0
+          "tokens_used": 326.0
         },
         {
           "case_id": "jsonl-tail-policy",
@@ -88,11 +88,11 @@
         {
           "case_id": "subagent-delegation-digest",
           "file_hit": true,
-          "file_rank": 2,
+          "file_rank": 1,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
-          "symbol_rank": 3,
+          "symbol_rank": 1,
           "answer_visible": false,
           "missing_facts": [],
           "notes": [],
@@ -104,7 +104,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "which function builds the digest that binds a subagent delegation to its summary and workspace",
-          "tokens_used": 213.0
+          "tokens_used": 214.0
         },
         {
           "case_id": "mcp-child-reaping",
@@ -167,7 +167,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 189.0
+          "tokens_used": 349.0
         },
         {
           "case_id": "cli-entry-assembly",
@@ -299,8 +299,8 @@
         },
         {
           "case_id": "doc-crate-inventory",
-          "file_hit": false,
-          "file_rank": 0,
+          "file_hit": true,
+          "file_rank": 3,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -346,8 +346,8 @@
         },
         {
           "case_id": "doc-dependency-direction",
-          "file_hit": false,
-          "file_rank": 0,
+          "file_hit": true,
+          "file_rank": 3,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -367,7 +367,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "which dependency directions between crates are allowed",
-          "tokens_used": 447.0,
+          "tokens_used": 251.0,
           "refs_readback": {
             "case_id": "doc-dependency-direction",
             "file_hit": false,
@@ -441,15 +441,13 @@
         {
           "case_id": "doc-stage-gate",
           "file_hit": true,
-          "file_rank": 6,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
           "symbol_rank": 0,
-          "answer_visible": false,
-          "missing_facts": [
-            "stage"
-          ],
+          "answer_visible": true,
+          "missing_facts": [],
           "notes": [
             "no_matching_section_for_answer_check"
           ],
@@ -461,27 +459,25 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "which directory is allowed to exist at each stage of the migration",
-          "tokens_used": 544.0,
+          "tokens_used": 619.0,
           "refs_readback": {
             "case_id": "doc-stage-gate",
-            "file_hit": false,
+            "file_hit": true,
             "file_rank": 0,
-            "section_hit": false,
+            "section_hit": true,
             "section_rank": 0,
-            "symbol_hit": false,
+            "symbol_hit": true,
             "symbol_rank": 0,
-            "answer_visible": false,
-            "missing_facts": [
-              "stage"
-            ],
+            "answer_visible": true,
+            "missing_facts": [],
             "notes": [
-              "no_chunk"
+              "refs_range_read"
             ],
-            "requires_section": true,
+            "requires_section": false,
             "requires_answer": true,
             "requires_symbol": false,
             "symbol_diagnostics": [],
-            "pass": false
+            "pass": true
           },
           "answer_source": "refs_readback"
         },
@@ -619,7 +615,7 @@
           "group": "negative",
           "disclosure": "refs",
           "query": "what is ace-lite usage",
-          "tokens_used": 596.0,
+          "tokens_used": 520.0,
           "refs_readback": {
             "case_id": "negative-weak-doc-single-evidence",
             "file_hit": false,
@@ -695,9 +691,9 @@
     "snippet": {
       "summary": {
         "n_cases": 20,
-        "file_hits": 16,
+        "file_hits": 18,
         "file_n": 20,
-        "file_rate": 0.8,
+        "file_rate": 0.9,
         "section_hits": 3,
         "section_n": 10,
         "section_rate": 0.3,
@@ -707,7 +703,7 @@
         "answer_visible": 3,
         "answer_n": 10,
         "answer_rate": 0.3,
-        "mrr": 0.400476,
+        "mrr": 0.475476,
         "passed": 5
       },
       "rows": [
@@ -751,7 +747,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "what rejects an approval response whose argument digest changed after the request was raised",
-          "tokens_used": 1118.0
+          "tokens_used": 1147.0
         },
         {
           "case_id": "jsonl-tail-policy",
@@ -777,11 +773,11 @@
         {
           "case_id": "subagent-delegation-digest",
           "file_hit": true,
-          "file_rank": 2,
+          "file_rank": 1,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
-          "symbol_rank": 2,
+          "symbol_rank": 1,
           "answer_visible": false,
           "missing_facts": [],
           "notes": [],
@@ -793,7 +789,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which function builds the digest that binds a subagent delegation to its summary and workspace",
-          "tokens_used": 1185.0
+          "tokens_used": 1155.0
         },
         {
           "case_id": "mcp-child-reaping",
@@ -856,7 +852,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 943.0
+          "tokens_used": 1149.0
         },
         {
           "case_id": "cli-entry-assembly",
@@ -944,8 +940,8 @@
         },
         {
           "case_id": "doc-crate-inventory",
-          "file_hit": false,
-          "file_rank": 0,
+          "file_hit": true,
+          "file_rank": 3,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -969,8 +965,8 @@
         },
         {
           "case_id": "doc-dependency-direction",
-          "file_hit": false,
-          "file_rank": 0,
+          "file_hit": true,
+          "file_rank": 3,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -990,7 +986,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "which dependency directions between crates are allowed",
-          "tokens_used": 1191.0
+          "tokens_used": 1161.0
         },
         {
           "case_id": "doc-lib-rs-rules",
@@ -1020,7 +1016,7 @@
         {
           "case_id": "doc-stage-gate",
           "file_hit": true,
-          "file_rank": 6,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -1040,7 +1036,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "which directory is allowed to exist at each stage of the migration",
-          "tokens_used": 1195.0
+          "tokens_used": 1196.0
         },
         {
           "case_id": "mixed-core-naming-and-impl",

@@ -211,3 +211,47 @@ LOSS  negative-weak-doc-single-evidence section  + answer
 
 探针 5 个全部可独立复跑，`src/` 与 `tests/` 零 diff。
 
+---
+
+## 2026-12-11 · 突破 2：疑问词表缺失
+
+```markdown
+## 一句话
+三道文档题失败的全部原因是问句以 `what`/`which` 开头，而文档标记表只收了 `how`/`why`。补齐后 file 18/20。
+
+## 指标
+file 16/20 → **18/20** · section 4/10（不变）· symbol 2/9（不变）· answer 3/10 → **4/10** · mrr 0.400476 → **0.475476**
+
+## 提交
+本轮的 policy.py + test_policy_question_words.py
+
+## 门禁
+pytest 2952 passed · gate PASSED · ceilings 7/7
+
+## 需要人类决定
+无（剩 2 题：doc-lib-rs-rules 被 source 门控锁着；layout-stage-gate 属 RANK_GAP）
+```
+
+### 怎么找到的
+
+MANAGER 的分层表有矛盾：`doc-crate-inventory` 章节全池第 15、文件第 158。探针发现三道题的 `docs_weight=0.0`——文档通道整个是关的。
+
+对比问法：`why can the core crate...` → doc_intent（命中），`what crates exist...` → general（失败）。
+
+`strong_doc_markers` 里有 `"how "`、`"why "`，**没有 `"what "`、`"which "`**。四道失败题里三道以这两个词开头。
+
+### 修复
+标记表加入 `"what "`、`"which "`。定位类、缺陷类、`code_intent` 守卫全部保留。
+
+### 测量教训（本轮第二次踩）
+先写了个「模拟路由」探针，测出 file 18 零回退——**但探针基线是 15，真实是 16**。探针自己实现路由、不产生 `source` 字段，绕开了 prior 差异。
+改为「直接改真实谓词，让回归门裁决」，真实路径确认 18/20。
+**结论：任何重写路由逻辑的探针都不可信。**
+
+### 两次突破的共性
+| 突破 | 缺陷位置 |
+| --- | --- |
+| 停用词污染 | 查询**输出**侧（功能词进了 BM25） |
+| 疑问词缺失 | 查询**输入**侧（词表缺词） |
+
+前六轮 14 种手段全在中间层调，没人检查查询词进出两头。

@@ -588,6 +588,11 @@ def resolve_retrieval_policy(
             for token in (
                 "how ",
                 "why ",
+                # "what"/"which" are the same kind of question word as
+                # "how"/"why"; three docs questions reached the channel
+                # only because they started with one of those two.
+                "what ",
+                "which ",
                 "architecture",
                 "design",
                 "mechanism",
