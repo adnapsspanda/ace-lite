@@ -6,9 +6,15 @@ but with two lost hits:
     snippet mcp-child-reaping    lost symbol_hit
     snippet legacy-zstd-decode   lost file_hit
 
-Two changes are in the tree: the narrow routing predicate (policy.py) and the
+Two changes were in the tree: the narrow routing predicate (policy.py) and the
 priors gating fix (priors.py). Each is applied alone to see which one costs the
 hits, so the answer is measured rather than argued.
+
+The narrow-routing arm is now retired: `patch_narrow_routing.py` was removed in
+f8228f6 once this question was settled (KNOWN_CEILINGS 3.2 -- applied alone it
+flips one question, zero gain and zero regression on the frozen set). The arm is
+skipped when the patch is absent so this probe stays runnable; the baseline arm
+still measures and still matters.
 """
 
 from __future__ import annotations
@@ -87,10 +93,13 @@ def main(argv: list[str]) -> int:
         return 2
     out_path = Path(argv[1])
 
-    # Current tree state, to restore afterwards.
+    # Current tree state, to restore afterwards. A clean tree has nothing to
+    # stash; in that case stash push succeeds but leaves no entry, so popping
+    # would emit a misleading "No stash entries found" warning.
     stash = _git("stash", "push", "--", *FILES)
     if stash.returncode != 0:
         raise SystemExit(f"could not stash: {stash.stderr}")
+    stashed = "No local changes" not in stash.stdout
 
     arms: dict[str, dict] = {}
     try:
@@ -110,20 +119,28 @@ def main(argv: list[str]) -> int:
 
             measure("baseline")
 
-            # Apply patch 1 only (narrow routing).
-            original_policy = (ROOT / FILES[0]).read_text(encoding="utf-8")
-            patched = subprocess.run(
-                [sys.executable, "-X", "utf8", str(HERE / "patch_narrow_routing.py")],
-                capture_output=True, text=True, cwd=ROOT,
-            )
-            if patched.returncode != 0:
-                raise SystemExit(f"narrow routing patch failed: {patched.stderr}")
-            measure("routing-only")
-            (ROOT / FILES[0]).write_text(original_policy, encoding="utf-8")
+            # Apply patch 1 only (narrow routing), unless that arm is retired.
+            narrow_patch = HERE / "patch_narrow_routing.py"
+            if not narrow_patch.is_file():
+                print(
+                    "skip routing-only arm: patch_narrow_routing.py was removed in "
+                    "f8228f6 (KNOWN_CEILINGS 3.2); baseline arm still measured"
+                )
+            else:
+                original_policy = (ROOT / FILES[0]).read_text(encoding="utf-8")
+                patched = subprocess.run(
+                    [sys.executable, "-X", "utf8", str(narrow_patch)],
+                    capture_output=True, text=True, cwd=ROOT,
+                )
+                if patched.returncode != 0:
+                    raise SystemExit(f"narrow routing patch failed: {patched.stderr}")
+                measure("routing-only")
+                (ROOT / FILES[0]).write_text(original_policy, encoding="utf-8")
     finally:
-        restore = _git("stash", "pop")
-        if restore.returncode != 0:
-            print(f"WARNING: stash pop failed: {restore.stderr}", file=sys.stderr)
+        if stashed:
+            restore = _git("stash", "pop")
+            if restore.returncode != 0:
+                print(f"WARNING: stash pop failed: {restore.stderr}", file=sys.stderr)
 
     baseline = arms["baseline"]
     routing = arms.get("routing-only", {})
