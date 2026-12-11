@@ -349,3 +349,132 @@ def test_symbol_numerator_never_exceeds_its_denominator() -> None:
     assert summary["symbol_n"] == 0
     assert summary["symbol_hits"] == 0
     assert summary["symbol_hits"] <= summary["symbol_n"]
+
+
+# --- D3: symbol identity is (qualified_name, kind) -------------------------
+
+def test_field_sharing_the_tail_does_not_satisfy_a_type_truth() -> None:
+    """The counterexample D3 exists for.
+
+    The pipeline can return `JsonlEventStore.TailPolicy` (a field) while the
+    question asks about the type `TailPolicy`. Under the old last-segment rule
+    the field scored a hit; it must now score red.
+    """
+    truth = CaseTruth(
+        case_id="jsonl-tail-policy",
+        files=("crates/session-store/src/jsonl/mod.rs",),
+        symbols=(
+            SymbolSpec(
+                path="crates/session-store/src/jsonl/mod.rs",
+                symbol="TailPolicy",
+                qualified_name="TailPolicy",
+                kind="type",
+            ),
+        ),
+    )
+    field_chunk = {
+        "path": "crates/session-store/src/jsonl/mod.rs",
+        "qualified_name": "JsonlEventStore.TailPolicy",
+        "kind": "type",
+    }
+    result = evaluate(
+        truth=truth,
+        candidate_files=_files("crates/session-store/src/jsonl/mod.rs"),
+        candidate_chunks=[field_chunk],
+    )
+    assert result.symbol_hit is False, "a field must not stand in for the type"
+    assert result.symbol_rank == 0
+    assert result.pass_ is False
+    assert any(
+        "same_tail_different_symbol" in note for note in result.symbol_diagnostics
+    ), "the red result must say why"
+
+
+def test_exact_qualified_name_satisfies_the_type_truth() -> None:
+    truth = CaseTruth(
+        case_id="jsonl-tail-policy",
+        files=("crates/session-store/src/jsonl/mod.rs",),
+        symbols=(
+            SymbolSpec(
+                path="crates/session-store/src/jsonl/mod.rs",
+                symbol="TailPolicy",
+                qualified_name="TailPolicy",
+                kind="type",
+            ),
+        ),
+    )
+    exact = {
+        "path": "crates/session-store/src/jsonl/mod.rs",
+        "qualified_name": "TailPolicy",
+        "kind": "type",
+    }
+    result = evaluate(
+        truth=truth,
+        candidate_files=_files("crates/session-store/src/jsonl/mod.rs"),
+        candidate_chunks=[exact],
+    )
+    assert result.symbol_hit is True
+    assert result.symbol_rank == 1
+
+
+def test_kind_mismatch_does_not_satisfy_a_qualified_name_truth() -> None:
+    """Same name, wrong kind: still red."""
+    truth = CaseTruth(
+        case_id="approval-registry-ttl",
+        files=("crates/tools/src/approval.rs",),
+        symbols=(
+            SymbolSpec(
+                path="crates/tools/src/approval.rs",
+                symbol="ApprovalRegistry",
+                qualified_name="ApprovalRegistry",
+                kind="type",
+            ),
+        ),
+    )
+    wrong_kind = {
+        "path": "crates/tools/src/approval.rs",
+        "qualified_name": "ApprovalRegistry",
+        "kind": "function",
+    }
+    result = evaluate(
+        truth=truth,
+        candidate_files=_files("crates/tools/src/approval.rs"),
+        candidate_chunks=[wrong_kind],
+    )
+    assert result.symbol_hit is False
+
+
+def test_legacy_spec_without_qualified_name_keeps_the_tail_rule() -> None:
+    """Migration is additive: unmigrated specs behave as before."""
+    spec = SymbolSpec(path="a.rs", symbol="thing")
+    assert spec.try_match(path="a.rs", qualified_name="a.rs::thing", kind="function") == ""
+    assert spec.try_match(path="a.rs", qualified_name="Parent.thing", kind="type") == ""
+
+
+def test_qualified_spec_rejects_a_parent_field_with_the_same_tail() -> None:
+    spec = SymbolSpec(
+        path="a.rs", symbol="thing", qualified_name="thing", kind="type"
+    )
+    reason = spec.try_match(
+        path="a.rs", qualified_name="Parent.thing", kind="type"
+    )
+    assert reason.startswith("same_tail_different_symbol")
+
+
+def test_symbol_diagnostics_empty_when_the_exact_symbol_is_found() -> None:
+    truth = CaseTruth(
+        case_id="c",
+        files=("a.rs",),
+        symbols=(
+            SymbolSpec(path="a.rs", symbol="f", qualified_name="f", kind="function"),
+        ),
+    )
+    result = evaluate(
+        truth=truth,
+        candidate_files=_files("a.rs"),
+        candidate_chunks=[
+            {"path": "a.rs", "qualified_name": "f", "kind": "function"}
+        ],
+    )
+    assert result.symbol_hit is True
+    assert result.symbol_diagnostics == ()

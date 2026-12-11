@@ -47,7 +47,10 @@ CODE_CASES: tuple[CaseTruth, ...] = (
         # so it is the exact symbol. Verified present in the 5583019 snapshot.
         symbols=(
             SymbolSpec(
-                path="crates/app-server/src/writer.rs", symbol="enqueue_response"
+                path="crates/app-server/src/writer.rs",
+                symbol="enqueue_response",
+                qualified_name="enqueue_response",
+                kind="function",
             ),
         ),
     ),
@@ -55,15 +58,25 @@ CODE_CASES: tuple[CaseTruth, ...] = (
         case_id="approval-digest-enforced",
         files=("crates/tools/src/approval.rs", "crates/app-server/src/approval.rs"),
         symbols=(
-            SymbolSpec(path="crates/tools/src/approval.rs", symbol="consume"),
+            SymbolSpec(
+                path="crates/tools/src/approval.rs",
+                symbol="consume",
+                qualified_name="consume",
+                kind="function",
+            ),
         ),
     ),
     CaseTruth(
         case_id="jsonl-tail-policy",
         files=("crates/session-store/src/jsonl/mod.rs",),
+        # D3: the type itself, not JsonlEventStore.TailPolicy or
+        # JsonlConfig.TailPolicy -- both of which are fields sharing the tail.
         symbols=(
             SymbolSpec(
-                path="crates/session-store/src/jsonl/mod.rs", symbol="TailPolicy"
+                path="crates/session-store/src/jsonl/mod.rs",
+                symbol="TailPolicy",
+                qualified_name="TailPolicy",
+                kind="type",
             ),
         ),
     ),
@@ -74,13 +87,22 @@ CODE_CASES: tuple[CaseTruth, ...] = (
             SymbolSpec(
                 path="crates/core/src/session/subagent.rs",
                 symbol="delegation_digest_input",
+                qualified_name="delegation_digest_input",
+                kind="function",
             ),
         ),
     ),
     CaseTruth(
         case_id="mcp-child-reaping",
         files=("crates/tools/src/mcp.rs",),
-        symbols=(SymbolSpec(path="crates/tools/src/mcp.rs", symbol="reap_child"),),
+        symbols=(
+            SymbolSpec(
+                path="crates/tools/src/mcp.rs",
+                symbol="reap_child",
+                qualified_name="reap_child",
+                kind="function",
+            ),
+        ),
     ),
     CaseTruth(
         case_id="legacy-zstd-decode",
@@ -89,6 +111,8 @@ CODE_CASES: tuple[CaseTruth, ...] = (
             SymbolSpec(
                 path="crates/session-store/src/legacy_zstd.rs",
                 symbol="decode_zstd_file",
+                qualified_name="decode_zstd_file",
+                kind="function",
             ),
         ),
     ),
@@ -103,13 +127,25 @@ CODE_CASES: tuple[CaseTruth, ...] = (
         # truth file list. entry.rs exposes `pub fn main_with` (line 45), so
         # requiring `main` under entry.rs asked for a symbol that cannot exist
         # there. Keep the truth inside the declared files: main_with.
-        symbols=(SymbolSpec(path="crates/cli/src/entry.rs", symbol="main_with"),),
+        symbols=(
+            SymbolSpec(
+                path="crates/cli/src/entry.rs",
+                symbol="main_with",
+                qualified_name="main_with",
+                kind="function",
+            ),
+        ),
     ),
     CaseTruth(
         case_id="approval-registry-ttl",
         files=("crates/tools/src/approval.rs",),
         symbols=(
-            SymbolSpec(path="crates/tools/src/approval.rs", symbol="ApprovalRegistry"),
+            SymbolSpec(
+                path="crates/tools/src/approval.rs",
+                symbol="ApprovalRegistry",
+                qualified_name="ApprovalRegistry",
+                kind="type",
+            ),
         ),
     ),
 )
@@ -202,7 +238,14 @@ MIXED_CASES: tuple[CaseTruth, ...] = (
         case_id="mixed-approval-doc-and-code",
         files=("crates/tools/src/approval.rs",),
         sections=(),
-        symbols=(SymbolSpec(path="crates/tools/src/approval.rs", symbol="consume"),),
+        symbols=(
+            SymbolSpec(
+                path="crates/tools/src/approval.rs",
+                symbol="consume",
+                qualified_name="consume",
+                kind="function",
+            ),
+        ),
     ),
 )
 

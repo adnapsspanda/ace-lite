@@ -51,10 +51,51 @@ class SectionSpec:
 
 @dataclass(frozen=True)
 class SymbolSpec:
-    """A code answer identified by path and symbol name."""
+    """A code answer identified by path and symbol name.
+
+    ``qualified_name`` is the authoritative identity (decision D3): a field
+    ``JsonlEventStore.TailPolicy`` and the type ``TailPolicy`` are two different
+    symbols and neither may stand in for the other. ``symbol`` is kept as the
+    short name for diagnostics and for the legacy path.
+
+    ``legacy_tail=True`` keeps the old "same last segment" rule for a spec that
+    has not been migrated to a qualified name yet, so this change can land
+    incrementally instead of requiring every case to move at once.
+    """
 
     path: str
     symbol: str
+    qualified_name: str = ""
+    kind: str = ""
+    legacy_tail: bool = False
+
+    def try_match(self, *, path: str, qualified_name: str, kind: str) -> str:
+        """Return ``""`` on a match, otherwise a diagnostic reason."""
+        if str(path or "") != self.path:
+            return "path_mismatch"
+        got_name = str(qualified_name or "")
+        got_kind = str(kind or "")
+
+        if self.qualified_name:
+            if got_name != self.qualified_name:
+                # Same last segment but a different fully-qualified symbol is
+                # exactly the confusion D3 exists to forbid.
+                if got_name.split("::")[-1].split(".")[-1] == self.symbol:
+                    return f"same_tail_different_symbol:{got_name}"
+                return f"name_mismatch:{got_name}"
+            if self.kind and got_kind != self.kind:
+                return f"kind_mismatch:{got_kind}"
+            return ""
+
+        tail = got_name.split("::")[-1].split(".")[-1]
+        if tail != self.symbol:
+            return f"tail_mismatch:{got_name}"
+        if self.kind and got_kind != self.kind:
+            return f"kind_mismatch:{got_kind}"
+        # A spec with no qualified_name is a pre-D3 spec: it was written under
+        # the tail rule, so it keeps that rule. Migrating it to a qualified name
+        # is what makes it strict.
+        return ""
 
 
 @dataclass(frozen=True)
@@ -93,6 +134,7 @@ class CaseResult:
     requires_section: bool = True
     requires_answer: bool = True
     requires_symbol: bool = False
+    symbol_diagnostics: tuple[str, ...] = ()
 
     @property
     def pass_(self) -> bool:
@@ -122,6 +164,7 @@ class CaseResult:
             "requires_section": self.requires_section,
             "requires_answer": self.requires_answer,
             "requires_symbol": self.requires_symbol,
+            "symbol_diagnostics": list(self.symbol_diagnostics),
             "pass": self.pass_,
         }
 
@@ -209,16 +252,35 @@ def evaluate(
                 break
 
     symbol_rank = 0
+    symbol_diagnostics: list[str] = []
     if truth.symbols:
         symbol_rank = _first_rank(
             rows=candidate_chunks,
             predicate=lambda row: any(
-                str(row.get("path") or "") == spec.path
-                and str(row.get("qualified_name") or "").split("::")[-1]
-                == spec.symbol
+                spec.try_match(
+                    path=str(row.get("path") or ""),
+                    qualified_name=str(row.get("qualified_name") or ""),
+                    kind=str(row.get("kind") or ""),
+                )
+                == ""
                 for spec in truth.symbols
             ),
         )
+        if not symbol_rank:
+            # Record why, so a red case can distinguish "field stood in for the
+            # type" from "the symbol never appeared".
+            for row in candidate_chunks:
+                for spec in truth.symbols:
+                    reason = spec.try_match(
+                        path=str(row.get("path") or ""),
+                        qualified_name=str(row.get("qualified_name") or ""),
+                        kind=str(row.get("kind") or ""),
+                    )
+                    if reason.startswith("same_tail_different_symbol"):
+                        symbol_diagnostics.append(
+                            f"{spec.symbol}: {reason}"
+                        )
+                        break
 
     missing: list[str] = []
     notes: list[str] = []
@@ -254,6 +316,7 @@ def evaluate(
         requires_section=bool(truth.sections),
         requires_answer=bool(truth.requirements),
         requires_symbol=bool(truth.symbols),
+        symbol_diagnostics=tuple(symbol_diagnostics),
     )
 
 
