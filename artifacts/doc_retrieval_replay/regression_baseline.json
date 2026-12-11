@@ -1275,7 +1275,7 @@
     "para": {
       "summary": {
         "n_cases": 11,
-        "file_hits": 6,
+        "file_hits": 2,
         "file_n": 11,
         "section_hits": 0,
         "section_n": 0,
@@ -1284,6 +1284,11 @@
         "answer_visible": 0,
         "answer_n": 0,
         "mrr": 0.0,
+        "para_both": 2,
+        "para_a_only": 3,
+        "para_b_only": 2,
+        "para_neither": 4,
+        "para_agreeing": 6,
         "file_disagreements": [
           "v2-session-actor-owner",
           "v2-reuse-grade-b",
@@ -1294,6 +1299,12 @@
         "route_disagreements": [
           "v2-reuse-grade-b",
           "v2-web-transport"
+        ],
+        "neither_cases": [
+          "v2-dependency-direction",
+          "v2-tool-execution-flow",
+          "v2-reuse-crate-count",
+          "v2-capability-session-storage"
         ]
       },
       "rows": [
@@ -1313,6 +1324,7 @@
           },
           "route_agree": true,
           "file_agree": false,
+          "class": "a_only",
           "file_hit": false,
           "agrees": false
         },
@@ -1332,7 +1344,8 @@
           },
           "route_agree": true,
           "file_agree": true,
-          "file_hit": true,
+          "class": "neither",
+          "file_hit": false,
           "agrees": true
         },
         {
@@ -1351,6 +1364,7 @@
           },
           "route_agree": true,
           "file_agree": true,
+          "class": "both",
           "file_hit": true,
           "agrees": true
         },
@@ -1370,7 +1384,8 @@
           },
           "route_agree": true,
           "file_agree": true,
-          "file_hit": true,
+          "class": "neither",
+          "file_hit": false,
           "agrees": true
         },
         {
@@ -1389,6 +1404,7 @@
           },
           "route_agree": false,
           "file_agree": false,
+          "class": "a_only",
           "file_hit": false,
           "agrees": false
         },
@@ -1408,6 +1424,7 @@
           },
           "route_agree": true,
           "file_agree": false,
+          "class": "a_only",
           "file_hit": false,
           "agrees": false
         },
@@ -1427,7 +1444,8 @@
           },
           "route_agree": true,
           "file_agree": true,
-          "file_hit": true,
+          "class": "neither",
+          "file_hit": false,
           "agrees": true
         },
         {
@@ -1446,7 +1464,8 @@
           },
           "route_agree": true,
           "file_agree": true,
-          "file_hit": true,
+          "class": "neither",
+          "file_hit": false,
           "agrees": true
         },
         {
@@ -1465,6 +1484,7 @@
           },
           "route_agree": true,
           "file_agree": true,
+          "class": "both",
           "file_hit": true,
           "agrees": true
         },
@@ -1484,6 +1504,7 @@
           },
           "route_agree": true,
           "file_agree": false,
+          "class": "b_only",
           "file_hit": false,
           "agrees": false
         },
@@ -1503,6 +1524,7 @@
           },
           "route_agree": false,
           "file_agree": false,
+          "class": "b_only",
           "file_hit": false,
           "agrees": false
         }

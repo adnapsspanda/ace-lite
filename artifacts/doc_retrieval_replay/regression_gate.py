@@ -51,6 +51,10 @@ CASE_COLUMNS = (
     "symbol_hit",
     "answer_visible",
 )
+# Paraphrase layering, compared directionally: `both` must not shrink and
+# `neither` must not grow. Defining them explicitly is what stops one layer from
+# masking the other behind a single total.
+PARA_LAYER_COLUMNS = ("para_both", "para_neither")
 
 
 def _prepare_corpus(target: Path) -> Path:
@@ -174,6 +178,23 @@ def compare(
                 problems.append(
                     f"{mode}: {column} regressed {before} -> {after}"
                 )
+
+        # `para` layers its cases into both / a_only / b_only / neither, and a
+        # single numerator hides the difference: `both` and `neither` used to
+        # score the same, so 2 both + 4 neither read as 6/11 and a pair sliding
+        # from "both delivered" to "both missed" was invisible. These sub-counters
+        # make the layers compared in their own right, so neither can grow at the
+        # expense of the other.
+        for column in PARA_LAYER_COLUMNS:
+            before = int(base_sum.get(column, 0) or 0)
+            after = int(cur_sum.get(column, 0) or 0)
+            # `both` must not shrink; `neither` must not grow. The other two
+            # layers are wording-sensitivity and may move in either direction
+            # without being a delivery regression, so only their totals matter.
+            if column == "para_both" and after < before:
+                problems.append(f"{mode}: {column} shrank {before} -> {after}")
+            elif column == "para_neither" and after > before:
+                problems.append(f"{mode}: {column} grew {before} -> {after}")
     return problems
 
 
@@ -252,6 +273,12 @@ def main(argv: list[str]) -> int:
             f"symbol={s['symbol_hits']}/{s['symbol_n']} "
             f"answer={s['answer_visible']}/{s['answer_n']} mrr={s['mrr']}"
         )
+        if "para_both" in s:
+            print(
+                f"{'':8} layers: both={s['para_both']} a_only={s['para_a_only']} "
+                f"b_only={s['para_b_only']} neither={s['para_neither']} "
+                f"(both = delivery; neither = recall gap, not wording)"
+            )
 
     if problems:
         print("\nGATE FAILED:")

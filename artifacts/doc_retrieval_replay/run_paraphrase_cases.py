@@ -92,17 +92,40 @@ def main(argv: list[str]) -> int:
     # names the other modes use: a pair is "sane" when both phrasings agree on
     # file delivery AND on route. Letting either drift is the failure mode this
     # set exists to catch, so both are folded into one judged boolean per case.
+    # Four classes, because "the phrasings agree" is not the same as "delivery
+    # works". An earlier version judged a pair on agreement alone, which made
+    # `both` (both phrasings hit) and `neither` (both phrasings miss) score
+    # identically -- so a pair sliding from both to neither was invisible, and
+    # 2 both + 4 neither added up to the reported 6/11. Agreement is necessary
+    # but not sufficient: the judged column is "both phrasings delivered".
     for row in rows:
-        row["file_hit"] = bool(row["file_agree"] and row["route_agree"])
-        row["agrees"] = row["file_hit"]
+        a_hit = bool(row["a"]["file_hit"])
+        b_hit = bool(row["b"]["file_hit"])
+        if a_hit and b_hit:
+            row["class"] = "both"
+        elif a_hit:
+            row["class"] = "a_only"
+        elif b_hit:
+            row["class"] = "b_only"
+        else:
+            row["class"] = "neither"
+        row["file_hit"] = row["class"] == "both"
+        row["agrees"] = bool(row["file_agree"] and row["route_agree"])
 
     disagree_file = [r["case_id"] for r in rows if not r["file_agree"]]
     disagree_route = [r["case_id"] for r in rows if not r["route_agree"]]
     consistent = [r for r in rows if r["agrees"]]
+    delivered = [r for r in rows if r["file_hit"]]
+
+    counts = {name: 0 for name in ("both", "a_only", "b_only", "neither")}
+    for row in rows:
+        counts[row["class"]] += 1
 
     summary = {
         "n_cases": len(rows),
-        "file_hits": len(consistent),
+        # Judged column: both phrasings delivered. `neither` does NOT count --
+        # agreement between two failures is not success.
+        "file_hits": len(delivered),
         "file_n": len(rows),
         "section_hits": 0,
         "section_n": 0,
@@ -111,8 +134,16 @@ def main(argv: list[str]) -> int:
         "answer_visible": 0,
         "answer_n": 0,
         "mrr": 0.0,
+        # Layering travels with the summary so the gate output itself shows the
+        # decomposition; a single number hid `neither` once already.
+        "para_both": counts["both"],
+        "para_a_only": counts["a_only"],
+        "para_b_only": counts["b_only"],
+        "para_neither": counts["neither"],
+        "para_agreeing": len(consistent),
         "file_disagreements": disagree_file,
         "route_disagreements": disagree_route,
+        "neither_cases": [r["case_id"] for r in rows if r["class"] == "neither"],
     }
     report = {"mode": "para", "summary": summary, "rows": rows, "disagreements": {
         "file": disagree_file,
@@ -123,17 +154,24 @@ def main(argv: list[str]) -> int:
         json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
 
-    print(f"{'case':32} {'routeA':11} {'routeB':11} {'A':>3} {'B':>3}")
+    print(f"{'class':9} {'case':32} {'routeA':11} {'routeB':11} {'A':>3} {'B':>3}")
     for row in rows:
-        mark = "  " if row["agrees"] else ("AB" if row["a"]["file_hit"] else "BA")
         print(
-            f"{mark} {row['case_id']:30} {row['a']['route']:11} {row['b']['route']:11} "
-            f"{('Y' if row['a']['file_hit'] else '-'):>3} {('Y' if row['b']['file_hit'] else '-'):>3}"
+            f"{row['class']:9} {row['case_id']:30} {row['a']['route']:11} "
+            f"{row['b']['route']:11} "
+            f"{('Y' if row['a']['file_hit'] else '-'):>3} "
+            f"{('Y' if row['b']['file_hit'] else '-'):>3}"
         )
     print()
+    print(
+        f"layering: both={counts['both']} a_only={counts['a_only']} "
+        f"b_only={counts['b_only']} neither={counts['neither']} (n={len(rows)})"
+    )
+    print(f"both phrasings delivered: {len(delivered)}/{len(rows)}")
     print(f"phrasings agreeing on delivery+route: {len(consistent)}/{len(rows)}")
     print(f"file disagreements ({len(disagree_file)}): {disagree_file or 'none'}")
     print(f"route disagreements ({len(disagree_route)}): {disagree_route or 'none'}")
+    print(f"neither (both phrasings missed): {summary['neither_cases'] or 'none'}")
     return 0
 
 
