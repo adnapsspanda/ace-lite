@@ -384,6 +384,12 @@ def bootstrap_index_runtime(
         chunk_per_file_limit=int(chunking_cfg.per_file_limit),
         chunk_token_budget=int(chunking_cfg.token_budget),
         chunk_disclosure=str(chunking_cfg.disclosure),
+        chunk_snippet_max_lines=int(
+            getattr(chunking_cfg, "snippet_max_lines", 0) or 0
+        ),
+        chunk_snippet_max_chars=int(
+            getattr(chunking_cfg, "snippet_max_chars", 0) or 0
+        ),
         exact_search_enabled=bool(retrieval_cfg.exact_search_enabled),
         deterministic_refine_enabled=bool(retrieval_cfg.deterministic_refine_enabled),
         embedding_enabled=bool(config.embedding_enabled),

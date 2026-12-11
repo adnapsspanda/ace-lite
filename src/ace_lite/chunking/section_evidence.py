@@ -110,25 +110,51 @@ def _covering_section(
         for row in rows
         if int(row["line_start"]) <= lineno and effective_end <= int(row["line_end"])
     ]
-    if not covering:
-        # No section fully contains the chunk. Rather than guess, fall back to a
-        # plain overlap so a wide chunk still lands on its best section, but pick
-        # the tightest one to keep specificity meaningful.
-        covering = [
-            row
-            for row in rows
-            if int(row["line_start"]) <= effective_end
-            and lineno <= int(row["line_end"])
-        ]
-    if not covering:
+    if covering:
+        return min(
+            covering,
+            key=lambda row: (
+                int(row["line_end"]) - int(row["line_start"]),
+                int(row["line_start"]),
+            ),
+        )
+
+    # No section fully contains the chunk. Fall back to an overlap so a wide
+    # chunk still lands on its best section, and pick the tightest one so the
+    # choice stays meaningful.
+    overlapping = [
+        row
+        for row in rows
+        if int(row["line_start"]) <= effective_end and lineno <= int(row["line_end"])
+    ]
+    if not overlapping:
         return None
     return min(
-        covering,
+        overlapping,
         key=lambda row: (
             int(row["line_end"]) - int(row["line_start"]),
             int(row["line_start"]),
         ),
     )
+
+
+def _coverage_ratio(
+    *,
+    row: Mapping[str, Any],
+    lineno: int,
+    end_lineno: int,
+) -> float:
+    """Fraction of the chunk that lies inside the section's range."""
+    chunk_start = max(1, int(lineno))
+    chunk_end = max(chunk_start, int(end_lineno))
+    overlap_start = max(chunk_start, int(row["line_start"]))
+    overlap_end = min(chunk_end, int(row["line_end"]))
+    if overlap_end < overlap_start:
+        return 0.0
+    chunk_span = chunk_end - chunk_start + 1
+    if chunk_span <= 0:
+        return 0.0
+    return min(1.0, (overlap_end - overlap_start + 1) / chunk_span)
 
 
 def resolve_section_evidence_bonus(
@@ -180,13 +206,25 @@ def resolve_section_evidence_bonus(
         SECTION_EVIDENCE_NORMALISED_MIN,
         min(SECTION_EVIDENCE_NORMALISED_MAX, normalized),
     )
-    bonus = weight_value * normalized
+
+    coverage = _coverage_ratio(
+        row=match, lineno=int(lineno), end_lineno=int(end_lineno)
+    )
+    strictly_covered = coverage >= 1.0
+    # An overlapping-but-not-contained chunk used to earn the whole bonus, so a
+    # one-line touch of a long chunk could outbid the real section. Scale it by
+    # how much of the chunk the section actually explains.
+    bonus = weight_value * normalized * coverage
 
     diagnostics.update(
         {
             "section_evidence_bonus": round(bonus, 6),
             "section_evidence_applied": 1.0,
-            "section_evidence_reason": "covered",
+            "section_evidence_reason": (
+                "covered" if strictly_covered else "partial_overlap"
+            ),
+            "section_evidence_coverage": round(coverage, 6),
+            "section_evidence_strict": 1.0 if strictly_covered else 0.0,
             "section_evidence_heading": str(match["heading"]),
             "section_evidence_line_start": int(match["line_start"]),
             "section_evidence_line_end": int(match["line_end"]),

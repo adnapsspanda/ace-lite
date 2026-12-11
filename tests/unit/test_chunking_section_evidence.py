@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from ace_lite.chunking.section_evidence import (
     SECTION_EVIDENCE_NORMALISED_MAX,
     build_section_evidence_index,
@@ -126,6 +128,76 @@ def test_unrelated_path_and_uncovered_lines_pay_nothing() -> None:
     )
     assert between_sections["section_evidence_reason"] == "no_covering_section"
     assert between_sections["section_evidence_bonus"] == 0.0
+
+
+def test_strictly_covered_chunk_earns_the_full_bonus() -> None:
+    index = build_section_evidence_index(_docs_payload())
+    result = resolve_section_evidence_bonus(
+        path="docs/directory-conventions.md",
+        lineno=26,
+        end_lineno=49,
+        section_evidence=index,
+        weight=_WEIGHT,
+    )
+    assert result["section_evidence_reason"] == "covered"
+    assert result["section_evidence_strict"] == 1.0
+    assert result["section_evidence_coverage"] == 1.0
+    assert result["section_evidence_bonus"] == _WEIGHT
+
+
+def test_one_line_overlap_is_scaled_not_full() -> None:
+    """The counterexample: a one-line touch used to earn the whole bonus.
+
+    A 22-line chunk that shares exactly one line with the section must be scaled
+    by 1/22, and must be labelled differently from a strictly covered chunk.
+    """
+    index = build_section_evidence_index(_docs_payload())
+    result = resolve_section_evidence_bonus(
+        path="docs/directory-conventions.md",
+        lineno=49,
+        end_lineno=70,
+        section_evidence=index,
+        weight=_WEIGHT,
+    )
+    assert result["section_evidence_reason"] == "partial_overlap"
+    assert result["section_evidence_strict"] == 0.0
+    assert result["section_evidence_coverage"] == pytest.approx(1 / 22, abs=1e-6)
+    assert 0.0 < result["section_evidence_bonus"] < _WEIGHT * 0.1
+
+
+def test_whole_document_chunk_is_scaled_down() -> None:
+    """A chunk spanning the parent range must not out-earn the real section."""
+    index = build_section_evidence_index(_docs_payload())
+    result = resolve_section_evidence_bonus(
+        path="docs/directory-conventions.md",
+        lineno=1,
+        end_lineno=432,
+        section_evidence=index,
+        weight=_WEIGHT,
+    )
+    assert result["section_evidence_reason"] == "partial_overlap"
+    assert result["section_evidence_bonus"] < _WEIGHT * 0.1
+    assert result["section_evidence_bonus"] > 0.0
+
+
+def test_strict_always_beats_any_overlap_for_the_same_section() -> None:
+    index = build_section_evidence_index(_docs_payload())
+    strict = resolve_section_evidence_bonus(
+        path="docs/directory-conventions.md",
+        lineno=26,
+        end_lineno=49,
+        section_evidence=index,
+        weight=_WEIGHT,
+    )
+    for lo, hi in ((49, 70), (1, 432), (40, 70)):
+        partial = resolve_section_evidence_bonus(
+            path="docs/directory-conventions.md",
+            lineno=lo,
+            end_lineno=hi,
+            section_evidence=index,
+            weight=_WEIGHT,
+        )
+        assert strict["section_evidence_bonus"] > partial["section_evidence_bonus"]
 
 
 def test_specific_section_wins_when_sections_nest() -> None:

@@ -383,6 +383,39 @@ def _resolve_symbol_one_hop_relations(
     return callees, callers
 
 
+def _select_snippet_window(
+    *,
+    body: list[str],
+    budget: int,
+    terms: list[str],
+) -> int:
+    """Return the offset of the window that covers the most query terms.
+
+    Ties break on the earliest offset, so the result is deterministic and a
+    section whose budget already fits keeps its natural start.
+    """
+    if budget <= 0 or len(body) <= budget:
+        return 0
+
+    lowered_terms = {
+        str(term).strip().lower()
+        for term in terms
+        if len(str(term).strip()) >= 3
+    }
+    if not lowered_terms:
+        return 0
+
+    best_offset = 0
+    best_hits = -1
+    for offset in range(0, len(body) - budget + 1):
+        window = "\n".join(body[offset : offset + budget]).lower()
+        hits = sum(1 for term in lowered_terms if term in window)
+        if hits > best_hits:
+            best_hits = hits
+            best_offset = offset
+    return best_offset
+
+
 def _extract_snippet(
     *,
     lines: list[str],
@@ -393,6 +426,7 @@ def _extract_snippet(
     symbol: dict[str, Any] | None = None,
     all_symbols: list[Any] | None = None,
     file_entry: dict[str, Any] | None = None,
+    terms: list[str] | None = None,
 ) -> str:
     if not lines:
         return ""
@@ -436,9 +470,27 @@ def _extract_snippet(
             prefix_lines = list(context_prefix[:max_prefix_lines])
 
     body_line_budget = max(1, limit_lines - len(prefix_lines))
+    # Keep the section's true end; the budget may shrink the window, but the
+    # window is allowed to sit anywhere inside the section.
+    section_last_line = end_line
     end_line = min(end_line, start_line + body_line_budget - 1)
 
     start_index = start_line - 1
+    # A section that overflows the line budget used to be cut at its head, which
+    # is arbitrary with respect to the question. Choose the window that covers
+    # the most query terms instead; when the section fits, nothing changes.
+    # ``section_last_line`` must be the section's real end, captured before the
+    # budget truncation above -- otherwise the window can only slide inside the
+    # already-truncated range and the tail is unreachable.
+    section_body = lines[start_index : min(len(lines), section_last_line)]
+    window_offset = _select_snippet_window(
+        body=section_body,
+        budget=body_line_budget,
+        terms=list(terms or []),
+    )
+    if window_offset:
+        start_index += window_offset
+        end_line = start_index + body_line_budget
     end_exclusive = min(len(lines), end_line)
     if end_exclusive <= start_index:
         return ""
@@ -620,6 +672,7 @@ def _hydrate_selected_chunk_payload(
     snippet_chars_limit: int,
     reference_hits_cache_key: str,
     ensure_file_lines_fn: Any,
+    terms: list[str] | None = None,
 ) -> dict[str, Any]:
     payload = dict(item)
     path = str(payload.get("path") or "").strip()
@@ -684,6 +737,7 @@ def _hydrate_selected_chunk_payload(
             symbol={"qualified_name": qualified_name} if qualified_name else None,
             all_symbols=symbols,
             file_entry=file_entry,
+            terms=terms,
         )
         if snippet:
             payload["snippet"] = snippet
@@ -912,6 +966,7 @@ def build_candidate_chunks(
                     symbol=symbol,
                     all_symbols=symbols,
                     file_entry=file_entry,
+                    terms=terms,
                 )
                 if snippet:
                     snippet_materialized_count += 1
@@ -1217,6 +1272,7 @@ def build_candidate_chunks(
             snippet_chars_limit=snippet_chars_limit,
             reference_hits_cache_key=reference_hits_cache_key,
             ensure_file_lines_fn=_ensure_file_lines_for_path,
+            terms=terms,
         )
         for item in selected
         if isinstance(item, dict)

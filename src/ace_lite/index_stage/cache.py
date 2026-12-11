@@ -42,7 +42,9 @@ def build_index_candidate_cache_key(
     chunk_per_file_limit: int,
     chunk_token_budget: int,
     chunk_disclosure: str,
-    exact_search_enabled: bool,
+    chunk_snippet_max_lines: int = 0,
+    chunk_snippet_max_chars: int = 0,
+    exact_search_enabled: bool = False,
     deterministic_refine_enabled: bool,
     embedding_enabled: bool,
     embedding_provider: str,
@@ -69,6 +71,11 @@ def build_index_candidate_cache_key(
         "chunk_per_file_limit": int(chunk_per_file_limit),
         "chunk_token_budget": int(chunk_token_budget),
         "chunk_disclosure": str(chunk_disclosure or ""),
+        # The snippet limits decide the text a caller reads, so they belong in
+        # the key: changing either one must produce a cache miss, not the old
+        # snippet back.
+        "chunk_snippet_max_lines": int(chunk_snippet_max_lines),
+        "chunk_snippet_max_chars": int(chunk_snippet_max_chars),
         "exact_search_enabled": bool(exact_search_enabled),
         "deterministic_refine_enabled": bool(deterministic_refine_enabled),
         "embedding_enabled": bool(embedding_enabled),
