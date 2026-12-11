@@ -25,6 +25,10 @@ from ace_lite.chunking.robust_signature import (
     summarize_robust_signature,
 )
 from ace_lite.chunking.scoring import score_chunk_candidate
+from ace_lite.chunking.section_evidence import (
+    build_section_evidence_index,
+    resolve_section_evidence_bonus,
+)
 from ace_lite.chunking.skeleton import build_chunk_skeleton
 from ace_lite.chunking.topological_shield import compute_topological_shield
 from ace_lite.chunking.types import (
@@ -758,6 +762,8 @@ def build_candidate_chunks(
     topological_shield_adjacency_attenuation: float = 0.5,
     reference_hits_cache_key: str = "",
     chunk_scoring_config: Mapping[str, Any] | None = None,
+    docs_payload: Mapping[str, Any] | None = None,
+    section_evidence_weight: float = 0.0,
 ) -> tuple[list[dict[str, Any]], dict[str, float]]:
     """Build chunk candidates for the index stage.
 
@@ -799,6 +805,8 @@ def build_candidate_chunks(
 
     raw_chunk_candidates: list[dict[str, Any]] = []
     policy_chunk_weight = max(0.1, float(policy.get("chunk_weight", 1.0) or 1.0))
+    section_evidence_index = build_section_evidence_index(docs_payload)
+    section_evidence_boosted_count = 0
     disclosure = normalize_chunk_disclosure(disclosure_mode)
     snippet_lines_limit = max(1, int(snippet_max_lines))
     snippet_chars_limit = max(0, int(snippet_max_chars))
@@ -920,6 +928,23 @@ def build_candidate_chunks(
             )
             score *= policy_chunk_weight
             breakdown["policy_chunk_weight"] = round(policy_chunk_weight, 6)
+            # Section-precise docs evidence. Applied here, before the graph prior
+            # and before the global preselect truncation, because that truncation
+            # is the first point where this section is eliminated (rank 743 of
+            # 2383 against a 192-slot preselect window). A bonus added after
+            # the truncation can never resurrect the row.
+            section_diagnostics = resolve_section_evidence_bonus(
+                path=path,
+                lineno=lineno,
+                end_lineno=end_lineno,
+                section_evidence=section_evidence_index,
+                weight=section_evidence_weight,
+            )
+            section_bonus = float(section_diagnostics["section_evidence_bonus"])
+            if section_bonus > 0.0:
+                score += section_bonus
+                breakdown.update(section_diagnostics)
+                section_evidence_boosted_count += 1
 
             raw_chunk_candidates.append(
                 {
@@ -1357,6 +1382,13 @@ def build_candidate_chunks(
         chunks_per_file_mean=float(chunks_per_file_mean),
         chunk_budget_used=int(used_tokens),
         dedup_ratio=float(dedup_ratio),
+        section_evidence_weight=float(section_evidence_weight),
+        section_evidence_boosted_chunk_count=int(section_evidence_boosted_count),
+        section_evidence_coverage_ratio=(
+            float(section_evidence_boosted_count) / float(total_candidates)
+            if total_candidates > 0
+            else 0.0
+        ),
         unique_files_in_chunks=len(unique_files),
         unique_symbol_families_in_chunks=len(unique_families),
         retrieval_context_chunk_count=int(retrieval_context_chunk_count),

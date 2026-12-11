@@ -76,6 +76,8 @@ def apply_chunk_selection(
     rerank_rows_embeddings_with_time_budget: Callable[..., tuple[list[dict[str, Any]], Any]],
     rerank_rows_cross_encoder_with_time_budget: Callable[..., tuple[list[dict[str, Any]], Any]],
     chunk_scoring_config: Mapping[str, Any] | None = None,
+    docs_payload: dict[str, Any] | None = None,
+    section_evidence_weight: float = 0.0,
     perf_counter_fn: Callable[[], float] = perf_counter,
     build_candidate_chunks_fn: Callable[..., tuple[list[dict[str, Any]], dict[str, Any]]] = build_candidate_chunks,
 ) -> ChunkSelectionResult:
@@ -116,6 +118,8 @@ def apply_chunk_selection(
         ),
         chunk_scoring_config=resolved_chunk_scoring_config,
         reference_hits_cache_key=index_hash,
+        docs_payload=docs_payload,
+        section_evidence_weight=float(section_evidence_weight),
     )
     mark_timing("chunk_build", timing_started)
 

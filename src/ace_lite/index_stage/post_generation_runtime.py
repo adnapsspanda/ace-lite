@@ -112,6 +112,7 @@ def run_index_post_generation_runtime(
     chunk_guard_max_pool: int,
     chunk_guard_min_marginal_utility: float,
     chunk_guard_compatibility_min_overlap: float,
+    section_evidence_weight: float = 0.0,
     run_index_candidate_fusion_fn: Callable[..., CandidateFusionResult],
     apply_benchmark_candidate_filters_fn: Callable[
         ..., BenchmarkCandidateFilterResult
@@ -255,6 +256,8 @@ def run_index_post_generation_runtime(
             chunk_topological_shield_adjacency_attenuation
         ),
         chunk_scoring_config=dict(resolved_chunk_scoring_config),
+        docs_payload=docs_payload,
+        section_evidence_weight=float(section_evidence_weight),
         chunk_guard_enabled=bool(chunk_guard_enabled),
         chunk_guard_mode=str(chunk_guard_mode),
         chunk_guard_lambda_penalty=float(chunk_guard_lambda_penalty),

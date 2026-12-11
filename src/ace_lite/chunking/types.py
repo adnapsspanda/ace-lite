@@ -193,6 +193,9 @@ class ChunkMetrics:
     graph_closure_support_edge_count: int = 0
     graph_closure_total: float = 0.0
     diversity_enabled: bool = False
+    section_evidence_weight: float = 0.0
+    section_evidence_boosted_chunk_count: int = 0
+    section_evidence_coverage_ratio: float = 0.0
     topological_shield_enabled: bool = False
     topological_shield_report_only: bool = False
     topological_shield_attenuated_chunk_count: int = 0
@@ -262,6 +265,11 @@ class ChunkMetrics:
             ),
             "graph_closure_total": self.graph_closure_total,
             "diversity_enabled": 1.0 if self.diversity_enabled else 0.0,
+            "section_evidence_weight": float(self.section_evidence_weight),
+            "section_evidence_boosted_chunk_count": float(
+                self.section_evidence_boosted_chunk_count
+            ),
+            "section_evidence_coverage_ratio": self.section_evidence_coverage_ratio,
             "topological_shield_enabled": (
                 1.0 if self.topological_shield_enabled else 0.0
             ),

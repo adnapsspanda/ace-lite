@@ -6,6 +6,7 @@ from time import perf_counter
 from typing import Any, cast
 
 from ace_lite.scoring_config import SCIP_BASE_WEIGHT, resolve_chunk_scoring_config
+from ace_lite.index_stage.policy import resolve_section_evidence_weight
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +227,7 @@ def execute_index_stage_runtime(
         chunk_guard_compatibility_min_overlap=float(
             chunk_guard_cfg.compatibility_min_overlap
         ),
+        section_evidence_weight=resolve_section_evidence_weight(state.policy),
         mark_timing_fn=mark_timing,
         retrieval_refinement=getattr(state, "retrieval_refinement_payload", {}),
         **deps.post_generation_helpers,

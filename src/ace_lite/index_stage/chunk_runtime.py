@@ -63,6 +63,8 @@ def run_index_chunk_selection(
         ..., tuple[list[dict[str, Any]], Any]
     ],
     chunk_scoring_config: dict[str, Any] | None = None,
+    docs_payload: dict[str, Any] | None = None,
+    section_evidence_weight: float = 0.0,
 ) -> ChunkSelectionResult:
     return select_index_chunks_fn(
         root=root,
@@ -128,6 +130,8 @@ def run_index_chunk_selection(
                 rerank_rows_cross_encoder_with_time_budget_fn
             ),
         ),
+        docs_payload=docs_payload,
+        section_evidence_weight=float(section_evidence_weight),
     )
 
 

@@ -44,6 +44,8 @@ class ChunkSelectionRuntimeConfig:
     embedding_semantic_weight: float
     embedding_min_similarity: float
     chunk_scoring_config: dict[str, Any] = field(default_factory=dict)
+    docs_payload: dict[str, Any] = field(default_factory=dict)
+    section_evidence_weight: float = 0.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +97,8 @@ def select_index_chunks(
     semantic_cross_encoder_provider: CrossEncoderProvider | None,
     runtime_config: ChunkSelectionRuntimeConfig,
     deps: ChunkSelectionDeps,
+    docs_payload: dict[str, Any] | None = None,
+    section_evidence_weight: float = 0.0,
 ) -> ChunkSelectionResult:
     """Run chunk selection using a narrowed runtime config contract."""
 
@@ -146,6 +150,10 @@ def select_index_chunks(
                 runtime_config.chunk_topological_shield_adjacency_attenuation
             ),
             chunk_scoring_config=dict(runtime_config.chunk_scoring_config),
+            docs_payload=dict(docs_payload or runtime_config.docs_payload or {}),
+            section_evidence_weight=float(
+                section_evidence_weight or runtime_config.section_evidence_weight
+            ),
             chunk_guard_enabled=bool(runtime_config.chunk_guard_enabled),
             chunk_guard_mode=str(runtime_config.chunk_guard_mode),
             chunk_guard_lambda_penalty=float(runtime_config.chunk_guard_lambda_penalty),

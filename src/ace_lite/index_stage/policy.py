@@ -289,6 +289,17 @@ def resolve_retrieval_policy(
             "docs_weight": 1.35,
             "docs_module_weight": 0.75,
             "docs_symbol_weight": 0.60,
+            # Section-precise evidence. The docs channel already knows *which
+            # section* answers the query, but that knowledge used to reach the
+            # chunk layer only as the parent file's prior, which every section of
+            # the file shares. The measured consequence: the correct §1.1
+            # (9.684286) and the wrong §2.2 (7.823130) of the same document are
+            # indistinguishable to the file prior (6.423130 for both), and the
+            # correct section lands at rank 743 of 2383 against a 192-slot
+            # preselect window. Tuned on the training question only; the held-out
+            # doc/quality questions are evaluated separately.
+            "chunk_section_evidence_enabled": True,
+            "chunk_section_evidence_weight": 2.2,
             "worktree_weight": 0.45,
             "worktree_neighbor_weight": 0.30,
             "worktree_expand_candidates": True,
@@ -694,6 +705,8 @@ def resolve_retrieval_policy(
     )
     payload.setdefault("chunk_graph_closure_bonus_weight", 0.0)
     payload.setdefault("chunk_graph_closure_bonus_cap", 0.0)
+    payload.setdefault("chunk_section_evidence_enabled", False)
+    payload.setdefault("chunk_section_evidence_weight", 0.0)
     payload.setdefault(
         "chunk_graph_closure_seed_min_lexical",
         float(payload.get("chunk_graph_seed_min_lexical", 1.0) or 1.0),
@@ -715,8 +728,27 @@ def resolve_retrieval_policy(
     return payload
 
 
+def resolve_section_evidence_weight(policy: Any) -> float:
+    """Resolve the section-evidence bonus weight from a resolved policy.
+
+    Both gates must be satisfied before any bonus is paid: the feature flag and a
+    positive weight. Defaults are off/zero so an untouched configuration keeps
+    its previous ranking exactly.
+    """
+    if not isinstance(policy, dict):
+        return 0.0
+    if not bool(policy.get("chunk_section_evidence_enabled", False)):
+        return 0.0
+    try:
+        weight = float(policy.get("chunk_section_evidence_weight", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    return weight if weight > 0.0 else 0.0
+
+
 __all__ = [
     "resolve_online_bandit_gate",
     "resolve_retrieval_policy",
+    "resolve_section_evidence_weight",
     "resolve_shadow_router_arm",
 ]

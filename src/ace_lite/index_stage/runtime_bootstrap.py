@@ -162,6 +162,16 @@ def _build_index_candidate_cache_settings_payload(
             "guard_compatibility_min_overlap": float(
                 chunk_guard_cfg.compatibility_min_overlap
             ),
+            # Section-precise docs evidence changes chunk scores, so a cached
+            # candidate payload built under different settings must not be
+            # reused. Both the flag and the weight belong in the key: flipping
+            # either one changes the ranking.
+            "section_evidence_enabled": bool(
+                policy.get("chunk_section_evidence_enabled", False)
+            ),
+            "section_evidence_weight": float(
+                policy.get("chunk_section_evidence_weight", 0.0) or 0.0
+            ),
         },
         "embedding": {
             "rerank_pool": int(config.embedding_rerank_pool),
