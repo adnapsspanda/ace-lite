@@ -658,3 +658,91 @@ reuse A: 13.01 11.53  5.23  5.11  5.07  5.02  5.02  5.01   cutoff=5.01
 
 **`src/` 零改动**。修正了一个会让门禁在最该报警时失明的判据洞，并把 neither 4 组从
 "笼统失败"拆成两类可分别处理的具体缺口。
+
+---
+
+## 2026-12-11 · 第 7 轮（限条数这条路证伪，且它撞的是负样本）
+
+```markdown
+## 一句话
+按 lead 指示先修「同一文档在 evidence 里的条数上限」。用两个参数值实测：
+**cap=2 破坏负样本 `negative-adjacent-section-overlap` 被门禁抓住；
+cap=3 门禁全绿但重复名额与 OUTRANKED 状态零变化。** 两者都是回归或零收益，已全部回滚。
+
+## 指标
+refs 18/20 · 4/10 · 2/9 · 4/10 · 0.475476（不变）
+snippet 18/20 · 3/10 · 2/9 · 3/10 · 0.475476（不变）
+zh 3/5（不变）· para 2/11（不变）
+
+## 提交
+<见本轮 commit> docs(eval): capping repeats per document breaks the negative case
+
+## 门禁
+pytest 2988 passed / 5 skipped（实跑）· gate PASSED（四模式）· ceilings 7/7
+
+## 需要人类决定
+RECALL_MISS 7/8 是主要矛盾：其中 2 组 ZERO_OVERLAP（语义鸿沟，需外部模型 = 需你批准），
+另 5 组有词元交集但排不进 evidence（与 KNOWN_CEILINGS 4.2 三方死结同源）。
+```
+
+### 本轮做了什么
+
+**1. 三门实跑** — pytest 2988、gate PASSED、ceilings 7/7。
+
+**2. 独立复现 lead 的名额数据**（不采信文档，自己跑真实管线 `docs.evidence`）：**与 lead 完全一致**。
+`reuse` A/B dup=2、`capability` A dup=0、`dependency` A dup=2/B dup=1、`tool-execution` A dup=1。lead 判断成立：名额浪费真实存在，但只覆盖一部分题。
+
+**3. 限条数这条路：两个参数值都失败**
+
+**cap=2** → 门禁抓住真实回归：
+
+```text
+GATE FAILED:
+  - refs: negative-adjacent-section-overlap lost section_hit
+  - refs: section_hits regressed 4 -> 3
+```
+
+根因：该负样本**要求同一文档多条相邻章节同时在 evidence 里**（`directory-conventions.md` 占 5 条：1.1、2.2、2.1…）。它的用途正是验证「2.2 不会被错误计入 1.1 的答案」——必须同时看到两条才能判断。任何 cap < 5 都让这件事**变得无法检测**。
+
+**这不是参数问题，是方向错误**：cap 假设「同文档多章节 = 浪费」，而该负样本证明它有时是**检测精度所必需的**。
+
+**cap=3** → 门禁 PASSED、指标一字不变，但：
+
+```text
+重复名额：与改动前完全相同（reuse A dup=2、capability A dup=0 …）
+链条状态：RECALL_MISS 7 / EVIDENCE_LOST 1，完全不变
+```
+
+一条都没减少——因为 `directory-conventions.md` 的重复正好 3 条，cap=3 不触发。**彻底零收益。**
+
+**4. 我自己犯的一个测量错误（已记录）**
+
+中途我一度以为「cap=3 通过、cap=2 失败」是方向对参数错。真相：**备份文件是在回滚之后做的**，那次"安装 cap=3"实际没有 cap 代码（`hasattr` 返回 False），PASSED 是**空实验**。重新完整安装后才得到可信结果。
+
+教训：**测量工具本身要验证**——这与之前「探针与真实管线不一致」是同一类错误。
+
+**5. 一个比 cap 更精确的新发现：缺口在 chain 后半段**
+
+拆开 `recall → deliver` 后，出现一个被 `neither` 标签掩盖的状态：
+
+```text
+v2-tool-execution-flow [B]  EVIDENCE_LOST  evidence#4  not-in-files
+```
+
+**目标已进 evidence 第 4 名，文件仍没进 `candidate_files[:8]`。** 这是 `evidence→file` 传递失败，不是召回失败。
+
+四态计数：`RECALL_MISS 7` / `EVIDENCE_LOST 1` / `FILE_WITHOUT_EVIDENCE 0` / `DELIVERED 0`。
+
+**所以 8 次测量里 7 次连 evidence 都进不去。** 我上轮 `OUTRANKED` 标签太粗，正确做法见修正：
+
+| 假设 | 结论 |
+| --- | --- |
+| 名额浪费是普遍原因 | ❌ 只覆盖一部分题 |
+| 限每文档条数可修 | ❌ **已证伪**（cap=2 破坏负样本，cap=3 零收益） |
+| OUTRANKED 两组都是名额问题 | ❌ **更正**：7/8 是 RECALL_MISS |
+
+### 结论
+
+**`src/` 零改动**。本轮把「限条数」这条路连同两个参数值一起封死（避免后续重复尝试），并发现 `evidence→file` 存在独立缺口（1/8 样本，样本太少不建议据此改代码）。
+
+主要矛盾是 `RECALL_MISS` 7/8：2 组 ZERO_OVERLAP（需外部模型 = 需你批准），5 组有交集但排不进 evidence（排序质量问题，与 4.2 三方死结同源）。
