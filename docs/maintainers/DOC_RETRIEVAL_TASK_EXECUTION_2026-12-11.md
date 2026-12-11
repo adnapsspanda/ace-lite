@@ -120,15 +120,63 @@ chunker 产出确认（`list_chunk_symbols.py`）：
 
 评审 §3 记载「强制 `doc_intent` 后 `doc-lib-rs-rules` 文件第 2、章节第 1」。本次在同一快照 `5583019`、独立冷语料、公开 `run_plan` 上**无法复现**：强制 `doc_intent` 后前八仍是 8 个 `lib.rs`。差异原因未查明（可能与当时语料副本或题面不同有关），据实记录，不作为下一轮的依据。
 
+## T-05 · 代码符号进入 topK（探针完成，实现回滚）
+
+在 `build_candidate_chunks` 夹具（单文件、单查询、`top_k_chunks=24`、`per_file_limit=3`、预算 1200）上复现：
+
+| case | 符号 | 夹具命中 |
+| --- | --- | --- |
+| subagent-delegation-digest | `delegation_digest_input` | **是** |
+| mcp-child-reaping | `reap_child` | 否 |
+| jsonl-tail-policy | `TailPolicy` | 否 |
+
+### 两个不同的根因
+
+**根因 A · `reap_child`：符号名匹配用裸子串**
+
+```text
+查询词: mcp, child, process, killed, reaped, shutdown
+McpClient.Child  symbol=3.9   （只有 child 命中，却算"精确"）
+reap_child       symbol=1.4   （名字由查询词构成，却只算"部分"）
+```
+
+`term in qualified_lower` 是子串测试，`child` 因此成为 `McpClient.Child` 的精确匹配；而 `reap_child` 的 `reap`/`child` 反而是部分匹配。名字描述行为的函数输给了只共享一个词的字段。
+
+**根因 B · `TailPolicy`：父名继承**
+
+```text
+TailPolicy                     symbol=0.0   （无查询词命中自身）
+JsonlEventStore                symbol=4.2
+JsonlEventStore.TailPolicy     symbol=4.2
+```
+
+同名成员靠父名拿到高分，独立的类型 `TailPolicy` 一分没有。
+
+### 尝试与回滚
+
+按卡内第 3 条「若根因在签名/名称匹配，给符号精确名匹配独立的诊断字段」，实现词元边界匹配（`reap_child` → {reap, child}，`McpClient.Child` → {mcpclient, child}）。
+
+结果：`reap_child` 10.2 → **11.3**，仍低于 `McpClient.Child` 的 12.7；但受 `per_file_limit=3` 与去重影响，**`reap_child` 确实进入了夹具 topK**（2/3 达标）。
+
+`TailPolicy` 未改善，因为它属根因 B，与词元无关。
+
+**按卡内规则回滚**：通过条件是「三符号全绿」，实测 2/3，且 `TailPolicy` 需另一套改动。半成品会带来不可解释的分数漂移，故 `git checkout -- src/ace_lite/chunking/scoring.py`，工作树无残留。
+
+### 给下一轮的结论
+
+1. **根因 A 已有可行方向**（词元边界），但单独实施不足以达标，需与 B 一起评估，或先确认 `per_file_limit=3` 是否合理。
+2. **根因 B 需独立设计**：是否让同名成员继承父分、以及类型与其字段是否应算不同符号。这是语义决定，不宜在符号分里顺手改。
+3. **`TailPolicy` 必须区分类型与字段**：公开入口返回的是 `JsonlEventStore.TailPolicy`（字段），不是类型。验收若只看末段名会误判为通过——T-01 已把这条写进记录。
+
 ## 剩余工作与状态
 
 | 卡 | 状态 |
 | --- | --- |
-| T-01 | **完成**，可独立提交 |
-| T-02 | **回滚**，未合入。前置结论：L1 路由改完仍受 L2 召回限制，需与 T-03 合并评估 |
+| T-01 | **完成**，已提交 |
+| T-02 | **回滚**，未合入。L1 路由改完仍受 L2 召回限制 |
 | T-03 | 未开工。T-02 未通过，按派工顺序不进入 |
 | T-04 | 未开工。同上 |
-| T-05 | 未开工。T-01 已为它准备好真值（`enqueue_response`、`main_with`）与「`TailPolicy` 类型 vs 字段」的区分要求 |
+| T-05 | **探针完成，实现回滚**。2/3 符号，`TailPolicy` 属另一根因 |
 | T-06 | 未开工。无拟合入项可验收 |
 
 ## 测试
