@@ -675,7 +675,7 @@ snippet 18/20 · 3/10 · 2/9 · 3/10 · 0.475476（不变）
 zh 3/5（不变）· para 2/11（不变）
 
 ## 提交
-<见本轮 commit> docs(eval): capping repeats per document breaks the negative case
+c130f37 docs(eval): capping repeats per document breaks the negative case
 
 ## 门禁
 pytest 2988 passed / 5 skipped（实跑）· gate PASSED（四模式）· ceilings 7/7
