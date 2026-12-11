@@ -32,9 +32,11 @@ CORPUS_REPO = Path(r"D:\Dev\dsh-rust")
 CORPUS_SHA = "5583019fc913689cfbbca9717e358d2745ca1b2c"
 DEFAULT_BASELINE = HERE / "regression_baseline.json"
 # `refs`/`snippet` are the frozen English set in two disclosure modes; `zh` is
-# the separate Chinese set. Same comparison logic, different case file, because
-# a language with no questions in the suite has no gate at all.
-MODES = ("refs", "snippet", "zh")
+# the separate Chinese set; `para` is the paraphrase holdout from cases_v2.
+# Same comparison logic, different case file, because a case set no gate reads
+# has no gate at all -- which is how the Chinese defect and the unmeasured
+# paraphrase pairs both survived.
+MODES = ("refs", "snippet", "zh", "para")
 # Summary counters are plural, per-case fields are singular. Conflating the two
 # silently disabled the per-case half of this gate once already.
 SUMMARY_COLUMNS = (
@@ -95,6 +97,17 @@ def _run_mode(corpus: Path, mode: str, output: Path) -> dict[str, Any]:
         # reading the source.
         proc = subprocess.run(
             [sys.executable, "-X", "utf8", str(HERE / "run_zh_cases.py"),
+             str(corpus), str(output)],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+        )
+    elif mode == "para":
+        # The paraphrase holdout. Its judged column is not "how many questions
+        # did we answer" but "do the two phrasings of each question still agree",
+        # so it has its own runner that emits per-pair consistency.
+        proc = subprocess.run(
+            [sys.executable, "-X", "utf8", str(HERE / "run_paraphrase_cases.py"),
              str(corpus), str(output)],
             capture_output=True,
             text=True,

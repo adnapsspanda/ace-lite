@@ -1271,6 +1271,242 @@
           "docs_enabled": true
         }
       ]
+    },
+    "para": {
+      "summary": {
+        "n_cases": 11,
+        "file_hits": 6,
+        "file_n": 11,
+        "section_hits": 0,
+        "section_n": 0,
+        "symbol_hits": 0,
+        "symbol_n": 0,
+        "answer_visible": 0,
+        "answer_n": 0,
+        "mrr": 0.0,
+        "file_disagreements": [
+          "v2-session-actor-owner",
+          "v2-reuse-grade-b",
+          "v2-reuse-forbidden",
+          "v2-web-auth",
+          "v2-web-transport"
+        ],
+        "route_disagreements": [
+          "v2-reuse-grade-b",
+          "v2-web-transport"
+        ]
+      },
+      "rows": [
+        {
+          "case_id": "v2-session-actor-owner",
+          "query_a": "who owns session state and events",
+          "query_b": "which component is the single owner of session state and the event log",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 6
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "route_agree": true,
+          "file_agree": false,
+          "file_hit": false,
+          "agrees": false
+        },
+        {
+          "case_id": "v2-dependency-direction",
+          "query_a": "which way may crates depend on each other",
+          "query_b": "what is the allowed dependency direction between layers",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "route_agree": true,
+          "file_agree": true,
+          "file_hit": true,
+          "agrees": true
+        },
+        {
+          "case_id": "v2-event-envelope",
+          "query_a": "what fields does an event envelope carry",
+          "query_b": "how is a persisted event wrapped before it is written",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 4
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 4
+          },
+          "route_agree": true,
+          "file_agree": true,
+          "file_hit": true,
+          "agrees": true
+        },
+        {
+          "case_id": "v2-tool-execution-flow",
+          "query_a": "what are the steps of a tool execution",
+          "query_b": "how does a tool call get validated, approved and executed",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "route_agree": true,
+          "file_agree": true,
+          "file_hit": true,
+          "agrees": true
+        },
+        {
+          "case_id": "v2-reuse-grade-b",
+          "query_a": "what counts as grade B reuse",
+          "query_b": "when may code be reused as a read-only semantic sample",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 6
+          },
+          "b": {
+            "route": "general",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "route_agree": false,
+          "file_agree": false,
+          "file_hit": false,
+          "agrees": false
+        },
+        {
+          "case_id": "v2-reuse-forbidden",
+          "query_a": "which code is forbidden to reuse",
+          "query_b": "what must never be copied from the original project",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 2
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "route_agree": true,
+          "file_agree": false,
+          "file_hit": false,
+          "agrees": false
+        },
+        {
+          "case_id": "v2-reuse-crate-count",
+          "query_a": "how many crates are there really",
+          "query_b": "why do the reported crate counts disagree",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "route_agree": true,
+          "file_agree": true,
+          "file_hit": true,
+          "agrees": true
+        },
+        {
+          "case_id": "v2-capability-session-storage",
+          "query_a": "which session and storage capabilities are supported",
+          "query_b": "what does the product support for sessions and persistence",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "route_agree": true,
+          "file_agree": true,
+          "file_hit": true,
+          "agrees": true
+        },
+        {
+          "case_id": "v2-capability-mcp-trap",
+          "query_a": "what is the mcp testing trap",
+          "query_b": "why do mcp tests depend on a prebuilt mock",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 3
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 1
+          },
+          "route_agree": true,
+          "file_agree": true,
+          "file_hit": true,
+          "agrees": true
+        },
+        {
+          "case_id": "v2-web-auth",
+          "query_a": "how is the web api authenticated",
+          "query_b": "what authentication method does the web boundary use",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 4
+          },
+          "route_agree": true,
+          "file_agree": false,
+          "file_hit": false,
+          "agrees": false
+        },
+        {
+          "case_id": "v2-web-transport",
+          "query_a": "where is the transport boundary",
+          "query_b": "what delimits the transport layer in the web contract",
+          "a": {
+            "route": "general",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 1
+          },
+          "route_agree": false,
+          "file_agree": false,
+          "file_hit": false,
+          "agrees": false
+        }
+      ]
     }
   }
 }
