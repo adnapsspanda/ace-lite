@@ -255,3 +255,67 @@ MANAGER 的分层表有矛盾：`doc-crate-inventory` 章节全池第 15、文�
 | 疑问词缺失 | 查询**输入**侧（词表缺词） |
 
 前六轮 14 种手段全在中间层调，没人检查查询词进出两头。
+
+---
+
+## 2026-12-11 · 第 3 轮（输入侧词表的对称缺口）
+
+```markdown
+## 一句话
+查出中文侧存在与英文完全对称的 `what`/`which` 缺词并修掉。但**所有指标都看不见它**——
+冻结集 20 道题里中文题数是 0。零指标收益，按 CHARTER 3.1 允许合入。
+
+## 指标
+file 18/20 · section 4/10 · symbol 2/9 · answer 4/10 · mrr 0.475476（**不变**，预期内）
+
+## 提交
+41b1b22 fix(policy): the Chinese what/which question words were missing too
+
+## 门禁
+pytest 2979 passed / 5 skipped · gate PASSED · ceilings 7/7
+
+## 需要人类决定
+是否把中文问句纳入冻结集。现在中文侧任何词表缺陷都永远绿，因为评测集全英文。
+这会让基线变动，需要你点头。
+```
+
+### 本轮做了什么
+
+**1. 先跑门确认** — pytest、`GATE PASSED`（18/4/2/4 · 0.475476）、ceilings 7/7。
+
+⚠️ **一处数字对不上**：我实测 pytest 是 **2961 passed**，但本轮开始时的任务书和 QUESTION_WORD_FIX §8 都写 2952。差的 9 项正是那个 commit 自己新增的 `test_policy_question_words.py`。文档数字没跟着更新，后续引用请以实跑为准。
+
+**2. 本轮所有探针都调真实谓词**（不再重写路由）。上一轮我踩过这个坑，基线算出 15/20 而真实是 16/20。
+
+**3. 找到对称缺口**：
+
+| 族 | 英文 | 中文 | 一致 |
+| --- | --- | --- | --- |
+| how | doc_intent | doc_intent（如何/怎么） | ✅ |
+| why | doc_intent | doc_intent（为什么） | ✅ |
+| **what** | doc_intent | **general** | ❌ |
+| **which** | doc_intent | **general** | ❌ |
+
+英文表刚补了 `what `/`which `，中文表却只有 how/why 两族。**同一个缺陷，换了个语种。**
+
+**4. 为什么六轮都没发现（这是本轮最重要的发现）**：
+
+```text
+冻结集 20 道题，中文题数 = 0
+```
+
+中文只出现在章节锚点里（`"3. 依赖方向"`），从没作为问句出现。所以任何以冻结集为准的门都放它过去——**词表缺陷的盲区 = 评测集的语种覆盖**。
+
+**5. 修复**：`strong_doc_markers` 加 `什么`/`哪些`/`哪个`/`哪一个`。新增 18 项测试，**双向验证**：撤掉改动红 6 项，加回全绿。
+
+**6. 边界（没放宽）**：`目录`/`文件` 在 `QUERY_CODE_INTENT_MARKERS` 里，`code_intent` 按设计优先于疑问词。实测同义替换即翻转（`哪些目录…`→general，`哪些限制…`→doc_intent），证明是**守卫在起作用，不是缺词**。与 `lib.rs` 拉回英文题是同一设计，**不动**。
+
+**7. 截断变体 `crat`/`allow`**：确实产生真实误匹配（`crat` 多命中 15 个 `.scratch/` 文件，`allow` 命中 `command_allowlist`），但丢弃后 **file 18→18，零收益**。按 CHARTER 不改生产代码，只留探针。
+
+**8. 其余词表复核**：`has_bugfix_markers`、`is_definition_lookup`、`QUERY_CODE_INTENT_MARKERS` 中英均对称，**无缺口**。`elsewhere`/`nowhere`/`undefined` 的子串漏洞实测未触发。
+
+### 结论
+
+**零指标收益**，但修掉一个真实用户缺陷（中文提问下文档通道 100% 不开启），并把「输入/输出侧」这条经验补上第三条：**评测集覆盖不到的地方，词表缺陷永远绿。**
+
+探针 5 个，全部调真实谓词；`src/` 只有 policy.py 一处改动。
