@@ -49,6 +49,15 @@ def _build_chunk_cache_required_meta(index_data: dict[str, Any]) -> dict[str, An
     }
 
 
+def _concept_mapping_version() -> str:
+    """Version of the docs concept map; part of the candidate cache key."""
+    from ace_lite.index_stage.docs_concept_map import (
+        MAPPING_VERSION,
+    )
+
+    return str(MAPPING_VERSION)
+
+
 def _build_index_candidate_cache_settings_payload(
     *,
     retrieval_cfg: Any,
@@ -172,6 +181,9 @@ def _build_index_candidate_cache_settings_payload(
             "section_evidence_weight": float(
                 policy.get("chunk_section_evidence_weight", 0.0) or 0.0
             ),
+            # The docs concept map decides which sections match a query, so its
+            # version belongs here for the same reason the weights do.
+            "docs_concept_mapping_version": _concept_mapping_version(),
         },
         "embedding": {
             "rerank_pool": int(config.embedding_rerank_pool),

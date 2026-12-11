@@ -71,7 +71,13 @@ def _probe(root: str, target: dict[str, Any]) -> dict[str, Any]:
         root=Path(root), max_files=160, max_section_chars=2600
     )
     terms = extract_terms(query=target["query"], memory_stage={})
-    query_tokens = dc._build_query_tokens(query=target["query"], terms=list(terms))
+    # Mirror production: the docs channel expands query terms through the
+    # versioned concept map before tokenising, so a probe that skips this
+    # measures a path no caller uses.
+    from ace_lite.index_stage.docs_concept_map import expand_query_terms
+
+    expanded_terms, _applied = expand_query_terms([str(t) for t in terms])
+    query_tokens = dc._build_query_tokens(query=target["query"], terms=expanded_terms)
 
     # Rank the WHOLE pool, so the target's true position is visible.
     full = dc._rank_sections(

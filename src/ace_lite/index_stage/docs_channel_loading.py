@@ -9,6 +9,12 @@ from pathlib import Path, PurePath
 from typing import Any
 
 _TOKEN_RE = re.compile(r"[a-z0-9_]+")
+# Chinese is written without spaces, so the ASCII token regex above yields
+# nothing for it: 1033 of 1768 CJK sections had an empty heading_tokens map
+# and could not be matched by any query token. Bigrams are the standard
+# cheap segmentation for this -- no dictionary, no external dependency -- and
+# a whole run is kept as well so short headings ("阶段") stay matchable.
+_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*\S)\s*$")
 
 
@@ -211,11 +217,26 @@ def normalize_cached_section(item: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def cjk_tokens(text: str) -> list[str]:
+    """CJK bigrams plus whole runs, for text the ASCII regex cannot see."""
+    terms: list[str] = []
+    for run in _CJK_RUN_RE.findall(str(text or "")):
+        if len(run) >= 2:
+            terms.extend(run[index : index + 2] for index in range(len(run) - 1))
+            terms.append(run)
+        elif run:
+            terms.append(run)
+    return terms
+
+
 def token_counts(text: str) -> Counter[str]:
     counter: Counter[str] = Counter()
-    for token in _TOKEN_RE.findall(str(text or "").lower()):
+    raw = str(text or "")
+    for token in _TOKEN_RE.findall(raw.lower()):
         if len(token) < 2:
             continue
+        counter[token] += 1
+    for token in cjk_tokens(raw):
         counter[token] += 1
     return counter
 

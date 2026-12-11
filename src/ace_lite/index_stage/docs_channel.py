@@ -65,6 +65,12 @@ from ace_lite.index_stage.docs_channel_loading import (
 from ace_lite.index_stage.docs_channel_ranking import (
     build_fts5_query as _ranking_build_fts5_query,
 )
+from ace_lite.index_stage.docs_concept_map import (
+    MAPPING_VERSION as _CONCEPT_MAPPING_VERSION,
+)
+from ace_lite.index_stage.docs_concept_map import (
+    expand_query_terms as _concept_expand_query_terms,
+)
 from ace_lite.index_stage.docs_channel_ranking import (
     build_query_tokens as _ranking_build_query_tokens,
 )
@@ -152,7 +158,10 @@ _GLOSSARY_STOPWORDS: frozenset[str] = frozenset(
 _SECTION_CACHE: dict[tuple[str, int, int], tuple[str, list[dict[str, Any]]]] = {}
 _REPO_GLOSSARY_CACHE: dict[tuple[str, int], tuple[str, list[str]]] = {}
 _FTS5_AVAILABLE: bool | None = None
-_DOCS_SECTION_CACHE_SCHEMA = "docs-sections-cache-v1"
+# v2: sections now carry CJK bigram tokens, so a v1 cache (whose Chinese token
+# maps are empty) must be rebuilt rather than reused. The schema is part of the
+# cache key, so bumping it is what forces that rebuild.
+_DOCS_SECTION_CACHE_SCHEMA = "docs-sections-cache-v2"
 _DOCS_SECTION_CACHE_PATH = "context-map/docs_sections_cache.json"
 _DOCS_REPO_GLOSSARY_CACHE_SCHEMA = "docs-repo-glossary-cache-v1"
 _DOCS_REPO_GLOSSARY_CACHE_PATH = "context-map/docs_repo_glossary_cache.json"
@@ -224,7 +233,11 @@ def collect_docs_signals(
             ),
         }
 
-    query_tokens = _build_query_tokens(query=query, terms=terms)
+    # Cross-language bridge. Sections are indexed with CJK bigrams, but an
+    # English question shares no token with a Chinese heading until the concepts
+    # are mapped; both halves are required (see the M2 four-arm ablation).
+    expanded_terms, concept_expansions = _concept_expand_query_terms(list(terms))
+    query_tokens = _build_query_tokens(query=query, terms=expanded_terms)
     if not query_tokens:
         return {
             **_disabled_payload(reason="empty_query_terms", elapsed_ms=_elapsed_ms(started)),
@@ -398,6 +411,11 @@ def collect_docs_signals(
         "mirror": mirror_payload,
         "docs_fingerprint": docs_fingerprint,
         "section_pool_size": len(sections),
+        "concept_mapping_version": _CONCEPT_MAPPING_VERSION,
+        "concept_expansions": {
+            str(source): list(targets)
+            for source, targets in concept_expansions.items()
+        },
         "section_count": len(evidence),
         "query_token_count": len(query_tokens),
         "repo_glossary_size": len(repo_glossary),
