@@ -746,3 +746,45 @@ v2-tool-execution-flow [B]  EVIDENCE_LOST  evidence#4  not-in-files
 **`src/` 零改动**。本轮把「限条数」这条路连同两个参数值一起封死（避免后续重复尝试），并发现 `evidence→file` 存在独立缺口（1/8 样本，样本太少不建议据此改代码）。
 
 主要矛盾是 `RECALL_MISS` 7/8：2 组 ZERO_OVERLAP（需外部模型 = 需你批准），5 组有交集但排不进 evidence（排序质量问题，与 4.2 三方死结同源）。
+
+---
+
+## 2026-12-11 · 第 8 轮（lead 接手 MANAGER 中断：EVIDENCE_LOST 修好）
+
+```markdown
+## 一句话
+查清唯一一个「已召回却投递失败」的案例：文档通道已把目标排到 evidence 第 4，但 doc-self 注入配额回落到 3，把第 4 份截掉了。改为 4 后该案例 DELIVERED。
+
+## 指标
+refs 18/20 · 4/10 · 2/9 · 4/10 · mrr 0.475476 -> 0.466726
+snippet 18/20 · 3/10 · 2/9 · 3/10 · 同
+zh 3/5（不变）· para 2/11（neither 4 -> 3）
+
+## 提交
+本轮的 policy.py 一行 + 两条测试 + 基线更新
+
+## 门禁
+pytest 2989 passed / 5 skipped · gate PASSED（四模式）· ceilings 7/7 · para 自检通过
+
+## 需要人类决定
+无（RECALL_MISS 7/8 仍待定：2 组需外部模型 = 需批准，5 组与三方死结同源）
+```
+
+### 根因（两个读数就闭合）
+
+```text
+doc_path_scores 归一化后：目标第 4（0.20955）
+prior_applied：docs_self_injected_candidate_count = 3
+```
+
+`priors.py` 里 `docs_self_limit` 未配置时回落到 `docs_expand_limit=3`，第 4 名被截断。
+
+### 修复与代价
+
+只加一行 `"docs_self_expand_limit": 4`。选 4 不选 5，因为源码注释已记录「5 份文档会挤掉代码文件」。
+
+**必须如实报告的代价：mrr 0.475476 -> 0.466726**（−0.00875），四列命中不变。多注入一份文档挤掉了一个代码文件的窗口位置，某题 file_rank 后移一位。无任何题从命中变未命中，门禁 PASSED，但不是纯收益。
+
+### 方法论
+MANAGER 中途失败，接手后不重跑它的实验：读它的探针 → 只读真实管线 `prior_applied` → 改真实代码让门禁裁决（不写模拟探针）。
+

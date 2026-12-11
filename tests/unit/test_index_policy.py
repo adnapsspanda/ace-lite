@@ -26,6 +26,10 @@ def test_resolve_retrieval_policy_selects_doc_intent_for_architecture_queries() 
     assert int(payload["worktree_query_guard_min_overlap"]) >= 1
     assert "graph_lookup_enabled" in payload
     assert int(payload["semantic_rerank_time_budget_ms"]) > 0
+    # EVIDENCE_LOST fix: the fourth-ranked answering document must be promotable.
+    # The separate doc-self quota defaults to docs_expand_limit (3) when unset;
+    # leaving it unset here would silently reintroduce the truncation.
+    assert int(payload["docs_self_expand_limit"]) == 4
 
 
 def test_resolve_retrieval_policy_keeps_general_for_definition_lookup() -> None:

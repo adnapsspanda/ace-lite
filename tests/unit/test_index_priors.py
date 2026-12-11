@@ -763,3 +763,45 @@ def test_docs_self_limit_zero_disables_the_branch() -> None:
     assert float(ranked[0]["score"]) == 4.15
     assert summary["docs_self_promoted_candidate_count"] == 0
 
+
+def test_docs_self_fourth_ranked_document_injected_when_limit_is_four() -> None:
+    """The EVIDENCE_LOST case: target was evidence #4 but quota was 3.
+
+    A document at doc-self rank 4 must be injected/promoted when the explicit
+    docs_self_expand_limit is 4. This pins that the production doc_intent value
+    is consumed, not merely defaulted to docs_expand_limit.
+    """
+    files_map = {
+        **_DOC_SELF_FILES,
+        "docs/a.md": {"language": "markdown", "module": "docs.a", "symbols": [], "imports": []},
+        "docs/b.md": {"language": "markdown", "module": "docs.b", "symbols": [], "imports": []},
+        "docs/c.md": {"language": "markdown", "module": "docs.c", "symbols": [], "imports": []},
+        "docs/target.md": {"language": "markdown", "module": "docs.target", "symbols": [], "imports": []},
+    }
+    hints = {
+        **_DOC_SELF_HINTS,
+        "doc_path_scores": [
+            {"value": "docs/a.md", "score": 1.0},
+            {"value": "docs/b.md", "score": 0.8},
+            {"value": "docs/c.md", "score": 0.6},
+            {"value": "docs/target.md", "score": 0.4},
+        ],
+    }
+    policy = _doc_self_policy()
+    policy["docs_self_expand_limit"] = 4
+    ranked, summary = apply_candidate_priors(
+        candidates=[
+            {"path": "crates/core/src/session/mod.rs", "score": 19.75, "module": "crates.core.src.session.mod"}
+        ],
+        files_map=files_map,
+        docs_payload={"enabled": True, "section_count": 4, "hints": hints},
+        worktree_prior={"enabled": False, "changed_count": 0, "changed_paths": [], "seed_paths": []},
+        policy=policy,
+        top_k_files=8,
+        query="why can the core crate not be named core",
+        query_terms=["core", "crate", "named"],
+    )
+    paths = [row["path"] for row in ranked]
+    assert "docs/target.md" in paths
+    assert summary["docs_self_injected_candidate_count"] == 4
+

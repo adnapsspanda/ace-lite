@@ -285,6 +285,7 @@ def resolve_retrieval_policy(
             "docs_enabled": True,
             "docs_expand_candidates": True,
             "docs_expand_limit": 3,
+            "docs_self_expand_limit": 4,
             "docs_injection_min_overlap": 1,
             "docs_weight": 1.35,
             "docs_module_weight": 0.75,

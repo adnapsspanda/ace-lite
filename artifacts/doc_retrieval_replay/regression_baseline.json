@@ -16,7 +16,7 @@
         "answer_visible": 4,
         "answer_n": 10,
         "answer_rate": 0.4,
-        "mrr": 0.475476,
+        "mrr": 0.466726,
         "passed": 5
       },
       "rows": [
@@ -60,12 +60,12 @@
           "group": "code",
           "disclosure": "refs",
           "query": "what rejects an approval response whose argument digest changed after the request was raised",
-          "tokens_used": 326.0
+          "tokens_used": 275.0
         },
         {
           "case_id": "jsonl-tail-policy",
           "file_hit": true,
-          "file_rank": 4,
+          "file_rank": 5,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -83,7 +83,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 464.0
+          "tokens_used": 522.0
         },
         {
           "case_id": "subagent-delegation-digest",
@@ -109,7 +109,7 @@
         {
           "case_id": "mcp-child-reaping",
           "file_hit": true,
-          "file_rank": 4,
+          "file_rank": 5,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
@@ -130,7 +130,7 @@
         {
           "case_id": "legacy-zstd-decode",
           "file_hit": true,
-          "file_rank": 7,
+          "file_rank": 8,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -146,7 +146,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how are old compressed session logs decoded frame by frame",
-          "tokens_used": 472.0
+          "tokens_used": 408.0
         },
         {
           "case_id": "layout-stage-gate",
@@ -167,12 +167,12 @@
           "group": "code",
           "disclosure": "refs",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 349.0
+          "tokens_used": 377.0
         },
         {
           "case_id": "cli-entry-assembly",
           "file_hit": true,
-          "file_rank": 5,
+          "file_rank": 6,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -193,7 +193,7 @@
         {
           "case_id": "approval-registry-ttl",
           "file_hit": true,
-          "file_rank": 6,
+          "file_rank": 7,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -367,7 +367,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "which dependency directions between crates are allowed",
-          "tokens_used": 251.0,
+          "tokens_used": 304.0,
           "refs_readback": {
             "case_id": "doc-dependency-direction",
             "file_hit": false,
@@ -459,7 +459,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "which directory is allowed to exist at each stage of the migration",
-          "tokens_used": 619.0,
+          "tokens_used": 672.0,
           "refs_readback": {
             "case_id": "doc-stage-gate",
             "file_hit": true,
@@ -502,7 +502,7 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "why is the core crate packaged as dsh-core rather than core",
-          "tokens_used": 557.0,
+          "tokens_used": 491.0,
           "refs_readback": {
             "case_id": "mixed-core-naming-and-impl",
             "file_hit": true,
@@ -547,7 +547,7 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "which stage enforces the allowed crate layout and how is it checked",
-          "tokens_used": 416.0,
+          "tokens_used": 417.0,
           "refs_readback": {
             "case_id": "mixed-layout-gate-and-script",
             "file_hit": false,
@@ -590,7 +590,7 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "how does an approval digest mismatch get rejected in the code",
-          "tokens_used": 296.0
+          "tokens_used": 220.0
         },
         {
           "case_id": "negative-weak-doc-single-evidence",
@@ -703,7 +703,7 @@
         "answer_visible": 3,
         "answer_n": 10,
         "answer_rate": 0.3,
-        "mrr": 0.475476,
+        "mrr": 0.466726,
         "passed": 5
       },
       "rows": [
@@ -747,12 +747,12 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "what rejects an approval response whose argument digest changed after the request was raised",
-          "tokens_used": 1147.0
+          "tokens_used": 1154.0
         },
         {
           "case_id": "jsonl-tail-policy",
           "file_hit": true,
-          "file_rank": 4,
+          "file_rank": 5,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -768,7 +768,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 1155.0
+          "tokens_used": 1180.0
         },
         {
           "case_id": "subagent-delegation-digest",
@@ -794,7 +794,7 @@
         {
           "case_id": "mcp-child-reaping",
           "file_hit": true,
-          "file_rank": 4,
+          "file_rank": 5,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
@@ -815,7 +815,7 @@
         {
           "case_id": "legacy-zstd-decode",
           "file_hit": true,
-          "file_rank": 7,
+          "file_rank": 8,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -852,12 +852,12 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 1149.0
+          "tokens_used": 1150.0
         },
         {
           "case_id": "cli-entry-assembly",
           "file_hit": true,
-          "file_rank": 5,
+          "file_rank": 6,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -878,7 +878,7 @@
         {
           "case_id": "approval-registry-ttl",
           "file_hit": true,
-          "file_rank": 6,
+          "file_rank": 7,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -986,7 +986,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "which dependency directions between crates are allowed",
-          "tokens_used": 1161.0
+          "tokens_used": 1165.0
         },
         {
           "case_id": "doc-lib-rs-rules",
@@ -1082,7 +1082,7 @@
           "group": "mixed",
           "disclosure": "snippet",
           "query": "which stage enforces the allowed crate layout and how is it checked",
-          "tokens_used": 1183.0
+          "tokens_used": 1169.0
         },
         {
           "case_id": "mixed-approval-doc-and-code",
@@ -1103,7 +1103,7 @@
           "group": "mixed",
           "disclosure": "snippet",
           "query": "how does an approval digest mismatch get rejected in the code",
-          "tokens_used": 1074.0
+          "tokens_used": 833.0
         },
         {
           "case_id": "negative-weak-doc-single-evidence",
@@ -1286,11 +1286,12 @@
         "mrr": 0.0,
         "para_both": 2,
         "para_a_only": 3,
-        "para_b_only": 2,
-        "para_neither": 4,
-        "para_agreeing": 6,
+        "para_b_only": 3,
+        "para_neither": 3,
+        "para_agreeing": 5,
         "file_disagreements": [
           "v2-session-actor-owner",
+          "v2-tool-execution-flow",
           "v2-reuse-grade-b",
           "v2-reuse-forbidden",
           "v2-web-auth",
@@ -1302,7 +1303,6 @@
         ],
         "neither_cases": [
           "v2-dependency-direction",
-          "v2-tool-execution-flow",
           "v2-reuse-crate-count",
           "v2-capability-session-storage"
         ]
@@ -1379,14 +1379,14 @@
           },
           "b": {
             "route": "doc_intent",
-            "file_hit": false,
-            "file_rank": 0
+            "file_hit": true,
+            "file_rank": 5
           },
           "route_agree": true,
-          "file_agree": true,
-          "class": "neither",
+          "file_agree": false,
+          "class": "b_only",
           "file_hit": false,
-          "agrees": true
+          "agrees": false
         },
         {
           "case_id": "v2-reuse-grade-b",
