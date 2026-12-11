@@ -110,7 +110,7 @@ from ace_lite.retrieval_shared import (  # noqa: F401
     load_retrieval_index_snapshot,
 )
 
-_INDEX_CANDIDATE_CACHE_CONTENT_VERSION = "index-candidates-v1"
+_INDEX_CANDIDATE_CACHE_CONTENT_VERSION = "index-candidates-v2"
 _disabled_docs_payload = build_disabled_docs_payload
 _disabled_worktree_prior = build_disabled_worktree_prior
 _rerank_cross_encoder_with_time_budget = rerank_cross_encoder_with_time_budget

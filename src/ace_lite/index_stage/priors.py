@@ -136,6 +136,10 @@ def apply_candidate_priors(
     path_scores = _score_lookup(docs_hints.get("path_scores"))
     module_scores = _score_lookup(docs_hints.get("module_scores"))
     symbol_scores = _score_lookup(docs_hints.get("symbol_scores"))
+    # "This document IS the answer" scored per document path. Kept apart from
+    # path_scores ("this document mentions that file") and read by the docs-self
+    # branch below, which is the only consumer allowed to promote a row.
+    doc_self_scores = _score_lookup(docs_hints.get("doc_path_scores"))
 
     changed_paths_original = [
         _normalize_path(item)
@@ -250,28 +254,99 @@ def apply_candidate_priors(
         boosted_paths.add(path)
 
     docs_injected_count = 0
+    docs_self_injected_count = 0
+    docs_self_promoted_count = 0
+    # Doc-self owns a separate quota: it must not compete with code-path hints for
+    # the shared `docs_expand_limit` slots. The default equals `docs_expand_limit`
+    # on purpose -- it keeps the number of documents promoted into the window the
+    # same as before, and only changes *which* documents those are. Widening it
+    # floods the window (measured: 5 docs displaced profile.rs, manager.rs and
+    # assembly.rs from the top 8), which trades one recall miss for a precision
+    # regression across every doc-intent query.
+    docs_self_limit = max(
+        0,
+        int(
+            policy.get(
+                "docs_self_expand_limit",
+                docs_expand_limit,
+            )
+            or 0
+        ),
+    )
     if docs_expand_candidates and docs_expand_limit > 0 and files_map:
         injection_weights: dict[str, float] = {}
 
-        # Docs that are themselves the answer. Without this the channel could only
-        # ever surface code referenced *by* a document, never the document -- so a
-        # "why is X like this" question, whose answer is prose, had no path into the
-        # candidate list even with docs_weight at 1.35.
-        doc_path_scores = docs_hints.get("doc_path_scores", [])
-        if isinstance(doc_path_scores, list) and docs_weight > 0.0:
-            for row in doc_path_scores:
-                if not isinstance(row, dict):
+        # Documents that ARE the answer. Two things went wrong here before:
+        #
+        # 1. This branch skipped every path already in `existing_paths`, and the
+        #    boost loop above never read `doc_path_scores` at all. So a document
+        #    that made it into the pool by lexical accident (rank 292 of 311, score
+        #    4.15) received *nothing*, while the same document left out of the pool
+        #    would have received `docs_weight * score`. Whether the document's own
+        #    evidence counted depended on where it started, which is indefensible.
+        # 2. Doc-self weights shared one dict with code hints from `path_scores` /
+        #    `module_scores` and competed for the same three slots. Those tables are
+        #    normalised into non-comparable units, so a generic `lib.rs` mention
+        #    could outbid the document that answers the question.
+        #
+        # Both paths now land on the same number: `base + docs_weight * score`,
+        # with doc-self owning its own quota so code hints cannot crowd it out.
+        if doc_self_scores and docs_weight > 0.0 and docs_self_limit > 0:
+            doc_rows_by_path = {
+                _normalize_path(str(row.get("path") or "")): row
+                for row in rows
+                if _normalize_path(str(row.get("path") or ""))
+            }
+            base_docs_scores = max(max_score, 1.0)
+            ordered_self = sorted(
+                (
+                    (docs_weight * score, path)
+                    for path, score in doc_self_scores.items()
+                    if score > 0.0 and path in files_map
+                ),
+                key=lambda item: (-float(item[0]), str(item[1])),
+            )
+            for weight, path in ordered_self[:docs_self_limit]:
+                target_score = round(base_docs_scores + float(weight), 6)
+                existing_row = doc_rows_by_path.get(path)
+                if existing_row is not None:
+                    previous = float(existing_row.get("score", 0.0) or 0.0)
+                    if target_score <= previous:
+                        continue
+                    existing_row["score"] = target_score
+                    breakdown = existing_row.get("score_breakdown")
+                    if not isinstance(breakdown, dict):
+                        breakdown = {}
+                        existing_row["score_breakdown"] = breakdown
+                    breakdown["prior_docs_self"] = round(target_score - previous, 6)
+                    existing_row["docs_self_promoted"] = True
+                    docs_self_promoted_count += 1
                     continue
-                path = _normalize_path(str(row.get("value") or ""))
-                if not path or path in existing_paths or path not in files_map:
+                injected_entry = files_map.get(path)
+                if not isinstance(injected_entry, dict):
                     continue
-                score = max(0.0, float(row.get("score", 0.0) or 0.0))
-                if score <= 0.0:
-                    continue
-                weight = docs_weight * score
-                injection_weights[path] = max(
-                    float(injection_weights.get(path, 0.0)), float(weight)
+                rows.append(
+                    {
+                        "path": path,
+                        "language": str(injected_entry.get("language") or ""),
+                        "module": str(injected_entry.get("module") or ""),
+                        "symbol_count": len(injected_entry.get("symbols", []))
+                        if isinstance(injected_entry.get("symbols"), list)
+                        else 0,
+                        "import_count": len(injected_entry.get("imports", []))
+                        if isinstance(injected_entry.get("imports"), list)
+                        else 0,
+                        "score": target_score,
+                        "score_breakdown": {
+                            "docs_hint_injection": round(float(weight), 6),
+                            "prior_docs_self": round(float(weight), 6),
+                        },
+                        "retrieval_pass": "docs_self",
+                    }
                 )
+                existing_paths.add(path)
+                doc_rows_by_path[path] = rows[-1]
+                docs_self_injected_count += 1
 
         hint_path_scores = docs_hints.get("path_scores", [])
         if isinstance(hint_path_scores, list) and docs_weight > 0.0:
@@ -532,6 +607,8 @@ def apply_candidate_priors(
     summary = _empty_summary(docs_payload=docs_payload, worktree_prior=worktree_prior)
     summary["boosted_candidate_count"] = boosted_count
     summary["docs_injected_candidate_count"] = docs_injected_count
+    summary["docs_self_injected_candidate_count"] = docs_self_injected_count
+    summary["docs_self_promoted_candidate_count"] = docs_self_promoted_count
     summary["added_candidate_count"] = added_count
     summary["boosted_unique_paths"] = len(boosted_paths)
     summary["worktree_expand_candidates"] = bool(worktree_expand_candidates)

@@ -283,10 +283,22 @@ def apply_multi_channel_rrf_fusion(
         if isinstance(docs_payload.get("hints"), dict)
         else {}
     )
-    docs_path_scores = docs_hints.get("path_scores", [])
+    # Two kinds of doc evidence, two reasons to vote for a candidate:
+    #   doc_path_scores -- "this document IS the answer"  (the document itself)
+    #   path_scores     -- "this file is referenced BY a document" (a code path)
+    # Only the second was read here, so a document that answers the question got no
+    # docs-channel rank at all. An injected/promoted row with no rank in any channel
+    # scores rrf=0 and sinks below every ranked row -- the fusion stage then erases
+    # the very signal priors had just recovered. Documents vote first because a doc
+    # that answers the question outranks a doc that merely mentions a file.
     scored_docs_paths: list[tuple[float, str]] = []
-    if isinstance(docs_path_scores, list):
-        for row in docs_path_scores:
+    docs_source_counts = {"doc_path_scores": 0, "path_scores": 0}
+    for source_key, weight_scale in (("doc_path_scores", 2.0), ("path_scores", 1.0)):
+        raw_rows = docs_hints.get(source_key, [])
+        if not isinstance(raw_rows, list):
+            continue
+        seen_in_source = 0
+        for row in raw_rows:
             if not isinstance(row, dict):
                 continue
             path = normalize_repo_path(str(row.get("value") or ""))
@@ -298,7 +310,9 @@ def apply_multi_channel_rrf_fusion(
                 score = 0.0
             if score <= 0.0:
                 continue
-            scored_docs_paths.append((score, path))
+            scored_docs_paths.append((score * float(weight_scale), path))
+            seen_in_source += 1
+        docs_source_counts[source_key] = int(seen_in_source)
     scored_docs_paths.sort(key=lambda item: (-float(item[0]), str(item[1])))
     seen_docs: set[str] = set()
     for score, path in scored_docs_paths:
@@ -353,6 +367,7 @@ def apply_multi_channel_rrf_fusion(
 
     payload["channels"]["code"]["count"] = len(code_ranking)
     payload["channels"]["docs"]["count"] = len(docs_ranking)
+    payload["channels"]["docs"]["source_counts"] = dict(docs_source_counts)
     payload["channels"]["memory"]["count"] = len(memory_ranking)
     payload["channels"]["history"]["count"] = len(history_ranking)
     payload["channels"]["granularity"]["count"] = len(granularity_ranking)

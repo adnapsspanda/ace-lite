@@ -558,3 +558,208 @@ def test_apply_candidate_priors_boosts_rankers_for_candidate_ranking_queries() -
 
     assert summary["rankers_focus_boosted_candidate_count"] == 1
     assert ranked[0]["path"] == "src/ace_lite/rankers/hybrid_re2.py"
+
+
+# --- docs-self: a document's own evidence must not depend on where it started ---
+#
+# Measured failure this replaces, on "why can the core crate not be named core":
+# docs/directory-conventions.md sat at rank 292 of 311 with score 4.15 and kept
+# that exact score through priors, while eight results above 15.8 filled the
+# window. It never received its own doc score -- the boost loop read path_scores
+# only, and the injection branch skipped it for already being in the pool. The
+# same document left *out* of the pool would have been injected. Two starting
+# positions, two different answers to the same evidence.
+
+_DOC_SELF_FILES = {
+    "docs/directory-conventions.md": {
+        "language": "markdown",
+        "module": "docs.directory-conventions",
+        "symbols": [],
+        "imports": [],
+    },
+    "crates/core/src/session/mod.rs": {
+        "language": "rust",
+        "module": "crates.core.src.session.mod",
+        "symbols": [],
+        "imports": [],
+    },
+    "crates/cli/src/profile.rs": {
+        "language": "rust",
+        "module": "crates.cli.src.profile",
+        "symbols": [],
+        "imports": [],
+    },
+}
+
+_DOC_SELF_HINTS = {
+    "paths": [],
+    "modules": [],
+    "symbols": [],
+    "path_scores": [],
+    "module_scores": [],
+    "symbol_scores": [],
+    "doc_path_scores": [{"value": "docs/directory-conventions.md", "score": 0.445778}],
+}
+
+
+def _doc_self_policy() -> dict:
+    return {
+        "name": "doc_intent",
+        "source": "auto",
+        "docs_weight": 1.35,
+        "docs_expand_candidates": True,
+        "docs_expand_limit": 3,
+        "docs_injection_min_overlap": 1,
+        "worktree_weight": 0.0,
+        "worktree_expand_candidates": False,
+    }
+
+
+def _run_doc_self(*, include_target_in_pool: bool):
+    candidates = [
+        {"path": "crates/core/src/session/mod.rs", "score": 19.75, "module": "crates.core.src.session.mod"},
+        {"path": "crates/cli/src/profile.rs", "score": 17.05, "module": "crates.cli.src.profile"},
+    ]
+    if include_target_in_pool:
+        # Rank 292-shaped: present, but scored far below the window cut.
+        candidates.append(
+            {
+                "path": "docs/directory-conventions.md",
+                "score": 4.15,
+                "module": "docs.directory-conventions",
+                "score_breakdown": {"heuristic": 4.15},
+            }
+        )
+    return apply_candidate_priors(
+        candidates=candidates,
+        files_map=dict(_DOC_SELF_FILES),
+        docs_payload={"enabled": True, "section_count": 1, "hints": dict(_DOC_SELF_HINTS)},
+        worktree_prior={"enabled": False, "changed_count": 0, "changed_paths": [], "seed_paths": []},
+        policy=_doc_self_policy(),
+        top_k_files=8,
+        query="why can the core crate not be named core",
+        query_terms=["core", "crate", "named"],
+    )
+
+
+def test_docs_self_evidence_scores_the_same_in_pool_and_out_of_pool() -> None:
+    """The whole point: identical evidence, identical score, either starting point."""
+
+    ranked_in, summary_in = _run_doc_self(include_target_in_pool=True)
+    ranked_out, summary_out = _run_doc_self(include_target_in_pool=False)
+
+    def score_of(rows: list[dict]) -> float:
+        for row in rows:
+            if row["path"] == "docs/directory-conventions.md":
+                return float(row["score"])
+        raise AssertionError("target document missing from priors output")
+
+    in_pool_score = score_of(ranked_in)
+    out_pool_score = score_of(ranked_out)
+    assert in_pool_score == out_pool_score
+    # base (19.75, the highest existing score) + 1.35 * 0.445778
+    assert round(in_pool_score, 4) == round(19.75 + 1.35 * 0.445778, 4)
+
+    assert summary_in["docs_self_promoted_candidate_count"] == 1
+    assert summary_out["docs_self_injected_candidate_count"] == 1
+
+
+def test_docs_self_promotes_in_pool_row_above_its_old_rank() -> None:
+    """A row that was in the pool still needs to move, not just be present."""
+
+    ranked, summary = _run_doc_self(include_target_in_pool=True)
+    assert summary["docs_self_promoted_candidate_count"] == 1
+    assert ranked[0]["path"] == "docs/directory-conventions.md"
+    assert ranked[0]["docs_self_promoted"] is True
+    assert "prior_docs_self" in ranked[0]["score_breakdown"]
+
+
+def test_docs_self_quota_does_not_compete_with_code_path_hints() -> None:
+    """A full shared pool of code hints must not exclude the document entirely.
+
+    This is the defect the separate quota removes: `path_scores`, `module_scores`
+    and doc-self all fed one `injection_weights` dict and were cut by the same
+    ``docs_expand_limit``. Three code hints at normalised 1.0/0.9/0.8 outbid a
+    document at 0.4458, so the document ranked *fifth* in a pool of three and was
+    never added. Now doc-self has its own quota, so it is present regardless.
+
+    Note what is deliberately NOT asserted: that the document outranks the code
+    hints. A doc at 0.4458 losing to a hint at 1.0 is the correct outcome -- that
+    code path genuinely has more support. Only starvation is a bug.
+    """
+
+    files_map = dict(_DOC_SELF_FILES)
+    # Every extra hint path must overlap the query on >= docs_injection_min_overlap
+    # tokens, otherwise the overlap guard drops it and this test measures the
+    # guard instead of the quota.
+    for extra in (
+        "crates/core/src/lib.rs",
+        "crates/core/src/crate_naming.rs",
+        "crates/core/src/named.rs",
+    ):
+        files_map[extra] = {
+            "language": "rust",
+            "module": extra.replace("/", ".").removesuffix(".rs"),
+            "symbols": [],
+            "imports": [],
+        }
+    hints = dict(_DOC_SELF_HINTS)
+    # Three code-path hints that exactly fill the shared docs_expand_limit=3.
+    hints["path_scores"] = [
+        {"value": "crates/core/src/lib.rs", "score": 1.0},
+        {"value": "crates/core/src/crate_naming.rs", "score": 0.9},
+        {"value": "crates/core/src/named.rs", "score": 0.8},
+    ]
+
+    ranked, summary = apply_candidate_priors(
+        candidates=[{"path": "crates/cli/src/profile.rs", "score": 2.0, "module": "crates.cli.src.profile"}],
+        files_map=files_map,
+        docs_payload={"enabled": True, "section_count": 1, "hints": hints},
+        worktree_prior={"enabled": False, "changed_count": 0, "changed_paths": [], "seed_paths": []},
+        policy=_doc_self_policy(),
+        top_k_files=8,
+        query="core crate naming",
+        query_terms=["core", "crate", "naming"],
+    )
+
+    paths = [row["path"] for row in ranked]
+    assert "docs/directory-conventions.md" in paths
+    assert summary["docs_self_injected_candidate_count"] == 1
+    # All three code hints still made it, i.e. the doc did not take one of their
+    # slots and they did not take the doc's.
+    for code_hint in hints["path_scores"]:
+        assert code_hint["value"] in paths
+
+
+def test_docs_self_absent_hints_leave_behaviour_unchanged() -> None:
+    """No doc_path_scores key -> byte-for-byte the old behaviour."""
+
+    hints = {key: value for key, value in _DOC_SELF_HINTS.items() if key != "doc_path_scores"}
+    ranked, summary = apply_candidate_priors(
+        candidates=[{"path": "crates/core/src/session/mod.rs", "score": 19.75, "module": "crates.core.src.session.mod"}],
+        files_map=dict(_DOC_SELF_FILES),
+        docs_payload={"enabled": True, "section_count": 1, "hints": hints},
+        worktree_prior={"enabled": False, "changed_count": 0, "changed_paths": [], "seed_paths": []},
+        policy=_doc_self_policy(),
+        top_k_files=8,
+    )
+    assert len(ranked) == 1
+    assert summary["docs_self_injected_candidate_count"] == 0
+    assert summary["docs_self_promoted_candidate_count"] == 0
+
+
+def test_docs_self_limit_zero_disables_the_branch() -> None:
+    policy = _doc_self_policy()
+    policy["docs_self_expand_limit"] = 0
+    ranked, summary = apply_candidate_priors(
+        candidates=[{"path": "docs/directory-conventions.md", "score": 4.15, "module": "docs.directory-conventions"}],
+        files_map=dict(_DOC_SELF_FILES),
+        docs_payload={"enabled": True, "section_count": 1, "hints": dict(_DOC_SELF_HINTS)},
+        worktree_prior={"enabled": False, "changed_count": 0, "changed_paths": [], "seed_paths": []},
+        policy=policy,
+        top_k_files=8,
+    )
+    assert len(ranked) == 1
+    assert float(ranked[0]["score"]) == 4.15
+    assert summary["docs_self_promoted_candidate_count"] == 0
+
