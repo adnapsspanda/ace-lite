@@ -613,6 +613,16 @@ def resolve_retrieval_policy(
                 "如何",
                 "怎么",
                 "怎样",
+                # The how/why families above have Chinese entries; what/which
+                # did not, and the English side only gained them recently. The
+                # measured consequence was the same defect on Chinese queries:
+                # "工作区里有什么 crate" and "哪些目录被允许" fell to `general`
+                # while "文档通道如何加载章节" routed to `doc_intent`. The frozen
+                # set holds no Chinese query, so no metric could see it.
+                "什么",
+                "哪些",
+                "哪个",
+                "哪一个",
                 "docs",
                 "doc ",
                 "markdown",
