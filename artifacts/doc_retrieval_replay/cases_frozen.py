@@ -38,8 +38,17 @@ CODE_CASES: tuple[CaseTruth, ...] = (
     CaseTruth(
         case_id="writer-backpressure",
         files=("crates/app-server/src/writer.rs",),
+        # The question is "where are outbound *responses* queued so that a full
+        # notification queue cannot block a reply". The answer is the response
+        # enqueue path, not the parse-error sender: send_parse_error only emits
+        # an error frame and never touches the queue-full behaviour. The chunker
+        # emits both `send_response` (210-242) and `enqueue_response` (255-303);
+        # the latter is the bounded-wait implementation the question describes,
+        # so it is the exact symbol. Verified present in the 5583019 snapshot.
         symbols=(
-            SymbolSpec(path="crates/app-server/src/writer.rs", symbol="send_parse_error"),
+            SymbolSpec(
+                path="crates/app-server/src/writer.rs", symbol="enqueue_response"
+            ),
         ),
     ),
     CaseTruth(
@@ -90,7 +99,11 @@ CODE_CASES: tuple[CaseTruth, ...] = (
     CaseTruth(
         case_id="cli-entry-assembly",
         files=("crates/cli/src/entry.rs", "crates/cli/src/assembly.rs"),
-        symbols=(SymbolSpec(path="crates/cli/src/entry.rs", symbol="main"),),
+        # The process entry `fn main()` lives in main.rs:21, which is NOT in the
+        # truth file list. entry.rs exposes `pub fn main_with` (line 45), so
+        # requiring `main` under entry.rs asked for a symbol that cannot exist
+        # there. Keep the truth inside the declared files: main_with.
+        symbols=(SymbolSpec(path="crates/cli/src/entry.rs", symbol="main_with"),),
     ),
     CaseTruth(
         case_id="approval-registry-ttl",

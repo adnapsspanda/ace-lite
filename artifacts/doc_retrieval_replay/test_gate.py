@@ -272,3 +272,80 @@ def test_declared_but_empty_section_list_does_not_fake_a_pass() -> None:
         candidate_chunks=[],
     )
     assert result.section_hit is False
+    assert result.requires_section is False
+
+
+def test_case_without_symbol_truth_does_not_report_a_symbol_hit() -> None:
+    """`symbol_hit=True` used to stand in for "no symbol declared".
+
+    That made a symbol count indistinguishable from a symbol pass, and made any
+    per-column ratio computed from it meaningless.
+    """
+    truth = _truth(symbols=())
+    result = evaluate(
+        truth=truth,
+        candidate_files=_files(TARGET),
+        candidate_chunks=[_chunk()],
+    )
+    assert result.requires_symbol is False
+    assert result.symbol_hit is False, "no truth declared, so nothing was found"
+
+
+def test_summary_reports_a_denominator_per_applicable_column() -> None:
+    """Numerators must be reported against the cases that declare them."""
+    doc_case = evaluate(
+        truth=_truth(),
+        candidate_files=_files(TARGET),
+        candidate_chunks=[_chunk()],
+    )
+    code_case = evaluate(
+        truth=CaseTruth(
+            case_id="code",
+            files=("a.rs",),
+            symbols=(SymbolSpec(path="a.rs", symbol="target"),),
+        ),
+        candidate_files=_files("a.rs"),
+        candidate_chunks=[{"path": "a.rs", "qualified_name": "a.rs::target"}],
+    )
+    summary = summarise([doc_case, code_case])
+
+    assert summary["n_cases"] == 2
+    assert summary["section_n"] == 1, "only the doc case declares a section"
+    assert summary["section_hits"] == 1
+    assert summary["section_rate"] == 1.0
+    assert summary["symbol_n"] == 1, "only the code case declares a symbol"
+    assert summary["symbol_hits"] == 1
+    assert summary["symbol_rate"] == 1.0
+    assert summary["answer_n"] == 1
+    assert summary["answer_visible"] == 1
+    assert summary["answer_rate"] == 1.0
+    assert summary["file_n"] == 2
+
+
+def test_denominator_is_none_when_no_case_declares_the_column() -> None:
+    code_case = evaluate(
+        truth=CaseTruth(case_id="code", files=("a.rs",)),
+        candidate_files=_files("a.rs"),
+        candidate_chunks=[],
+    )
+    summary = summarise([code_case])
+    assert summary["section_n"] == 0
+    assert summary["section_rate"] is None
+    assert summary["answer_n"] == 0
+    assert summary["answer_rate"] is None
+    assert summary["file_n"] == 1
+
+
+def test_symbol_numerator_never_exceeds_its_denominator() -> None:
+    results = [
+        evaluate(
+            truth=CaseTruth(case_id=f"c{i}", files=("a.rs",)),
+            candidate_files=_files("a.rs"),
+            candidate_chunks=[],
+        )
+        for i in range(3)
+    ]
+    summary = summarise(results)
+    assert summary["symbol_n"] == 0
+    assert summary["symbol_hits"] == 0
+    assert summary["symbol_hits"] <= summary["symbol_n"]

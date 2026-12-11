@@ -88,9 +88,11 @@ class CaseResult:
     notes: tuple[str, ...]
     # Which columns this case actually declares. A pure code question has no
     # section to find and no prose fact to read, so requiring those columns
-    # would fail it by construction rather than by result.
+    # would fail it by construction rather than by result. The same logic
+    # applies to symbols: a case with no symbol truth must not report a hit.
     requires_section: bool = True
     requires_answer: bool = True
+    requires_symbol: bool = False
 
     @property
     def pass_(self) -> bool:
@@ -99,7 +101,7 @@ class CaseResult:
             return False
         if self.requires_section and not self.section_hit:
             return False
-        if not self.symbol_hit:
+        if self.requires_symbol and not self.symbol_hit:
             return False
         if self.requires_answer and not self.answer_visible:
             return False
@@ -119,6 +121,7 @@ class CaseResult:
             "notes": list(self.notes),
             "requires_section": self.requires_section,
             "requires_answer": self.requires_answer,
+            "requires_symbol": self.requires_symbol,
             "pass": self.pass_,
         }
 
@@ -243,13 +246,14 @@ def evaluate(
         file_rank=file_rank,
         section_hit=bool(section_rank),
         section_rank=section_rank,
-        symbol_hit=bool(symbol_rank) if truth.symbols else True,
+        symbol_hit=bool(symbol_rank),
         symbol_rank=symbol_rank,
         answer_visible=bool(truth.requirements) and not missing,
         missing_facts=tuple(missing),
         notes=tuple(notes),
         requires_section=bool(truth.sections),
         requires_answer=bool(truth.requirements),
+        requires_symbol=bool(truth.symbols),
     )
 
 
@@ -305,19 +309,54 @@ def evaluate_refs_readback(
         notes=notes,
         requires_section=False,
         requires_answer=bool(truth.requirements),
+        requires_symbol=bool(truth.symbols),
     )
 
 
 def summarise(results: Sequence[CaseResult]) -> dict[str, Any]:
+    """Per-column numerators with the denominators they should be read against.
+
+    A bare "3 symbol hits" is meaningless without knowing how many cases declare
+    a symbol at all -- the earlier reports compared a symbol count against the
+    total case count, which understates every per-column rate. ``*_n`` is the
+    number of cases that declare that column; ``*_rate`` is the numerator over
+    that denominator, and is ``None`` when no case declares it.
+    """
     total = len(results)
     if not total:
         return {"n_cases": 0}
+
+    section_n = sum(1 for row in results if row.requires_section)
+    symbol_n = sum(1 for row in results if row.requires_symbol)
+    answer_n = sum(1 for row in results if row.requires_answer)
+
+    section_hits = sum(
+        1 for row in results if row.requires_section and row.section_hit
+    )
+    symbol_hits = sum(1 for row in results if row.requires_symbol and row.symbol_hit)
+    answer_hits = sum(
+        1 for row in results if row.requires_answer and row.answer_visible
+    )
+
+    def rate(hits: int, denominator: int) -> float | None:
+        if denominator <= 0:
+            return None
+        return round(hits / denominator, 6)
+
     return {
         "n_cases": total,
         "file_hits": sum(1 for row in results if row.file_hit),
-        "section_hits": sum(1 for row in results if row.section_hit),
-        "symbol_hits": sum(1 for row in results if row.symbol_hit),
-        "answer_visible": sum(1 for row in results if row.answer_visible),
+        "file_n": total,
+        "file_rate": rate(sum(1 for row in results if row.file_hit), total),
+        "section_hits": section_hits,
+        "section_n": section_n,
+        "section_rate": rate(section_hits, section_n),
+        "symbol_hits": symbol_hits,
+        "symbol_n": symbol_n,
+        "symbol_rate": rate(symbol_hits, symbol_n),
+        "answer_visible": answer_hits,
+        "answer_n": answer_n,
+        "answer_rate": rate(answer_hits, answer_n),
         # Misses count as zero, never 1/99.
         "mrr": round(
             sum(
