@@ -126,3 +126,88 @@ BM25 的 IDF 在奖励罕见的功能词。查询 token 流里 `what`/`in`/`the`
 | `doc-stage-gate` 15 是上限 | 已到 3 |
 | WS-D「排序质量到顶」 | D3 从未实现；真因在查询侧 |
 | M5「词形归一无效」 | 仅对代码题成立 |
+
+---
+
+## 2026-12-11 · 第 2 轮（复核蔓延面 + file 层重新分层）
+
+```markdown
+## 一句话
+复核停用词缺陷是否蔓延到其他打分路径：**没有蔓延**（代码通道与 chunk 排序实测免疫）。
+但查出一条更重要的结构性事实——**文档通道默认被路由关闭**，所以
+「章节层第 1、文件层却缺席」不是排序问题，是开关问题。
+
+## 指标
+file 16/20 · section 4/10 · symbol 2/9 · answer 3/10 · mrr 0.400476（与上轮一致，无变化）
+
+## 提交
+aa733b9 test(retrieval): measure whether the stopword defect reaches the other scoring paths
+
+## 门禁
+pytest 2952 passed / 5 skipped · gate PASSED · ceilings 7/7
+
+## 需要人类决定
+1. 文档通道默认关闭（policy_disabled）。强制 doc_intent 可让 file 16→18，
+   但丢 3 处命中（legacy-zstd-decode、negative-weak-doc-single-evidence），
+   按 CHARTER 3.1 必须拒绝。要不要为「默认开启文档通道」设计一条不伤负样本的路由，属产品决策。
+2. 符号层 5/6 零词元交集维持原判定：真语义鸿沟，需外部模型 = 需人类批准。
+```
+
+### 本轮做了什么
+
+lead 给的四个任务，逐条给结果：
+
+**1. 三门先跑，不采信自述** — pytest 2952 passed；`GATE PASSED`（16/4/2/3 · 0.400476）；ceilings 7/7（15/1/3/0/1/5/6）。全绿。
+
+**2. 其他打分路径是否有同样缺陷** — 三处路径分别测，结论**都没有**：
+
+| 路径 | 是否用查询词打分 | 实测结论 |
+| --- | --- | --- |
+| 代码通道 `rankers/bm25.py` | 是 | **免疫**。依赖上游 `extract_terms` 过滤；补上缺的 47 词后 top-8 顺序完全不变 |
+| `rankers/heuristic.py` | 是 | **死代码**。定义 `_STOPWORDS` 却从不引用；手工套用后 top-10 全不变 → 零收益，**不修** |
+| `source_plan/chunk_ranking.py` | **否** | **结构性免疫**。只累加上游分数，不接触查询 |
+
+补测：两套停用词表不一致（`terms` 65 词 vs `docs` 105 词），缺的 47 词确实漏进代码通道（`between`、`each`），但**对排序零影响**——因为代码通道匹配的是路径/符号名，功能词在那里不出现。
+
+**3. file 层剩余 4 题重新分层**（不沿用旧上限假设）：
+
+| 题 | 分层 | 无截断名次 |
+| --- | --- | ---: |
+| `doc-crate-inventory` | RANK_GAP | 158 |
+| `doc-lib-rs-rules` | RANK_GAP | 137 |
+| `layout-stage-gate` | RANK_GAP | 150 |
+| `doc-dependency-direction` | **POOL_GAP** | 0 |
+
+**没有一道是 EVAL_GAP**（不存在"进了 top-8 却被算 miss"的评测 bug）。
+
+**4. 意外收获（比原问题更重要）**：`doc-dependency-direction` 章节层全池第 1、文件层却 0 名。实测根因：
+
+```text
+policy=None        docs.enabled=False  reason=policy_disabled  pool=0     file_rank=0
+policy=doc_intent  docs.enabled=True   reason=ok               pool=1825  file_rank=2
+policy=general     docs.enabled=False  reason=policy_disabled  pool=0     file_rank=0
+```
+
+**文档通道默认整条关闭**。`known_ceilings.py` 测的章节名次是绕过路由直接调 `_load_sections` 得到的，所以「上限表说第 3 名」与「真实管线里这文件根本不进池」同时为真、互不矛盾。
+
+### 强制 doc_intent 的爆炸半径（post-fix 重测）
+
+R 轮曾以「两处固定回归」否决路由改动，但那是在**停用词修复之前**测的。按本轮教训重测：
+
+```text
+file hits: default=16  doc_intent=18
+GAIN  doc-crate-inventory / doc-dependency-direction / doc-lib-rs-rules / doc-stage-gate
+LOSS  legacy-zstd-decode               file_hit + answer
+LOSS  negative-weak-doc-single-evidence section  + answer
+```
+
+**按 CHARTER 3.1：有回退即拒绝，总分不能抵消 → 不动路由。**
+
+但回归构成与 R 轮记录**不同**：`mcp-child-reaping` 未复现，新增负样本回退。说明「路由一开就撞代码题兜底」的机械解释不完整——真实代价是**负样本被文档通道污染**。
+
+### 结论
+
+**本轮无指标进展。** 但把「另一个更大的缺陷可能藏在这里」这个假设**证伪了**（三条路径都干净），并新查出一条比原问题更根本的结构事实（文档通道默认关闭），把 file 层 4 道题从"未知"变成"三类可区分缺口"。
+
+探针 5 个全部可独立复跑，`src/` 与 `tests/` 零 diff。
+
