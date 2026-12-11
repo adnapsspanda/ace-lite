@@ -43,3 +43,6 @@ docs/code-review/
 /package.json
 /.qoder/
 /.venv-linux-ci/
+
+# local doc-retrieval replay output (regenerate with artifacts/doc_retrieval_replay scripts)
+artifacts/doc_retrieval_replay/out*/
