@@ -1,6 +1,13 @@
 # 检索已知上限（可复核）
 
-2026-12-11 · 起点 `0dd03a6` · 汇总 T-02 / M3 / N2 / R / S 六轮实验的否证结论
+2026-12-11 · 起点 `85cf7a7` · 汇总 T-02 / M3 / N2 / R / S 六轮实验的否证结论
+
+> **2026-12-11 重要修正**：本文档原先把 `doc-crate-inventory` 41 名、`doc-stage-gate` 15 名记为上限定论，并据此关闭了 WS-D 排序质量工作流。事后查明 **WS-D 的 D3「表格正文处理」从未实现**（只在 docstring 里），且 **M5 的词形归一探针只测了六道代码题、未覆盖文档题**。
+>
+> 补做后发现的真实缺陷是**查询词里的停用词污染了 BM25 打分**。修复后三项上限被突破：`doc-crate-inventory` 41→**15**、`doc-dependency-direction` 2→**1**、`doc-stage-gate` 15→**3**；冻结集 file 15→**16**、section 2→**4**、answer 2→**3**、mrr 0.352976→**0.400476**。
+>
+> 详见 [STOPWORD_FIX](DOC_RETRIEVAL_STOPWORD_FIX_2026-12-11.md)。**下表已更新为新水位。**
+
 
 **这份文档的唯一用途：阻止后来者重复已经做过的实验，并让每条否证可被重新测量。** 全部数字可用一条命令复核：
 
@@ -14,11 +21,11 @@
 
 | 列 | 分子/分母 |
 | --- | --- |
-| file | 15/20 |
-| section | 2/10 |
+| file | 16/20 |
+| section | 4/10 |
 | symbol | 2/9 |
-| answer | 2/10 |
-| mrr@8 | 0.352976 |
+| answer | 3/10 |
+| mrr@8 | 0.400476 |
 
 回归门：`.\.venv\Scripts\python.exe artifacts\doc_retrieval_replay\regression_gate.py` → `GATE PASSED`。
 
@@ -26,9 +33,9 @@
 
 | 项 | 值 | 含义 |
 | --- | ---: | --- |
-| `docs_crate_inventory_full_pool_rank` | 41 | 表格型章节在全池第 41 名，证据窗口 8，差 33 位 |
-| `docs_dependency_direction_full_pool_rank` | **2** | M3 分词修复后已达第 2（修复前 321） |
-| `docs_stage_gate_full_pool_rank` | 15 | 仍差 7 位，属排序质量 |
+| `docs_crate_inventory_full_pool_rank` | 15 | 停用词过滤后全池第 15（修复前 41），仍差 7 位 |
+| `docs_dependency_direction_full_pool_rank` | **1** | M3 分词 321→2，停用词过滤 2→1 |
+| `docs_stage_gate_full_pool_rank` | 3 | 停用词过滤 15→3（修复前 15） |
 | `doc_lib_rs_rules_rank_under_general` | 0 | 走 `general` 时目标文件缺席 |
 | `doc_lib_rs_rules_rank_under_doc_intent` | 1 | 强制日志通道即第 1 —— **只差路由** |
 | `symbol_cases_with_zero_token_overlap` | 5 / 6 | 6 道符号题里 5 道的符号名与查询词**零词元交集** |
@@ -43,9 +50,9 @@
 | λ（章节证据权重）0 vs 2.2 | 2.2 在已验策略下零回归，但**无净增空间** | M2/M6 |
 | 证据窗口 8 → 24 | `doc-crate-inventory` 41→41，`doc-dependency-direction` 321→321 | T-03 E1 |
 | FTS 上限 96 → 400 | 只让第 322 名「可见」，仍进不了 top8 | T-03 E2 |
-| 标题权重 2.5x → 4x | `doc-crate-inventory` 41→**42**（更差） | M4 WS-D |
+| 标题权重 2.5x → 4x | `doc-crate-inventory` 41→**42**（更差） | M4 WS-D（注：当时目标本身被查询噪声压制，见 STOPWORD_FIX） |
 | 标题路径权重降半 | 41→41 | M4 WS-D |
-| 词形归一（stemming） | 6 题 stem_hits 全为 0 或 1 | M5 |
+| 词形归一（stemming） | 6 题 stem_hits 全为 0 或 1 | M5（**仅覆盖代码题**，未测文档题） |
 | 同文件 `tests.*` 符号惩罚 | 惩罚生效但目标仍不进来；`legacy-zstd-decode` 池里 0 个测试符号照样不中 | M5 |
 
 ### 3.2 路由类

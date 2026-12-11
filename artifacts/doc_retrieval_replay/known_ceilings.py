@@ -28,13 +28,21 @@ CORPUS_SHA = "5583019fc913689cfbbca9717e358d2745ca1b2c"
 # ranks and counts; scores drift only if the engine changes.
 #
 # Note on `docs_dependency_direction_full_pool_rank`: M3's Chinese tokenisation
-# fix moved this from 321 to 2, so 2 is the post-fix ceiling. The 321 figure in
-# the older T-03 write-up describes the state before that fix and is kept there
-# as history, not as a live ceiling.
+# fix moved this from 321 to 2, and the stopword filter then moved it to 1. The
+# 321 in the older T-03 write-up describes the state before either fix and is
+# kept there as history, not as a live ceiling.
+#
+# The three docs ranks below were all moved by the stopword filter. That change
+# also invalidated the recorded ruling on WS-D ("ranking quality is exhausted"):
+# D3, the table/body hypothesis, was never actually implemented -- the script
+# defines it in a docstring but only runs D1 and D2 -- and the M5 stemming probe
+# covers the six code cases, never `doc-crate-inventory`. The real defect was
+# that the query's own function words entered BM25 and outscored the content
+# words. See DOC_RETRIEVAL_STOPWORD_FIX_2026-12-11.md.
 CEILINGS: dict[str, object] = {
-    "docs_crate_inventory_full_pool_rank": 41,
-    "docs_dependency_direction_full_pool_rank": 2,
-    "docs_stage_gate_full_pool_rank": 15,
+    "docs_crate_inventory_full_pool_rank": 15,
+    "docs_dependency_direction_full_pool_rank": 1,
+    "docs_stage_gate_full_pool_rank": 3,
     "doc_lib_rs_rules_rank_under_general": 0,
     "doc_lib_rs_rules_rank_under_doc_intent": 1,
     "symbol_cases_with_zero_token_overlap": 5,

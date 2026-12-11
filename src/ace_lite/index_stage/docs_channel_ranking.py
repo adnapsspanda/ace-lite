@@ -9,6 +9,31 @@ from pathlib import Path
 from typing import Any
 
 
+# English function words carry no retrieval signal, and BM25's IDF actively
+# rewards them when they are rare in the corpus: a section matching only
+# "in" and "the" outscored the section matching the question's two content
+# words by 4x. Kept as a module constant so the set is auditable.
+ENGLISH_STOPWORDS: frozenset[str] = frozenset(
+    """a an the and or of in on at to for with by is are was were be been being
+    what which who whom whose how why when where that this these those it its
+    as from into onto than then there here do does did done can could should
+    would may might must not no yes if so such we you they he she i me my our
+    your their also just very much many more most some any all both each few
+    other another same own only own about above below over under again further
+    once during before after between out up down off then once""".split()
+)
+
+
+def _drop_stopwords(tokens: list[str]) -> list[str]:
+    """Remove function words, keeping the original list if nothing survives.
+
+    An empty token list would silently disable the docs channel for a query made
+    entirely of function words, which is worse than a weak but non-empty match.
+    """
+    kept = [token for token in tokens if token not in ENGLISH_STOPWORDS]
+    return kept if kept else list(tokens)
+
+
 def build_query_tokens(
     *,
     query: str,
@@ -28,7 +53,7 @@ def build_query_tokens(
             continue
         seen.add(token)
         tokens.append(token)
-    return tokens
+    return _drop_stopwords(tokens)
 
 
 def rank_sections(

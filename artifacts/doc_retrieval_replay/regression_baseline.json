@@ -4,20 +4,20 @@
     "refs": {
       "summary": {
         "n_cases": 20,
-        "file_hits": 15,
+        "file_hits": 16,
         "file_n": 20,
-        "file_rate": 0.75,
-        "section_hits": 2,
+        "file_rate": 0.8,
+        "section_hits": 4,
         "section_n": 10,
-        "section_rate": 0.2,
+        "section_rate": 0.4,
         "symbol_hits": 2,
         "symbol_n": 9,
         "symbol_rate": 0.222222,
-        "answer_visible": 2,
+        "answer_visible": 3,
         "answer_n": 10,
-        "answer_rate": 0.2,
-        "mrr": 0.352976,
-        "passed": 4
+        "answer_rate": 0.3,
+        "mrr": 0.400476,
+        "passed": 5
       },
       "rows": [
         {
@@ -83,7 +83,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 493.0
+          "tokens_used": 464.0
         },
         {
           "case_id": "subagent-delegation-digest",
@@ -146,7 +146,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how are old compressed session logs decoded frame by frame",
-          "tokens_used": 491.0
+          "tokens_used": 472.0
         },
         {
           "case_id": "layout-stage-gate",
@@ -172,7 +172,7 @@
         {
           "case_id": "cli-entry-assembly",
           "file_hit": true,
-          "file_rank": 4,
+          "file_rank": 5,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -188,7 +188,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how does the cli wire config, profile and sessions together at startup",
-          "tokens_used": 288.0
+          "tokens_used": 255.0
         },
         {
           "case_id": "approval-registry-ttl",
@@ -209,12 +209,12 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 250.0
+          "tokens_used": 226.0
         },
         {
           "case_id": "core-crate-naming",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": true,
           "section_rank": 2,
           "symbol_hit": false,
@@ -232,7 +232,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 358.0,
+          "tokens_used": 477.0,
           "refs_readback": {
             "case_id": "core-crate-naming",
             "file_hit": true,
@@ -257,7 +257,7 @@
         {
           "case_id": "doc-session-store-naming",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": true,
           "section_rank": 1,
           "symbol_hit": false,
@@ -487,18 +487,16 @@
         },
         {
           "case_id": "mixed-core-naming-and-impl",
-          "file_hit": false,
-          "file_rank": 0,
-          "section_hit": false,
-          "section_rank": 0,
+          "file_hit": true,
+          "file_rank": 2,
+          "section_hit": true,
+          "section_rank": 1,
           "symbol_hit": false,
           "symbol_rank": 0,
-          "answer_visible": false,
-          "missing_facts": [
-            "package_name"
-          ],
+          "answer_visible": true,
+          "missing_facts": [],
           "notes": [
-            "no_matching_section_for_answer_check"
+            "no_visible_text_in_mode_refs"
           ],
           "requires_section": true,
           "requires_answer": true,
@@ -508,27 +506,25 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "why is the core crate packaged as dsh-core rather than core",
-          "tokens_used": 385.0,
+          "tokens_used": 557.0,
           "refs_readback": {
             "case_id": "mixed-core-naming-and-impl",
-            "file_hit": false,
+            "file_hit": true,
             "file_rank": 0,
-            "section_hit": false,
+            "section_hit": true,
             "section_rank": 0,
-            "symbol_hit": false,
+            "symbol_hit": true,
             "symbol_rank": 0,
-            "answer_visible": false,
-            "missing_facts": [
-              "package_name"
-            ],
+            "answer_visible": true,
+            "missing_facts": [],
             "notes": [
-              "no_chunk"
+              "refs_range_read"
             ],
-            "requires_section": true,
+            "requires_section": false,
             "requires_answer": true,
             "requires_symbol": false,
             "symbol_diagnostics": [],
-            "pass": false
+            "pass": true
           },
           "answer_source": "refs_readback"
         },
@@ -650,9 +646,9 @@
         {
           "case_id": "negative-adjacent-section-overlap",
           "file_hit": true,
-          "file_rank": 3,
-          "section_hit": false,
-          "section_rank": 0,
+          "file_rank": 2,
+          "section_hit": true,
+          "section_rank": 12,
           "symbol_hit": false,
           "symbol_rank": 0,
           "answer_visible": false,
@@ -660,7 +656,7 @@
             "package_name"
           ],
           "notes": [
-            "no_matching_section_for_answer_check"
+            "no_visible_text_in_mode_refs"
           ],
           "requires_section": true,
           "requires_answer": true,
@@ -670,23 +666,23 @@
           "group": "negative",
           "disclosure": "refs",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 358.0,
+          "tokens_used": 477.0,
           "refs_readback": {
             "case_id": "negative-adjacent-section-overlap",
-            "file_hit": false,
+            "file_hit": true,
             "file_rank": 0,
-            "section_hit": false,
+            "section_hit": true,
             "section_rank": 0,
-            "symbol_hit": false,
+            "symbol_hit": true,
             "symbol_rank": 0,
             "answer_visible": false,
             "missing_facts": [
               "package_name"
             ],
             "notes": [
-              "no_chunk"
+              "refs_range_read"
             ],
-            "requires_section": true,
+            "requires_section": false,
             "requires_answer": true,
             "requires_symbol": false,
             "symbol_diagnostics": [],
@@ -699,20 +695,20 @@
     "snippet": {
       "summary": {
         "n_cases": 20,
-        "file_hits": 15,
+        "file_hits": 16,
         "file_n": 20,
-        "file_rate": 0.75,
-        "section_hits": 2,
+        "file_rate": 0.8,
+        "section_hits": 3,
         "section_n": 10,
-        "section_rate": 0.2,
+        "section_rate": 0.3,
         "symbol_hits": 2,
         "symbol_n": 9,
         "symbol_rate": 0.222222,
-        "answer_visible": 2,
+        "answer_visible": 3,
         "answer_n": 10,
-        "answer_rate": 0.2,
-        "mrr": 0.352976,
-        "passed": 4
+        "answer_rate": 0.3,
+        "mrr": 0.400476,
+        "passed": 5
       },
       "rows": [
         {
@@ -776,7 +772,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 1194.0
+          "tokens_used": 1155.0
         },
         {
           "case_id": "subagent-delegation-digest",
@@ -865,7 +861,7 @@
         {
           "case_id": "cli-entry-assembly",
           "file_hit": true,
-          "file_rank": 4,
+          "file_rank": 5,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -881,7 +877,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how does the cli wire config, profile and sessions together at startup",
-          "tokens_used": 1136.0
+          "tokens_used": 1155.0
         },
         {
           "case_id": "approval-registry-ttl",
@@ -902,12 +898,12 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 1200.0
+          "tokens_used": 1167.0
         },
         {
           "case_id": "core-crate-naming",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": true,
           "section_rank": 1,
           "symbol_hit": false,
@@ -928,7 +924,7 @@
         {
           "case_id": "doc-session-store-naming",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": true,
           "section_rank": 1,
           "symbol_hit": false,
@@ -1048,28 +1044,24 @@
         },
         {
           "case_id": "mixed-core-naming-and-impl",
-          "file_hit": false,
-          "file_rank": 0,
-          "section_hit": false,
-          "section_rank": 0,
+          "file_hit": true,
+          "file_rank": 2,
+          "section_hit": true,
+          "section_rank": 1,
           "symbol_hit": false,
           "symbol_rank": 0,
-          "answer_visible": false,
-          "missing_facts": [
-            "package_name"
-          ],
-          "notes": [
-            "no_matching_section_for_answer_check"
-          ],
+          "answer_visible": true,
+          "missing_facts": [],
+          "notes": [],
           "requires_section": true,
           "requires_answer": true,
           "requires_symbol": false,
           "symbol_diagnostics": [],
-          "pass": false,
+          "pass": true,
           "group": "mixed",
           "disclosure": "snippet",
           "query": "why is the core crate packaged as dsh-core rather than core",
-          "tokens_used": 1162.0
+          "tokens_used": 1163.0
         },
         {
           "case_id": "mixed-layout-gate-and-script",
@@ -1145,7 +1137,7 @@
         {
           "case_id": "negative-adjacent-section-overlap",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
