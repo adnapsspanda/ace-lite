@@ -374,6 +374,11 @@ def collect_docs_signals(
             "line_start": int(row["line_start"]),
             "line_end": int(row["line_end"]),
             "score": float(round(row["score"], 8)),
+            **(
+                {"fusion_score": float(round(row["fusion_score"], 8))}
+                if "fusion_score" in row
+                else {}
+            ),
             "matched_terms": list(row["matched_terms"]),
             "doc_title": doc_title,
             "glossary_terms": glossary_terms,
@@ -841,11 +846,16 @@ def _fuse_ranked_sections(
     fused: list[dict[str, Any]] = []
     for key, score in scores.items():
         row = rows_by_key[key]
-        row["score"] = float(score)
+        # Keep the backend score that the row already carries in `score`, and
+        # expose the fusion weight separately. Overwriting `score` with the RRF
+        # weight made every evidence row look identical (8 x 0.03 on a measured
+        # query), which erased the margin information that evidence consumers read.
+        # Ordering still uses the fusion weight.
+        row["fusion_score"] = float(score)
         fused.append(row)
     fused.sort(
         key=lambda row: (
-            -float(row.get("score", 0.0) or 0.0),
+            -float(row.get("fusion_score", 0.0) or 0.0),
             str(row.get("path", "")),
             str(row.get("heading_path", "")),
             int(row.get("line_start", 0) or 0),

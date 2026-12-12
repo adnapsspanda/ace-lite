@@ -32,7 +32,9 @@ def extract_code_hints(
     doc_path_scores: dict[str, float] = {}
 
     for rank, item in enumerate(evidence):
-        base_score = float(item.get("score", 0.0) or 0.0)
+        # Prefer the fusion weight when present: hint magnitudes were tuned
+        # against it, and the per-backend `score` now carries a different scale.
+        base_score = float(item.get("fusion_score", item.get("score", 0.0)) or 0.0)
         decay = 1.0 / float(rank + 1)
         weight = base_score * decay
 

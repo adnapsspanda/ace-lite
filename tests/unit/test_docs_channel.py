@@ -414,3 +414,23 @@ def test_collect_docs_signals_marks_unavailable_fts_fallback(
 
     assert payload["backend"] == "python_bm25"
     assert payload["backend_fallback_reason"] == "fts5_unavailable"
+
+
+def test_fused_evidence_keeps_backend_score_and_exposes_fusion_score() -> None:
+    fused = docs_channel._fuse_ranked_sections(
+        [
+            {"path": "docs/a.md", "heading_path": "", "heading": "A", "line_start": 1, "score": 9.0, "matched_terms": ["x"]},
+            {"path": "docs/b.md", "heading_path": "", "heading": "B", "line_start": 1, "score": 8.0, "matched_terms": ["x"]},
+        ],
+        [
+            {"path": "docs/b.md", "heading_path": "", "heading": "B", "line_start": 1, "score": 30.0, "matched_terms": ["x"]},
+            {"path": "docs/a.md", "heading_path": "", "heading": "A", "line_start": 1, "score": 2.0, "matched_terms": ["x"]},
+        ],
+    )
+    # RRF ties (1/61+1/62 both ways) fall back to path order, so do not pin
+    # which doc wins; pin that the backend score was not overwritten and that
+    # an explicit fusion weight is exposed.
+    by_path = {row["path"]: row for row in fused}
+    assert by_path["docs/a.md"]["score"] == 9.0
+    assert by_path["docs/b.md"]["score"] == 8.0
+    assert by_path["docs/a.md"]["fusion_score"] == by_path["docs/b.md"]["fusion_score"]

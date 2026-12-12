@@ -1470,3 +1470,24 @@ pytest 3027 passed · 四模式 PASSED · ceilings 7/7
 无（RRF score 覆盖仍保留，mrr 修复已绕开其下游副作用）
 ```
 
+---
+
+## 2026-12-12 · 融合分数分离修复（RRF 不再覆盖 score）
+
+```markdown
+## 一句话
+_fuse_ranked_sections 不再把 RRF 权重写入 score；融合排序用 fusion_score，hints 沿用融合权重。mrr 维持 0.490060。
+
+## 指标
+不变（refs 18/20 · mrr 0.490060；zh 4/5；para neither=2）
+
+## 门禁
+pytest 3028 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 关键次序
+第一次只做分数分离时 mrr 掉到 0.456726——hints 权重随之变大。须让 hints 显式优先 fusion_score，才恢复 0.490060。
+
