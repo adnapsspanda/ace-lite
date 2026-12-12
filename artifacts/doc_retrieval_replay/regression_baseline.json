@@ -39,7 +39,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "where are outbound responses queued so that a full notification queue cannot block a reply",
-          "tokens_used": 91.0
+          "tokens_used": 266.0
         },
         {
           "case_id": "approval-digest-enforced",
@@ -83,7 +83,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 464.0
+          "tokens_used": 435.0
         },
         {
           "case_id": "subagent-delegation-digest",
@@ -146,7 +146,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how are old compressed session logs decoded frame by frame",
-          "tokens_used": 408.0
+          "tokens_used": 430.0
         },
         {
           "case_id": "layout-stage-gate",
@@ -167,7 +167,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 368.0
+          "tokens_used": 183.0
         },
         {
           "case_id": "cli-entry-assembly",
@@ -216,7 +216,7 @@
           "file_hit": true,
           "file_rank": 2,
           "section_hit": true,
-          "section_rank": 2,
+          "section_rank": 1,
           "symbol_hit": false,
           "symbol_rank": 0,
           "answer_visible": true,
@@ -232,7 +232,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 477.0,
+          "tokens_used": 397.0,
           "refs_readback": {
             "case_id": "core-crate-naming",
             "file_hit": true,
@@ -367,7 +367,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "which dependency directions between crates are allowed",
-          "tokens_used": 304.0,
+          "tokens_used": 372.0,
           "refs_readback": {
             "case_id": "doc-dependency-direction",
             "file_hit": false,
@@ -502,7 +502,7 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "why is the core crate packaged as dsh-core rather than core",
-          "tokens_used": 561.0,
+          "tokens_used": 567.0,
           "refs_readback": {
             "case_id": "mixed-core-naming-and-impl",
             "file_hit": true,
@@ -644,7 +644,7 @@
           "file_hit": true,
           "file_rank": 2,
           "section_hit": true,
-          "section_rank": 12,
+          "section_rank": 9,
           "symbol_hit": false,
           "symbol_rank": 0,
           "answer_visible": false,
@@ -662,7 +662,7 @@
           "group": "negative",
           "disclosure": "refs",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 477.0,
+          "tokens_used": 397.0,
           "refs_readback": {
             "case_id": "negative-adjacent-section-overlap",
             "file_hit": true,
@@ -726,7 +726,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "where are outbound responses queued so that a full notification queue cannot block a reply",
-          "tokens_used": 785.0
+          "tokens_used": 1180.0
         },
         {
           "case_id": "approval-digest-enforced",
@@ -831,7 +831,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how are old compressed session logs decoded frame by frame",
-          "tokens_used": 1197.0
+          "tokens_used": 1140.0
         },
         {
           "case_id": "layout-stage-gate",
@@ -852,7 +852,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 1092.0
+          "tokens_used": 1146.0
         },
         {
           "case_id": "cli-entry-assembly",
@@ -915,7 +915,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 1193.0
+          "tokens_used": 1186.0
         },
         {
           "case_id": "doc-session-store-naming",
@@ -961,7 +961,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "what crates exist in the workspace",
-          "tokens_used": 1189.0
+          "tokens_used": 1141.0
         },
         {
           "case_id": "doc-dependency-direction",
@@ -1057,7 +1057,7 @@
           "group": "mixed",
           "disclosure": "snippet",
           "query": "why is the core crate packaged as dsh-core rather than core",
-          "tokens_used": 1152.0
+          "tokens_used": 1157.0
         },
         {
           "case_id": "mixed-layout-gate-and-script",
@@ -1153,13 +1153,13 @@
           "group": "negative",
           "disclosure": "snippet",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 1193.0
+          "tokens_used": 1186.0
         }
       ]
     },
     "zh": {
       "summary": {
-        "file_hits": 3,
+        "file_hits": 4,
         "file_n": 5,
         "section_hits": 0,
         "section_n": 0,
@@ -1167,7 +1167,7 @@
         "symbol_n": 0,
         "answer_visible": 0,
         "answer_n": 0,
-        "mrr": 0.157143
+        "mrr": 0.257143
       },
       "rows": [
         {
@@ -1212,8 +1212,8 @@
         },
         {
           "case_id": "zh-which-directory-each-stage",
-          "file_hit": false,
-          "file_rank": 0,
+          "file_hit": true,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -1225,10 +1225,10 @@
           "requires_answer": false,
           "requires_symbol": false,
           "symbol_diagnostics": [],
-          "pass": false,
+          "pass": true,
           "query": "每个阶段哪些目录被允许存在",
-          "route": "general",
-          "docs_enabled": false
+          "route": "doc_intent",
+          "docs_enabled": true
         },
         {
           "case_id": "zh-how-does-docs-channel-load",
@@ -1380,7 +1380,7 @@
           "b": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 3
+            "file_rank": 1
           },
           "route_agree": true,
           "file_agree": false,

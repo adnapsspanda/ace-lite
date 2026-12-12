@@ -1404,3 +1404,21 @@ pytest 3024 passed · 四模式 PASSED · ceilings 7/7
 ### 路由层
 删 `目录` 后该查询 general->doc_intent；`在哪个文件里定义了这个函数` 仍 general（守卫完好）。
 
+---
+
+## 2026-12-12 · 第 23 轮（lead 综合：空候选池吞掉文档注入）
+
+```markdown
+## 一句话
+zh 双层修复后仍无文件：priors 在空候选时提前返回，文档注入到不了。改为空池且有 doc_path_scores 时继续执行，zh 4/5。
+
+## 指标
+refs/snippet 不变（18/20 · mrr 0.490060）；zh 3/5 -> 4/5；para 不变
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+RRF score 掩盖问题仍挂起：拆掉会使 mrr 0.490060 -> 0.456726，待决
+```
+

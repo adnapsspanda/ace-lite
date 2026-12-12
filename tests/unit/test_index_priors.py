@@ -805,3 +805,24 @@ def test_docs_self_fourth_ranked_document_injected_when_limit_is_four() -> None:
     assert "docs/target.md" in paths
     assert summary["docs_self_injected_candidate_count"] == 4
 
+
+def test_empty_candidate_pool_still_injects_docs_self_document() -> None:
+    """A lexical miss can leave zero code candidates while docs evidence exists.
+
+    The previous early return discarded doc_path_scores before injection, so a
+    document already identified by the docs channel never reached candidates.
+    """
+    ranked, summary = apply_candidate_priors(
+        candidates=[],
+        files_map=dict(_DOC_SELF_FILES),
+        docs_payload={"enabled": True, "section_count": 1, "hints": dict(_DOC_SELF_HINTS)},
+        worktree_prior={"enabled": False, "changed_count": 0, "changed_paths": [], "seed_paths": []},
+        policy=_doc_self_policy(),
+        top_k_files=8,
+        query="why can the core crate not be named core",
+        query_terms=["core", "crate", "named"],
+    )
+    assert [row["path"] for row in ranked] == ["docs/directory-conventions.md"]
+    assert summary["docs_self_injected_candidate_count"] == 1
+    assert summary["docs_expand_candidates"] is True
+

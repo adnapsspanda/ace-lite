@@ -88,7 +88,15 @@ FAILED test_chinese_guard_contrast_pair
 | ceilings | 7/7 |
 | pytest 全量 | **3024 passed / 5 skipped** |
 
-`zh` 仍为 3/5：本例的 truth 只在 `cases_zh` 中，`zh-which-directory-each-stage` 的 file 断言目标是同一份文档，双层修复后其通道已开、证据已非空，但冻结口径的 file 命中需全门复验如上（门禁结果不变，说明该例的 file 列为既有口径所计——见 `cases_zh` 说明）。
+`zh` 在后续空池注入修复后变为 **4/5**（见下节）。
+
+### 2b. 第三层：空候选池提前返回吞掉文档注入
+
+双层修复后真实管线出现新的断点：通道已开、evidence 有 8 条，但 `candidate_files` 仍为空，`prior_applied` 显示 `docs_expand=False/0`、`boosted=0`（空摘要）。
+
+根因在 `priors.py`：初始词法候选为空时，入口直接返回 `_empty_summary`，文档注入分支永远到不了。英文查询通常有代码候选，所以这一层长期隐形；中文查询词元补齐后首次暴露。
+
+修复：仅当 policy 允许展开且 `doc_path_scores` 有信号时才跳过提前返回；`max_score` 用 `default=0.0` 处理空池。冷语料验证：目标文件进入 `candidate_files` 第 2 位，`docs_self_injected=2`。四模式门禁复验 `zh 3/5 -> 4/5`，其余模式不变，ceilings 7/7。
 
 ## 5. 方法论（本轮新增）
 

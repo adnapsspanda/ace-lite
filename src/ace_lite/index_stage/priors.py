@@ -127,7 +127,18 @@ def apply_candidate_priors(
     query_terms: list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     rows = [dict(item) for item in candidates if isinstance(item, dict)]
-    if not rows:
+    # Do not bail out on an empty candidate pool before docs injection has had a
+    # chance to run. A lexical miss can leave zero code candidates even though
+    # the docs channel found the answering document; the docs-self branch below
+    # can still inject that document from `doc_path_scores`. Returning the empty
+    # summary here silently discarded that evidence.
+    if not rows and not (
+        bool(policy.get("docs_expand_candidates", False))
+        and int(policy.get("docs_expand_limit", 0) or 0) > 0
+        and float(policy.get("docs_weight", 0.0) or 0.0) > 0.0
+        and isinstance(docs_payload.get("hints"), dict)
+        and _score_lookup(docs_payload["hints"].get("doc_path_scores"))
+    ):
         return rows, _empty_summary(docs_payload=docs_payload, worktree_prior=worktree_prior)
 
     query_tokens = _normalize_query_tokens(query_terms=query_terms or [])
@@ -203,7 +214,7 @@ def apply_candidate_priors(
 
     boosted_count = 0
     boosted_paths: set[str] = set()
-    max_score = max(float(item.get("score", 0.0) or 0.0) for item in rows)
+    max_score = max((float(item.get("score", 0.0) or 0.0) for item in rows), default=0.0)
     existing_paths = {
         _normalize_path(str(item.get("path") or ""))
         for item in rows
