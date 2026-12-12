@@ -1300,3 +1300,29 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7（三门串行）
 - 路由/索引干净；A 臂 EVIDENCE_LOST（3.1 第 88/525，距 #8 +4.3452），B 臂 HIT（3.1 第 6/331，evidence #4、candidate_files #5）。
 - 非 ZERO_OVERLAP：标题命中「依赖」（方向 bigram 赖方为副产物）；非死结。
 - 本质：英文查询靠概念映射翻译中文，A 臂仅桥 1 个、且目标章节无 crate；B 臂桥 6 个中文词元故命中。
+
+---
+
+## 2026-12-12 · 第 19 轮（manager2：v2-tool-execution-flow 分层诊断）
+
+```markdown
+## 一句话
+归类 B-only，与已登记口径一致。A 臂 EVIDENCE_LOST：目标 8.2 仅匹配 tool 1/3 词元、直调第 20/99，距 #8 差 +1.2831；压制者为跨文件归档计划文档（多 mt=tool+execution），同文件内仅 5.1 概念定义 #16 以 1 词元领先 0.28。B 臂 4 词元命中直调第 1、真实管线 evidence 第 1、文件第 1（优于旧记录 #5）。非零交集、非同文件竞争、非三方死结。
+
+## 指标
+不变（refs 18/20 · section 4/10 · symbol 2/9 · answer 4/10 · mrr 0.490060）
+
+## 提交
+docs + 探针，src/ 与 tests/ 零 diff
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7（三门串行）
+
+## 需要人类决定
+无（B-only 归档关闭，不立项）
+```
+
+### 分层判定（实跑，run_plan + 直调相对核对）
+- 路由/索引干净；A 臂章节层缺口：heading_hit=[]，body_hit=['tool']；steps/execution 在正文 0 次，概念映射 applied={}。
+- B 臂 body_hit=['call','execute','tool','validate']；同文件其余章节匹配至多 3 个且分数落后 8+。
+- 与 KNOWN_CEILINGS §3.5 登记（564d312）一致，无差异。
