@@ -100,6 +100,11 @@ def test_stopword_list_did_not_swallow_code_identifiers() -> None:
         ),
         # Genuine es-plurals still strip both letters.
         ("how classes are laid out", "class", None),
+        # ies branch: five-letter words must still map to the -y singular.
+        ("flies fly", "fly", "flie"),
+        # Doubled consonants undouble; root-spelling doubles stay.
+        ("running runs the server", "run", "runn"),
+        ("called falls back", "call", "cal"),
     ),
 )
 def test_stem_variants_are_real_words(

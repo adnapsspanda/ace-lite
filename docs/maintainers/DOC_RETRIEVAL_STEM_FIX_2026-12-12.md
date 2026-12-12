@@ -99,6 +99,17 @@ how classes are laid out                -> ['classes', 'class', 'laid']
 
 前三者都是「词对不对」的粗粒度问题；这一轮是「词怎么被造出来」的问题。**在查词表之前，先查生成规则。**
 
+## 6b. 同一规则的剩余分支（一并修复）
+
+复核 `stem()` 剩余分支时又发现两处同类误切，与 `es` 分支同日一并处理并经门禁验证：
+
+- **`ies` 阈值漏掉 5 字母词**：旧条件 `len > 5` 使 `flies` 走到普通 `s` 分支得到 `flie`。改为 `len > 4` 后 `flies→fly`。
+- **双写辅音未归一**：`running→runn`、`stopped→stopp` 不是真实词。剥 `ing/ed` 后若以双写辅音结尾（且不是词根天然双写 `ll/ss/zz` 等），去掉一个：`running→run`、`stopped→stop`，而 `called→call`、`filling→fill` 保持不变。
+
+验证：新增 3 组参数化用例（`flies→fly`、`running→run`、`called→call`），回滚 `terms.py` 后 2 项红（`called→call` 在旧规则下本就正确，为防退化保留）。四模式门禁复验全绿，指标与上节相同（mrr 0.490060）。
+
+`status→statu` 一类的截断仍存在于下游：输入词 `status` 本身（len>5、结尾 s 非 ss）会产生变体 `statu`。它与原词共存且未造成门禁回退，本轮不扩大改动面，记为已知残留。
+
 ## 7. 交付物
 
 - 生产改动：`src/ace_lite/index_stage/terms.py`（`stem()` 三处）

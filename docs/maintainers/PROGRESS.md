@@ -950,3 +950,24 @@ pytest 3005 passed · 四模式 PASSED · ceilings 7/7（新水位）
 ### 真实缺陷
 `es` 分支对所有 es 结尾词剥两字母。真复数只在 s/x/z/ch/sh 后（classes->class），普通复数只剥 s（crates->crate）。另需在 ing/ed 后恢复静默 e（named->name、decoded->decode），reaped->reap 不补。
 
+---
+
+## 2026-12-12 · 第 11 轮（lead 综合：stem 剩余分支）
+
+```markdown
+## 一句话
+补修 stem() 剩余两处误切：ies 阈值漏 5 字母词（flies->flie）、双写辅音未归一（running->runn）。门禁裁决零回退。
+
+## 指标
+不变（refs 18/20 · mrr 0.490060；para neither=2）
+
+## 门禁
+pytest 3008 passed · 四模式 PASSED · ceilings 复核见下
+
+## 需要人类决定
+无
+```
+
+### 双写规则的边界（本轮学到的）
+第一版把 called->cal 误切了。限定：未被双写的根词拼写（ll/ss/zz 等）不归一，len>=4 且倒数第三为元音才归一。改为排除集后 called->call 正确、running->run 正确。
+

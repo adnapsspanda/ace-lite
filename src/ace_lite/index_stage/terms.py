@@ -152,7 +152,7 @@ def extract_terms(
         if len(token) <= 4:
             return token
 
-        if token.endswith("ies") and len(token) > 5:
+        if token.endswith("ies") and len(token) > 4:
             return token[:-3] + "y"
 
         # Plural "es" is only a suffix after s/x/z/ch/sh (classes -> class).
@@ -168,6 +168,16 @@ def extract_terms(
         for suffix in ("ing", "ed"):
             if token.endswith(suffix) and len(token) > (len(suffix) + 2):
                 stemmed = token[: -len(suffix)]
+                # Undouble a doubled final consonant ("running" -> "run",
+                # "stopped" -> "stop"). The doubled pair is kept when it is
+                # part of the root spelling ("called" -> "call").
+                if (
+                    len(stemmed) >= 4
+                    and stemmed[-1] == stemmed[-2]
+                    and stemmed[-1] not in "aeiouwxy" + "lsz"
+                    and stemmed[-3] in "aeiou"
+                ):
+                    return stemmed[:-1]
                 # Restore a silent final "e" dropped with the suffix when the
                 # stem ends consonant-vowel-consonant ("named" -> "name",
                 # "decoded" -> "decode"); "reaped" -> "reap" correctly stays.
