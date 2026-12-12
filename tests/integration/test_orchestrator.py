@@ -1509,7 +1509,10 @@ def _seed_ranker_repo(root: Path) -> None:
 def test_extract_terms_plural_stemming() -> None:
     terms = extract_terms(query="rank files for query", memory_stage={})
     assert "files" in terms
-    assert "fil" in terms
+    # Singular must be the real word ("file"), not the old "es"-stripped
+    # truncation "fil", which substring-matched unrelated paths.
+    assert "file" in terms
+    assert "fil" not in terms
 
 @pytest.mark.parametrize("candidate_ranker", ["heuristic", "bm25_lite", "hybrid_re2", "rrf_hybrid"])
 def test_index_candidate_ranker_modes(

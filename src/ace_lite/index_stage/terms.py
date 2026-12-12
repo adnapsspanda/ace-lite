@@ -155,9 +155,30 @@ def extract_terms(
         if token.endswith("ies") and len(token) > 5:
             return token[:-3] + "y"
 
-        for suffix in ("ing", "ed", "es"):
+        # Plural "es" is only a suffix after s/x/z/ch/sh (classes -> class).
+        # Stripping "es" from ordinary plurals truncated real words into
+        # non-words ("crates" -> "crat", "rules" -> "rul") whose substrings
+        # matched unrelated paths (e.g. ".scratch/"). Strip only the final
+        # "s" there, giving the real singular ("crate", "rule").
+        if token.endswith("es") and len(token) > 4:
+            if token.endswith(("sses", "xes", "zes", "ches", "shes")):
+                return token[:-2]
+            return token[:-1]
+
+        for suffix in ("ing", "ed"):
             if token.endswith(suffix) and len(token) > (len(suffix) + 2):
-                return token[: -len(suffix)]
+                stemmed = token[: -len(suffix)]
+                # Restore a silent final "e" dropped with the suffix when the
+                # stem ends consonant-vowel-consonant ("named" -> "name",
+                # "decoded" -> "decode"); "reaped" -> "reap" correctly stays.
+                if (
+                    len(stemmed) >= 3
+                    and stemmed[-1] not in "aeiouwx" + "y"
+                    and stemmed[-2] in "aeiou"
+                    and stemmed[-3] not in "aeiou"
+                ):
+                    stemmed += "e"
+                return stemmed
 
         if token.endswith("s") and not token.endswith("ss") and len(token) > 5:
             return token[:-1]

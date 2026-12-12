@@ -1,0 +1,106 @@
+# 词干截断：旧规则把真实词切成了不存在的碎片
+
+2026-12-12 · 起点 `faa2c6f` · 承接停用词补齐轮的后续候选
+
+**旧 `stem()` 对所有以 `es` 结尾的词都剥两个字母，把真实词切成不存在的碎片：`crates→crat`、`rules→rul`、`named→nam`、`decoded→decod`。** 这些碎片作为查询词参与子串匹配，命中无关路径。修复后两项上限突破：inventory 全池 **15→8**，符号零交集 **5→3**，门禁六列零回退。
+
+## 1. 缺陷
+
+旧规则（`terms.py` 内部 `stem`）：
+
+```python
+for suffix in ("ing", "ed", "es"):
+    if token.endswith(suffix) and len(token) > (len(suffix)+2):
+        return token[:-len(suffix)]
+```
+
+问题出在 `es` 分支：它对**所有** `es` 结尾的词剥两个字母，但英语里 `es` 只有在词尾为 `s/x/z/ch/sh` 时才是真复数后缀（`classes→class`）。普通复数只加 `s`，剥两个字母就把词根也切掉：
+
+| 原词 | 旧变体 | 正确单数 | 实测误命中 |
+|---|---|---|---|
+| crates | **crat** | crate | `.scratch/` 15 个无关文件 |
+| rules | **rul** | rule | — |
+| files | **fil** | file | （集成测试曾把 `fil` 写成期望） |
+| named | **nam** | name | — |
+| decoded | **decod** | decode | — |
+
+## 2. 先证伪了「删变体」这条粗路
+
+manager 上轮的猜想是「变体纯属噪声，删掉即可」。我先试了**完全不产生变体**：
+
+```text
+refs:     file 18->17  symbol 2->1  mrr 0.490060->0.414643
+          丢 mcp-child-reaping(symbol) 与 legacy-zstd-decode(file)
+```
+
+**变体承载真实召回**：`kill`（源自 killed）、`reap`（源自 reaped）正是这两题的命中词。删变体等于删信号，所以这条路被门禁否决并回滚。
+
+结论收窄为：**变体要留，但必须是真实词，而不是截断碎片。**
+
+## 3. 修复
+
+三处规则改动，都在 `stem()` 内：
+
+### 3.1 `es` 只在真复数后剥两字母
+
+```python
+if token.endswith("es") and len(token) > 4:
+    if token.endswith(("sses", "xes", "zes", "ches", "shes")):
+        return token[:-2]      # classes -> class
+    return token[:-1]           # crates -> crate, rules -> rule
+```
+
+`rules` 长度为 5，阈值取 `>4` 才能覆盖——这是一个可验证的边界，单测里固定。
+
+### 3.2 `ing/ed` 后恢复静默 `e`
+
+`named→name`、`decoded→decode`：剥后缀后若以「辅音+元音+辅音」结尾且末辅音不在 `wx y`，补回 `e`。`reaped→reap`（末尾 `ea` 为元音）正确地不补。
+
+校验输出：
+
+```text
+how many crates are there really        -> ['crates', 'crate', 'really']
+what are the rules for lib.rs...        -> ['rules', 'rule', 'lib', 'crate']
+why can the core crate not be named...  -> [..., 'named', 'name', ...]
+how are old compressed...decoded...     -> [..., 'compressed', 'compress', 'decoded', 'decode', ...]
+how classes are laid out                -> ['classes', 'class', 'laid']
+```
+
+## 4. 效果
+
+四模式门禁全绿，四列命中不变，`mrr` 维持 0.490060。**但两项上限记录被突破**（上限复核脚本在第一时间报红，这正是它存在的目的）：
+
+| 上限 | 旧值 | 新值 |
+|---|---:|---:|
+| `docs_crate_inventory_full_pool_rank` | 15 | **8** |
+| `symbol_cases_with_zero_token_overlap` | 5 | **3** |
+
+即：原来判为「零词元交集」的 6 道符号题里，有**两道其实是有交集的**，只是交集被截断碎片掩盖了。`KNOWN_CEILINGS` 的字典与文档已同步更新为新水位。
+
+## 5. 测试
+
+| 项 | 结果 |
+| --- | --- |
+| 新增词干参数化用例（5 组） | 编写时先红 1 项（`rules` 长度边界），改阈值后绿 |
+| 集成测试 `test_extract_terms_plural_stemming` | 原断言 `fil in terms` 是在断言旧 bug，已更新为 `file in terms and fil not in terms`；字节补丁改动，避免整文件行尾膨胀 |
+| 红绿验证 | 回滚 `terms.py` 后 5 项红（4 词干 + 1 集成），装回全绿 |
+| 全量 | **3005 passed / 5 skipped / 0 failed** |
+| 四模式门禁 | `GATE PASSED`（refs/snippet/zh/para） |
+| 上限复核 | 7/7（新水位） |
+
+## 6. 经验（本系列第四次，同一形状）
+
+| 轮次 | 缺陷位置 | 方向 |
+|---|---|---|
+| 停用词污染 | 查询**输出**侧 | 过滤噪声 |
+| 疑问词缺失（英/中） | 查询**输入**侧 | 补齐信号 |
+| 停用词表不一致 | 两张表**之间** | 对齐 |
+| **词干误切** | **信号的构造**本身 | **修正构造** |
+
+前三者都是「词对不对」的粗粒度问题；这一轮是「词怎么被造出来」的问题。**在查词表之前，先查生成规则。**
+
+## 7. 交付物
+
+- 生产改动：`src/ace_lite/index_stage/terms.py`（`stem()` 三处）
+- 测试：`tests/unit/test_stopword_table_agreement.py`（+5 参数化）、`tests/integration/test_orchestrator.py`（断言更正，字节补丁 +4/-1）
+- 探针：`probe_truncation_variants.py`、`probe_truncation_strip.py`（结论保留：删变体被门禁否决，勿重试）

@@ -83,6 +83,36 @@ def test_stopword_list_did_not_swallow_code_identifiers() -> None:
     assert "profile" in terms
 
 
+@pytest.mark.parametrize(
+    ("query", "must_include", "must_not_include"),
+    (
+        # "es" stripping must only fire after s/x/z/ch/sh; ordinary plurals keep
+        # their real singular. The old rule truncated crates -> crat, which
+        # substring-matched unrelated paths (e.g. .scratch/).
+        ("how many crates are there really", "crate", "crat"),
+        ("what are the rules for lib.rs in a crate", "rule", "rul"),
+        # Silent-e restore: named -> name, decoded -> decode (not nam/decod).
+        ("why can the core crate not be named core", "name", "nam"),
+        (
+            "how are old compressed session logs decoded frame by frame",
+            "decode",
+            "decod",
+        ),
+        # Genuine es-plurals still strip both letters.
+        ("how classes are laid out", "class", None),
+    ),
+)
+def test_stem_variants_are_real_words(
+    query: str, must_include: str, must_not_include: str | None
+) -> None:
+    terms = [str(t) for t in extract_terms(query=query, memory_stage={})]
+    assert must_include in terms, f"{must_include!r} missing from {terms}"
+    if must_not_include is not None:
+        assert must_not_include not in terms, (
+            f"truncated variant {must_not_include!r} present in {terms}"
+        )
+
+
 def test_stopword_table_size_is_pinned() -> None:
     """Guard the union: shrinking back to 65 is the regression this fixes.
 

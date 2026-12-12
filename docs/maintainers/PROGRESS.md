@@ -923,3 +923,30 @@ pytest **3000 passed** / 5 skipped（实跑）· gate PASSED（四模式）· ce
 
 基线已更新（diff 仅 12 行，全是 mrr 相关）。
 
+---
+
+## 2026-12-12 · 第 10 轮（lead 综合：stem 误切修复）
+
+```markdown
+## 一句话
+旧 stemming 把真实词切成不存在的碎片（crates->crat、rules->rul、named->nam）。先证伪「删变体」（丢两题），改规则后两项上限突破。
+
+## 指标
+四列不变，mrr 0.490060 不变；上限 inventory 15->8、符号零交集 5->3
+
+## 提交
+本轮 terms.py stem 三处 + 6 项测试更新 + ceilings 新水位
+
+## 门禁
+pytest 3005 passed · 四模式 PASSED · ceilings 7/7（新水位）
+
+## 需要人类决定
+无
+```
+
+### 先证伪粗路
+完全不产生变体：file 18->17、symbol 2->1、mrr 0.490->0.415（丢 mcp-child-reaping、legacy-zstd-decode）。变体承载真实召回（kill/reap），删变体=删信号，已回滚。
+
+### 真实缺陷
+`es` 分支对所有 es 结尾词剥两字母。真复数只在 s/x/z/ch/sh 后（classes->class），普通复数只剥 s（crates->crate）。另需在 ing/ed 后恢复静默 e（named->name、decoded->decode），reaped->reap 不补。
+

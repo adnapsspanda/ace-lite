@@ -39,13 +39,18 @@ CORPUS_SHA = "5583019fc913689cfbbca9717e358d2745ca1b2c"
 # covers the six code cases, never `doc-crate-inventory`. The real defect was
 # that the query's own function words entered BM25 and outscored the content
 # words. See DOC_RETRIEVAL_STOPWORD_FIX_2026-12-11.md.
+#
+# The stemming fix then moved two ceilings again: inventory 15 -> 8 and the
+# zero-token-overlap symbol count 5 -> 3. The old stem stripped "es" from every
+# plural (crates -> crat, rules -> rul, named -> nam), producing non-words that
+# substring-matched unrelated paths. See DOC_RETRIEVAL_STEM_FIX_2026-12-12.md.
 CEILINGS: dict[str, object] = {
-    "docs_crate_inventory_full_pool_rank": 15,
+    "docs_crate_inventory_full_pool_rank": 8,
     "docs_dependency_direction_full_pool_rank": 1,
     "docs_stage_gate_full_pool_rank": 3,
     "doc_lib_rs_rules_rank_under_general": 0,
     "doc_lib_rs_rules_rank_under_doc_intent": 1,
-    "symbol_cases_with_zero_token_overlap": 5,
+    "symbol_cases_with_zero_token_overlap": 3,
     "symbol_case_count": 6,
 }
 
