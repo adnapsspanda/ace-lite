@@ -42,7 +42,13 @@ The function `refresh_session` validates retry backoff behavior.
 
     assert first["enabled"] is True
     assert first["reason"] == "ok"
-    assert first["backend"] in {"mirror_fts5_bm25", "fts5_bm25", "python_bm25"}
+    assert first["backend"] in {
+        "mirror_fts5_bm25",
+        "fts5_bm25",
+        "python_bm25",
+        "mirror_fts5_bm25+python_bm25",
+        "fts5_bm25+python_bm25",
+    }
     assert first["cache_layer"] == "none"
     assert first["cache_store_written"] is True
     assert str(first["cache_path"]).endswith("context-map/docs_sections_cache.json")
@@ -238,7 +244,7 @@ def test_collect_docs_signals_uses_fts_backend_when_available(
         intent_weight=1.0,
     )
 
-    assert payload["backend"] == "fts5_bm25"
+    assert payload["backend"] in {"fts5_bm25", "fts5_bm25+python_bm25"}
     assert payload["backend_fallback_reason"] == ""
     assert payload["evidence"]
 
@@ -279,7 +285,7 @@ def test_collect_docs_signals_prefers_mirror_backend_when_available(
         intent_weight=1.0,
     )
 
-    assert payload["backend"] == "mirror_fts5_bm25"
+    assert payload["backend"] in {"mirror_fts5_bm25", "mirror_fts5_bm25+python_bm25"}
     assert payload["mirror"]["enabled"] is True
     assert payload["evidence"]
 
@@ -332,7 +338,7 @@ def test_collect_docs_signals_falls_back_to_in_memory_fts_when_mirror_empty(
         intent_weight=1.0,
     )
 
-    assert payload["backend"] == "fts5_bm25"
+    assert payload["backend"] in {"fts5_bm25", "fts5_bm25+python_bm25"}
     assert payload["evidence"]
 
 

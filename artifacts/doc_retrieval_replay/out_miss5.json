@@ -1,0 +1,536 @@
+{
+ "reuse-A": {
+  "query": "how many crates are there really",
+  "target": "docs/dsh-reuse-policy.md",
+  "anchor": "1.3",
+  "real": {
+   "docs_enabled": true,
+   "evidence_count": 8,
+   "evidence_paths": [
+    "docs/h06-gate-split.md",
+    "docs/h18-team-workflow.md",
+    "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+    "docs/directory-conventions.md",
+    "docs/h20-plugin-lifecycle.md",
+    "docs/directory-conventions.md",
+    "docs/directory-conventions.md",
+    "docs/c03-session-list-fixtures.md"
+   ],
+   "evidence_scores": [
+    13.01,
+    11.53,
+    5.23,
+    5.11,
+    5.07,
+    5.02,
+    5.02,
+    5.01
+   ],
+   "target_in_evidence": false,
+   "target_evidence_rank": 0,
+   "target_in_files8": false,
+   "file_rank": 0,
+   "policy_name": "doc_intent"
+  },
+  "pool": {
+   "pool": 1825,
+   "ranked": 322,
+   "tokens": [
+    "crates",
+    "really",
+    "crat"
+   ],
+   "target_best": [
+    100,
+    "`_dsh` 复用白名单规则 > 3. 候选清单表 > 3.1 A 档候选（可直",
+    2.63,
+    [
+     "crates"
+    ]
+   ],
+   "anchor_hit": null,
+   "top5": [
+    [
+     1,
+     "docs/h17-mcp-http.md",
+     3.38
+    ],
+    [
+     2,
+     "docs/h20-plugin-lifecycle.md",
+     3.37
+    ],
+    [
+     3,
+     "docs/h11-command-allowlist.md",
+     3.37
+    ],
+    [
+     4,
+     "docs/h15-lsp-stdio.md",
+     3.36
+    ],
+    [
+     5,
+     "docs/entry-parity.md",
+     3.34
+    ]
+   ]
+  }
+ },
+ "reuse-B": {
+  "query": "why do the reported crate counts disagree",
+  "target": "docs/dsh-reuse-policy.md",
+  "anchor": "1.3",
+  "real": {
+   "docs_enabled": true,
+   "evidence_count": 8,
+   "evidence_paths": [
+    "docs/gap-report-rust-vs-dsh.md",
+    "docs/development/gap-closure-plan.md",
+    "docs/mcp-stdio-contract.md",
+    "docs/development/gap-closure-plan.md",
+    "docs/archive/snapshots/month1-delivery.md",
+    "docs/development/n12-conditional-decision.md",
+    "docs/directory-conventions.md",
+    "docs/gap-report-rust-vs-dsh.md"
+   ],
+   "evidence_scores": [
+    9.87,
+    8.86,
+    8.56,
+    8.34,
+    8.17,
+    7.86,
+    7.43,
+    7.4
+   ],
+   "target_in_evidence": false,
+   "target_evidence_rank": 0,
+   "target_in_files8": false,
+   "file_rank": 0,
+   "policy_name": "doc_intent"
+  },
+  "pool": {
+   "pool": 1825,
+   "ranked": 165,
+   "tokens": [
+    "reported",
+    "crate",
+    "counts",
+    "disagree",
+    "report",
+    "count"
+   ],
+   "target_best": [
+    10,
+    "`_dsh` 复用白名单规则 > 1. 实地核查数据（所有后续判据的事实基础） ",
+    4.87,
+    [
+     "crate"
+    ]
+   ],
+   "anchor_hit": null,
+   "top5": [
+    [
+     1,
+     "docs/development/gap-closure-plan.md",
+     7.88
+    ],
+    [
+     2,
+     "docs/mcp-stdio-contract.md",
+     7.81
+    ],
+    [
+     3,
+     "docs/archive/snapshots/month1-delivery.md",
+     5.6
+    ],
+    [
+     4,
+     "docs/archive/snapshots/M06-HANDOFF.md",
+     5.23
+    ],
+    [
+     5,
+     "docs/development/web-research-wr06.md",
+     5.02
+    ]
+   ]
+  }
+ },
+ "capability-A": {
+  "query": "which session and storage capabilities are supported",
+  "target": "docs/capability-matrix.md",
+  "anchor": "二、Session",
+  "real": {
+   "docs_enabled": true,
+   "evidence_count": 8,
+   "evidence_paths": [
+    "docs/h19-capabilities-cli.md",
+    "docs/archive/plans/dsh-rust-implementation-plan-v2.md",
+    "docs/development/status.md",
+    "docs/archive/snapshots/HANDOFF.md",
+    "docs/development/n14-n16-capability-scenarios.md",
+    "docs/h19-capability-inventory.md",
+    "docs/archive/snapshots/month2-status.md",
+    "docs/h13-version-matrix.md"
+   ],
+   "evidence_scores": [
+    16.3,
+    15.54,
+    15.32,
+    15.01,
+    14.59,
+    14.41,
+    14.35,
+    14.27
+   ],
+   "target_in_evidence": false,
+   "target_evidence_rank": 0,
+   "target_in_files8": false,
+   "file_rank": 0,
+   "policy_name": "doc_intent"
+  },
+  "pool": {
+   "pool": 1825,
+   "ranked": 672,
+   "tokens": [
+    "session",
+    "storage",
+    "capabilities",
+    "supported",
+    "capability",
+    "support",
+    "会话",
+    "存储",
+    "能力"
+   ],
+   "target_best": [
+    2,
+    "原版能力矩阵（H01） > 二、Session、模型与存储 二、Session、",
+    17.69,
+    [
+     "session",
+     "storage",
+     "存储",
+     "能力"
+    ]
+   ],
+   "anchor_hit": [
+    2,
+    "原版能力矩阵（H01） > 二、Session、模型与存储 二、Session、",
+    17.69,
+    [
+     "session",
+     "storage",
+     "存储",
+     "能力"
+    ]
+   ],
+   "top5": [
+    [
+     1,
+     "docs/gap-report-rust-vs-dsh.md",
+     18.58
+    ],
+    [
+     2,
+     "docs/capability-matrix.md",
+     17.69
+    ],
+    [
+     3,
+     "docs/archive/snapshots/month2-status.md",
+     17.1
+    ],
+    [
+     4,
+     "docs/dsh-reuse-policy.md",
+     12.89
+    ],
+    [
+     5,
+     "docs/archive/reviews/code-review-2026-12-05.md",
+     12.22
+    ]
+   ]
+  }
+ },
+ "capability-B": {
+  "query": "what does the product support for sessions and persistence",
+  "target": "docs/capability-matrix.md",
+  "anchor": "二、Session",
+  "real": {
+   "docs_enabled": true,
+   "evidence_count": 8,
+   "evidence_paths": [
+    "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+    "docs/a03-v3-acceptance-report.md",
+    "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+    "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+    "docs/archive/reviews/code-review-2026-12-05.md",
+    "docs/dsh-rust-architecture-v2.md",
+    "docs/h08-shutdown-order.md",
+    "docs/dsh-rust-architecture-review.md"
+   ],
+   "evidence_scores": [
+    17.27,
+    13.53,
+    12.57,
+    12.44,
+    12.36,
+    12.05,
+    11.89,
+    11.58
+   ],
+   "target_in_evidence": false,
+   "target_evidence_rank": 0,
+   "target_in_files8": false,
+   "file_rank": 0,
+   "policy_name": "doc_intent"
+  },
+  "pool": {
+   "pool": 1825,
+   "ranked": 531,
+   "tokens": [
+    "product",
+    "support",
+    "sessions",
+    "persistence",
+    "session",
+    "会话",
+    "持久化"
+   ],
+   "target_best": [
+    54,
+    "缺这一步时 mcp_execution 全部失败，报 \"tool is not ",
+    5.35,
+    [
+     "support"
+    ]
+   ],
+   "anchor_hit": [
+    183,
+    "原版能力矩阵（H01） > 二、Session、模型与存储 二、Session、",
+    2.83,
+    [
+     "session"
+    ]
+   ],
+   "top5": [
+    [
+     1,
+     "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+     12.85
+    ],
+    [
+     2,
+     "docs/a03-v3-acceptance-report.md",
+     12.56
+    ],
+    [
+     3,
+     "docs/archive/reviews/code-review-2026-12-05.md",
+     12.22
+    ],
+    [
+     4,
+     "docs/dsh-reuse-policy.md",
+     10.81
+    ],
+    [
+     5,
+     "docs/dsh-reuse-policy.md",
+     10.39
+    ]
+   ]
+  }
+ },
+ "toolA": {
+  "query": "what are the steps of a tool execution",
+  "target": "docs/dsh-rust-architecture-v2.md",
+  "anchor": "8.2",
+  "real": {
+   "docs_enabled": true,
+   "evidence_count": 8,
+   "evidence_paths": [
+    "docs/archive/plans/dsh-rust-implementation-plan-v2.md",
+    "docs/capability-matrix.md",
+    "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+    "docs/development/deepening-execution-plan.md",
+    "docs/archive/snapshots/month1-release-notes.md",
+    "docs/h14-context-projection.md",
+    "docs/capability-matrix.md",
+    "docs/h09-browser-patch-review.md"
+   ],
+   "evidence_scores": [
+    12.86,
+    12.01,
+    11.76,
+    11.51,
+    11.27,
+    11.19,
+    9.43,
+    9.35
+   ],
+   "target_in_evidence": false,
+   "target_evidence_rank": 0,
+   "target_in_files8": false,
+   "file_rank": 0,
+   "policy_name": "doc_intent"
+  },
+  "pool": {
+   "pool": 1825,
+   "ranked": 99,
+   "tokens": [
+    "steps",
+    "tool",
+    "execution"
+   ],
+   "target_best": [
+    16,
+    "DSH Rust 架构方案 V2 > 5. 领域模型与状态机 > 5.1 概念定",
+    4.66,
+    [
+     "tool"
+    ]
+   ],
+   "anchor_hit": [
+    20,
+    "DSH Rust 架构方案 V2 > 8. 工具与审批安全 > 8.2 标准执行",
+    4.39,
+    [
+     "tool"
+    ]
+   ],
+   "top5": [
+    [
+     1,
+     "docs/archive/plans/dsh-rust-implementation-plan-v2.md",
+     14.46
+    ],
+    [
+     2,
+     "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+     13.81
+    ],
+    [
+     3,
+     "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+     8.5
+    ],
+    [
+     4,
+     "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+     8.12
+    ],
+    [
+     5,
+     "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+     7.02
+    ]
+   ]
+  }
+ },
+ "zh-dir": {
+  "query": "每个阶段哪些目录被允许存在",
+  "target": "docs/directory-conventions.md",
+  "anchor": "7.",
+  "real": {
+   "docs_enabled": false,
+   "evidence_count": 0,
+   "evidence_paths": [],
+   "evidence_scores": [],
+   "target_in_evidence": false,
+   "target_evidence_rank": 0,
+   "target_in_files8": false,
+   "file_rank": 0,
+   "policy_name": "general"
+  },
+  "pool": {
+   "pool": 1825,
+   "ranked": 0,
+   "tokens": [],
+   "target_best": null,
+   "anchor_hit": null,
+   "top5": []
+  }
+ },
+ "zh-how": {
+  "query": "文档通道如何加载章节",
+  "target": "docs/directory-conventions.md",
+  "anchor": null,
+  "real": {
+   "docs_enabled": true,
+   "evidence_count": 8,
+   "evidence_paths": [
+    "docs/h21-acp-bridge.md",
+    "docs/archive/plans/six-month-optimization-plan.md",
+    "docs/archive/plans/six-month-optimization-plan.md",
+    "docs/archive/README.md",
+    "docs/archive/plans/six-month-optimization-plan.md",
+    "docs/capability-matrix.md",
+    "docs/agents/domain.md",
+    "docs/archive/plans/three-month-plan.md"
+   ],
+   "evidence_scores": [
+    11.2,
+    6.43,
+    6.32,
+    5.89,
+    5.68,
+    5.43,
+    5.38,
+    4.84
+   ],
+   "target_in_evidence": false,
+   "target_evidence_rank": 0,
+   "target_in_files8": false,
+   "file_rank": 0,
+   "policy_name": "doc_intent"
+  },
+  "pool": {
+   "pool": 1825,
+   "ranked": 8,
+   "tokens": [
+    "docs_channel",
+    "docs_channel.py",
+    "docs/",
+    "workflow",
+    "mechanism",
+    "overview"
+   ],
+   "target_best": null,
+   "anchor_hit": null,
+   "top5": [
+    [
+     1,
+     "docs/h21-acp-bridge.md",
+     7.32
+    ],
+    [
+     2,
+     "docs/agents/domain.md",
+     6.37
+    ],
+    [
+     3,
+     "docs/archive/plans/six-month-optimization-plan.md",
+     4.61
+    ],
+    [
+     4,
+     "docs/archive/plans/six-month-optimization-plan.md",
+     4.59
+    ],
+    [
+     5,
+     "docs/archive/README.md",
+     4.49
+    ]
+   ]
+  }
+ }
+}

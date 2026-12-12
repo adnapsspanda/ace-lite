@@ -1,0 +1,186 @@
+{
+ "capability-A": {
+  "query": "which session and storage capabilities are supported",
+  "tokens": [
+   "session",
+   "storage",
+   "capabilities",
+   "supported",
+   "capability",
+   "support",
+   "会话",
+   "存储",
+   "能力"
+  ],
+  "backend": "mirror_fts5_bm25",
+  "payload_keys": [
+   "backend",
+   "backend_fallback_reason",
+   "cache_hit",
+   "cache_layer",
+   "cache_path",
+   "cache_store_written",
+   "concept_expansions",
+   "concept_mapping_version",
+   "docs_fingerprint",
+   "elapsed_ms",
+   "enabled",
+   "evidence",
+   "explainability",
+   "hints",
+   "mirror",
+   "query_token_count",
+   "reason",
+   "repo_glossary_cache_hit",
+   "repo_glossary_cache_layer",
+   "repo_glossary_cache_path",
+   "repo_glossary_cache_store_written",
+   "repo_glossary_sample",
+   "repo_glossary_size",
+   "section_count",
+   "section_pool_size"
+  ],
+  "real_evidence_n": 64,
+  "real_target_rank": 11,
+  "real_target_score": 13.52,
+  "real_matched": [
+   "support"
+  ],
+  "real_anchor_rank": 13,
+  "real_anchor_score": 12.69,
+  "python_anchor_rank": 2,
+  "python_anchor_score": 23.88,
+  "real_top3": [
+   [
+    "docs/h19-capabilities-cli.md",
+    16.3
+   ],
+   [
+    "docs/archive/plans/dsh-rust-implementation-plan-v2.md",
+    15.54
+   ],
+   [
+    "docs/development/status.md",
+    15.32
+   ]
+  ]
+ },
+ "reuse-A": {
+  "query": "how many crates are there really",
+  "tokens": [
+   "crates",
+   "really",
+   "crat"
+  ],
+  "backend": "mirror_fts5_bm25",
+  "payload_keys": [
+   "backend",
+   "backend_fallback_reason",
+   "cache_hit",
+   "cache_layer",
+   "cache_path",
+   "cache_store_written",
+   "concept_expansions",
+   "concept_mapping_version",
+   "docs_fingerprint",
+   "elapsed_ms",
+   "enabled",
+   "evidence",
+   "explainability",
+   "hints",
+   "mirror",
+   "query_token_count",
+   "reason",
+   "repo_glossary_cache_hit",
+   "repo_glossary_cache_layer",
+   "repo_glossary_cache_path",
+   "repo_glossary_cache_store_written",
+   "repo_glossary_sample",
+   "repo_glossary_size",
+   "section_count",
+   "section_pool_size"
+  ],
+  "real_evidence_n": 64,
+  "real_target_rank": 0,
+  "real_target_score": null,
+  "real_matched": null,
+  "real_anchor_rank": 0,
+  "real_anchor_score": null,
+  "python_anchor_rank": 301,
+  "python_anchor_score": 1.83,
+  "real_top3": [
+   [
+    "docs/h06-gate-split.md",
+    13.01
+   ],
+   [
+    "docs/h18-team-workflow.md",
+    11.53
+   ],
+   [
+    "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+    5.23
+   ]
+  ]
+ },
+ "toolA": {
+  "query": "what are the steps of a tool execution",
+  "tokens": [
+   "steps",
+   "tool",
+   "execution"
+  ],
+  "backend": "mirror_fts5_bm25",
+  "payload_keys": [
+   "backend",
+   "backend_fallback_reason",
+   "cache_hit",
+   "cache_layer",
+   "cache_path",
+   "cache_store_written",
+   "concept_expansions",
+   "concept_mapping_version",
+   "docs_fingerprint",
+   "elapsed_ms",
+   "enabled",
+   "evidence",
+   "explainability",
+   "hints",
+   "mirror",
+   "query_token_count",
+   "reason",
+   "repo_glossary_cache_hit",
+   "repo_glossary_cache_layer",
+   "repo_glossary_cache_path",
+   "repo_glossary_cache_store_written",
+   "repo_glossary_sample",
+   "repo_glossary_size",
+   "section_count",
+   "section_pool_size"
+  ],
+  "real_evidence_n": 64,
+  "real_target_rank": 20,
+  "real_target_score": 5.81,
+  "real_matched": [
+   "tool"
+  ],
+  "real_anchor_rank": 29,
+  "real_anchor_score": 5.46,
+  "python_anchor_rank": 20,
+  "python_anchor_score": 5.92,
+  "real_top3": [
+   [
+    "docs/archive/plans/dsh-rust-implementation-plan-v2.md",
+    12.86
+   ],
+   [
+    "docs/capability-matrix.md",
+    12.01
+   ],
+   [
+    "docs/archive/plans/dsh-rust-three-worktree-development-plan.md",
+    11.76
+   ]
+  ]
+ }
+}

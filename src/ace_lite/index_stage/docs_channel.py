@@ -286,27 +286,47 @@ def collect_docs_signals(
 
     backend = "python_bm25"
     backend_fallback_reason = ""
+    fused = False
     if fts5_available:
         try:
-            scored: list[dict[str, Any]] = []
+            fts_scored: list[dict[str, Any]] = []
             if mirror_enabled:
-                scored = _rank_sections_mirror_fts5(
+                fts_scored = _rank_sections_mirror_fts5(
                     sections=sections,
                     query_tokens=query_tokens,
                     intent_weight=normalized_intent_weight,
                     db_path=mirror_db_path,
                     limit=min(len(sections), max(32, int(max_sections) * 12)),
                 )
-                if scored:
+                if fts_scored:
                     backend = "mirror_fts5_bm25"
-            if not scored:
-                scored = _rank_sections_fts5(
+            if not fts_scored:
+                fts_scored = _rank_sections_fts5(
                     sections=sections,
                     query_tokens=query_tokens,
                     intent_weight=normalized_intent_weight,
                 )
-                backend = "fts5_bm25"
-            if not scored:
+                if fts_scored:
+                    backend = "fts5_bm25"
+            if fts_scored:
+                # Dual-backend reciprocal-rank fusion. The two BM25 backends
+                # disagree materially: the same section ranks 2nd under the
+                # Python TF weighting and 13th under FTS5 on the capability
+                # question, while the reverse happens on reuse questions.
+                # Picking either backend alone trades one miss for another
+                # (measured), so fuse by rank instead of by score.
+                py_scored = _rank_sections(
+                    sections=sections,
+                    query_tokens=query_tokens,
+                    intent_weight=normalized_intent_weight,
+                )
+                scored = _fuse_ranked_sections(fts_scored, py_scored)
+                if scored:
+                    fused = True
+                    backend = f"{backend}+python_bm25"
+                else:
+                    scored = fts_scored
+            else:
                 backend = "python_bm25"
                 backend_fallback_reason = "fts5_empty_result"
                 scored = _rank_sections(
@@ -773,6 +793,65 @@ def _rank_sections_mirror_fts5(
         normalize_fts5_score=_normalize_fts5_score,
         query_docs_fts=query_docs_fts,
     )
+
+
+def _fuse_ranked_sections(
+    primary: list[dict[str, Any]],
+    secondary: list[dict[str, Any]],
+    *,
+    rrf_k: int = 60,
+) -> list[dict[str, Any]]:
+    """Reciprocal-rank fusion of two backend rankings over the same sections.
+
+    The FTS5 and Python BM25 backends disagree materially on identical tokens
+    (measured: the same section ranks 2nd under Python TF weighting and 13th
+    under FTS5 on the capability question, the reverse on reuse questions), so
+    committing to either one trades misses rather than removing them. Ranks are
+    fused instead of scores because the two backends' score scales are not
+    comparable.
+    """
+    if not primary:
+        return list(secondary)
+    if not secondary:
+        return list(primary)
+
+    def key_of(row: dict[str, Any]) -> tuple[str, str, str, int]:
+        return (
+            str(row.get("path") or ""),
+            str(row.get("heading_path") or ""),
+            str(row.get("heading") or ""),
+            int(row.get("line_start") or 0),
+        )
+
+    scores: dict[tuple[str, str, str, int], float] = {}
+    rows_by_key: dict[tuple[str, str, str, int], dict[str, Any]] = {}
+    for ranked in (primary, secondary):
+        for index, row in enumerate(ranked):
+            key = key_of(row)
+            scores[key] = scores.get(key, 0.0) + 1.0 / (rrf_k + index + 1)
+            if key not in rows_by_key:
+                rows_by_key[key] = dict(row)
+            else:
+                merged = list(rows_by_key[key].get("matched_terms") or [])
+                for term in row.get("matched_terms") or []:
+                    if term not in merged:
+                        merged.append(term)
+                rows_by_key[key]["matched_terms"] = merged
+
+    fused: list[dict[str, Any]] = []
+    for key, score in scores.items():
+        row = rows_by_key[key]
+        row["score"] = float(score)
+        fused.append(row)
+    fused.sort(
+        key=lambda row: (
+            -float(row.get("score", 0.0) or 0.0),
+            str(row.get("path", "")),
+            str(row.get("heading_path", "")),
+            int(row.get("line_start", 0) or 0),
+        )
+    )
+    return fused
 
 
 def _build_fts5_query(*, query_tokens: list[str]) -> str:

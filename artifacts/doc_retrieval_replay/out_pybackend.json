@@ -1,0 +1,105 @@
+{
+ "v1": {
+  "base_file": 18,
+  "py_file": 18,
+  "base_backend": [
+   "disabled",
+   "mirror_fts5_bm25"
+  ],
+  "py_backend": [
+   "disabled",
+   "python_bm25"
+  ],
+  "diffs": [],
+  "time_base_s": 9.32,
+  "time_py_s": 9.35,
+  "capability_A_base": null,
+  "capability_A_py": null
+ },
+ "v2A": {
+  "base_file": 5,
+  "py_file": 5,
+  "base_backend": [
+   "disabled",
+   "mirror_fts5_bm25"
+  ],
+  "py_backend": [
+   "disabled",
+   "python_bm25"
+  ],
+  "diffs": [
+   [
+    "v2-reuse-grade-b",
+    "file_hit",
+    true,
+    false
+   ],
+   [
+    "v2-reuse-forbidden",
+    "section_hit",
+    false,
+    true
+   ],
+   [
+    "v2-capability-session-storage",
+    "file_hit",
+    false,
+    true
+   ],
+   [
+    "v2-capability-session-storage",
+    "section_hit",
+    false,
+    true
+   ]
+  ],
+  "time_base_s": 5.09,
+  "time_py_s": 4.85,
+  "capability_A_base": {
+   "case_id": "v2-capability-session-storage",
+   "file_hit": false,
+   "file_rank": 0,
+   "section_hit": false,
+   "section_rank": 0,
+   "symbol_hit": false,
+   "symbol_rank": 0,
+   "answer_visible": false,
+   "missing_facts": [
+    "session"
+   ],
+   "notes": [
+    "no_matching_section_for_answer_check"
+   ],
+   "requires_section": true,
+   "requires_answer": true,
+   "requires_symbol": false,
+   "symbol_diagnostics": [],
+   "pass": false,
+   "_backend": "mirror_fts5_bm25",
+   "_ev_n": 8
+  },
+  "capability_A_py": {
+   "case_id": "v2-capability-session-storage",
+   "file_hit": true,
+   "file_rank": 6,
+   "section_hit": true,
+   "section_rank": 1,
+   "symbol_hit": false,
+   "symbol_rank": 0,
+   "answer_visible": false,
+   "missing_facts": [
+    "session"
+   ],
+   "notes": [
+    "no_visible_text_in_mode_refs"
+   ],
+   "requires_section": true,
+   "requires_answer": true,
+   "requires_symbol": false,
+   "symbol_diagnostics": [],
+   "pass": false,
+   "_backend": "python_bm25",
+   "_ev_n": 8
+  }
+ }
+}

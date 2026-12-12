@@ -16,7 +16,7 @@
         "answer_visible": 4,
         "answer_n": 10,
         "answer_rate": 0.4,
-        "mrr": 0.466726,
+        "mrr": 0.483393,
         "passed": 5
       },
       "rows": [
@@ -83,12 +83,12 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 522.0
+          "tokens_used": 464.0
         },
         {
           "case_id": "subagent-delegation-digest",
           "file_hit": true,
-          "file_rank": 1,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
@@ -104,7 +104,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "which function builds the digest that binds a subagent delegation to its summary and workspace",
-          "tokens_used": 214.0
+          "tokens_used": 348.0
         },
         {
           "case_id": "mcp-child-reaping",
@@ -188,7 +188,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how does the cli wire config, profile and sessions together at startup",
-          "tokens_used": 255.0
+          "tokens_used": 359.0
         },
         {
           "case_id": "approval-registry-ttl",
@@ -209,7 +209,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 226.0
+          "tokens_used": 186.0
         },
         {
           "case_id": "core-crate-naming",
@@ -300,7 +300,7 @@
         {
           "case_id": "doc-crate-inventory",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -347,7 +347,7 @@
         {
           "case_id": "doc-dependency-direction",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -441,7 +441,7 @@
         {
           "case_id": "doc-stage-gate",
           "file_hit": true,
-          "file_rank": 2,
+          "file_rank": 1,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -459,7 +459,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "which directory is allowed to exist at each stage of the migration",
-          "tokens_used": 672.0,
+          "tokens_used": 580.0,
           "refs_readback": {
             "case_id": "doc-stage-gate",
             "file_hit": true,
@@ -502,7 +502,7 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "why is the core crate packaged as dsh-core rather than core",
-          "tokens_used": 491.0,
+          "tokens_used": 561.0,
           "refs_readback": {
             "case_id": "mixed-core-naming-and-impl",
             "file_hit": true,
@@ -547,7 +547,7 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "which stage enforces the allowed crate layout and how is it checked",
-          "tokens_used": 417.0,
+          "tokens_used": 506.0,
           "refs_readback": {
             "case_id": "mixed-layout-gate-and-script",
             "file_hit": false,
@@ -590,7 +590,7 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "how does an approval digest mismatch get rejected in the code",
-          "tokens_used": 220.0
+          "tokens_used": 356.0
         },
         {
           "case_id": "negative-weak-doc-single-evidence",
@@ -615,7 +615,7 @@
           "group": "negative",
           "disclosure": "refs",
           "query": "what is ace-lite usage",
-          "tokens_used": 520.0,
+          "tokens_used": 514.0,
           "refs_readback": {
             "case_id": "negative-weak-doc-single-evidence",
             "file_hit": false,
@@ -703,7 +703,7 @@
         "answer_visible": 3,
         "answer_n": 10,
         "answer_rate": 0.3,
-        "mrr": 0.466726,
+        "mrr": 0.483393,
         "passed": 5
       },
       "rows": [
@@ -768,12 +768,12 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 1180.0
+          "tokens_used": 1155.0
         },
         {
           "case_id": "subagent-delegation-digest",
           "file_hit": true,
-          "file_rank": 1,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
@@ -789,7 +789,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which function builds the digest that binds a subagent delegation to its summary and workspace",
-          "tokens_used": 1155.0
+          "tokens_used": 1194.0
         },
         {
           "case_id": "mcp-child-reaping",
@@ -852,7 +852,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 1150.0
+          "tokens_used": 1091.0
         },
         {
           "case_id": "cli-entry-assembly",
@@ -873,7 +873,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how does the cli wire config, profile and sessions together at startup",
-          "tokens_used": 1155.0
+          "tokens_used": 1164.0
         },
         {
           "case_id": "approval-registry-ttl",
@@ -894,7 +894,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 1167.0
+          "tokens_used": 1028.0
         },
         {
           "case_id": "core-crate-naming",
@@ -941,7 +941,7 @@
         {
           "case_id": "doc-crate-inventory",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -966,7 +966,7 @@
         {
           "case_id": "doc-dependency-direction",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -1016,7 +1016,7 @@
         {
           "case_id": "doc-stage-gate",
           "file_hit": true,
-          "file_rank": 2,
+          "file_rank": 1,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -1036,7 +1036,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "which directory is allowed to exist at each stage of the migration",
-          "tokens_used": 1196.0
+          "tokens_used": 1182.0
         },
         {
           "case_id": "mixed-core-naming-and-impl",
@@ -1057,7 +1057,7 @@
           "group": "mixed",
           "disclosure": "snippet",
           "query": "why is the core crate packaged as dsh-core rather than core",
-          "tokens_used": 1163.0
+          "tokens_used": 1152.0
         },
         {
           "case_id": "mixed-layout-gate-and-script",
@@ -1082,7 +1082,7 @@
           "group": "mixed",
           "disclosure": "snippet",
           "query": "which stage enforces the allowed crate layout and how is it checked",
-          "tokens_used": 1169.0
+          "tokens_used": 1193.0
         },
         {
           "case_id": "mixed-approval-doc-and-code",
@@ -1103,7 +1103,7 @@
           "group": "mixed",
           "disclosure": "snippet",
           "query": "how does an approval digest mismatch get rejected in the code",
-          "tokens_used": 833.0
+          "tokens_used": 1180.0
         },
         {
           "case_id": "negative-weak-doc-single-evidence",
@@ -1286,14 +1286,15 @@
         "mrr": 0.0,
         "para_both": 2,
         "para_a_only": 3,
-        "para_b_only": 3,
-        "para_neither": 3,
-        "para_agreeing": 5,
+        "para_b_only": 4,
+        "para_neither": 2,
+        "para_agreeing": 4,
         "file_disagreements": [
-          "v2-session-actor-owner",
+          "v2-dependency-direction",
           "v2-tool-execution-flow",
           "v2-reuse-grade-b",
           "v2-reuse-forbidden",
+          "v2-capability-session-storage",
           "v2-web-auth",
           "v2-web-transport"
         ],
@@ -1302,9 +1303,8 @@
           "v2-web-transport"
         ],
         "neither_cases": [
-          "v2-dependency-direction",
-          "v2-reuse-crate-count",
-          "v2-capability-session-storage"
+          "v2-session-actor-owner",
+          "v2-reuse-crate-count"
         ]
       },
       "rows": [
@@ -1312,26 +1312,6 @@
           "case_id": "v2-session-actor-owner",
           "query_a": "who owns session state and events",
           "query_b": "which component is the single owner of session state and the event log",
-          "a": {
-            "route": "doc_intent",
-            "file_hit": true,
-            "file_rank": 6
-          },
-          "b": {
-            "route": "doc_intent",
-            "file_hit": false,
-            "file_rank": 0
-          },
-          "route_agree": true,
-          "file_agree": false,
-          "class": "a_only",
-          "file_hit": false,
-          "agrees": false
-        },
-        {
-          "case_id": "v2-dependency-direction",
-          "query_a": "which way may crates depend on each other",
-          "query_b": "what is the allowed dependency direction between layers",
           "a": {
             "route": "doc_intent",
             "file_hit": false,
@@ -1349,6 +1329,26 @@
           "agrees": true
         },
         {
+          "case_id": "v2-dependency-direction",
+          "query_a": "which way may crates depend on each other",
+          "query_b": "what is the allowed dependency direction between layers",
+          "a": {
+            "route": "doc_intent",
+            "file_hit": false,
+            "file_rank": 0
+          },
+          "b": {
+            "route": "doc_intent",
+            "file_hit": true,
+            "file_rank": 5
+          },
+          "route_agree": true,
+          "file_agree": false,
+          "class": "b_only",
+          "file_hit": false,
+          "agrees": false
+        },
+        {
           "case_id": "v2-event-envelope",
           "query_a": "what fields does an event envelope carry",
           "query_b": "how is a persisted event wrapped before it is written",
@@ -1360,7 +1360,7 @@
           "b": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 4
+            "file_rank": 3
           },
           "route_agree": true,
           "file_agree": true,
@@ -1380,7 +1380,7 @@
           "b": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 5
+            "file_rank": 3
           },
           "route_agree": true,
           "file_agree": false,
@@ -1415,7 +1415,7 @@
           "a": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 2
+            "file_rank": 1
           },
           "b": {
             "route": "doc_intent",
@@ -1454,8 +1454,8 @@
           "query_b": "what does the product support for sessions and persistence",
           "a": {
             "route": "doc_intent",
-            "file_hit": false,
-            "file_rank": 0
+            "file_hit": true,
+            "file_rank": 8
           },
           "b": {
             "route": "doc_intent",
@@ -1463,10 +1463,10 @@
             "file_rank": 0
           },
           "route_agree": true,
-          "file_agree": true,
-          "class": "neither",
+          "file_agree": false,
+          "class": "a_only",
           "file_hit": false,
-          "agrees": true
+          "agrees": false
         },
         {
           "case_id": "v2-capability-mcp-trap",
@@ -1475,7 +1475,7 @@
           "a": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 3
+            "file_rank": 1
           },
           "b": {
             "route": "doc_intent",
@@ -1500,7 +1500,7 @@
           "b": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 4
+            "file_rank": 2
           },
           "route_agree": true,
           "file_agree": false,
@@ -1520,7 +1520,7 @@
           "b": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 1
+            "file_rank": 2
           },
           "route_agree": false,
           "file_agree": false,
