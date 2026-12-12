@@ -1274,3 +1274,29 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7（三门串行）
 
 ### 定性修正（重要）
 不是「某个章节挡路」，是**单一高频 token 的判别力耗尽**：该文件 24 个章节共享 'crate'（全文 23 次），查询只有这一个判别特征，区分不了「数量对账」与「规模统计」。D1（同文件去重）两种解读都无效 —— 本实验证伪 D1。
+
+---
+
+## 2026-12-12 · 第 18 轮（manager2：v2-dependency-direction 分层诊断）
+
+```markdown
+## 一句话
+该组应归类为 B-only（措辞敏感），不是 neither。A 臂靠概念映射单桥（depend->依赖）仅命中 1 个概念、目标 3.1 第 88 名；同文件 4.Crate 职责 #41、ADR-001 #53 各以 crate+依赖 两项胜出，跨文件的 directory-conventions 压满 evidence。B 臂多桥（依赖+方向+允许+层）直达 evidence #4、file #5。非零交集、非三方死结；唯 A 措辞判别信号不足，不立项修复。
+
+## 指标
+不变（refs 18/20 · section 4/10 · symbol 2/9 · answer 4/10 · mrr 0.490060）
+
+## 提交
+docs + 探针，src/ 与 tests/ 零 diff
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7（三门串行）
+
+## 需要人类决定
+无（本轮归类关闭，不修复）
+```
+
+### 分层判定（实跑，run_plan）
+- 路由/索引干净；A 臂 EVIDENCE_LOST（3.1 第 88/525，距 #8 +4.3452），B 臂 HIT（3.1 第 6/331，evidence #4、candidate_files #5）。
+- 非 ZERO_OVERLAP：标题命中「依赖」（方向 bigram 赖方为副产物）；非死结。
+- 本质：英文查询靠概念映射翻译中文，A 臂仅桥 1 个、且目标章节无 crate；B 臂桥 6 个中文词元故命中。
