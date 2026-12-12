@@ -1326,3 +1326,29 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7（三门串行）
 - 路由/索引干净；A 臂章节层缺口：heading_hit=[]，body_hit=['tool']；steps/execution 在正文 0 次，概念映射 applied={}。
 - B 臂 body_hit=['call','execute','tool','validate']；同文件其余章节匹配至多 3 个且分数落后 8+。
 - 与 KNOWN_CEILINGS §3.5 登记（564d312）一致，无差异。
+
+---
+
+## 2026-12-12 · 第 20 轮（manager2：v2-capability-session-storage 分层诊断）
+
+```markdown
+## 一句话
+归类 A-only（与旧预期相反）。A 贴边投递：目标章节 evidence 第 4、文件 candidate_files 第 8（最后一席）；直调第 2 说明章节信号强，贴边发生在文件层被 session-store 代码文件竞争。B 跨文档落榜：目标文件不在 evidence，直调第 183/531、仅匹配 session 1 词元，距 #8 +6.8709；persistence/product 在目标章节 0 次，现有桥 persistence->持久化 对不上章节的 storage/存储。非同文件竞争、非路由问题。
+
+## 指标
+不变（refs 18/20 · section 4/10 · symbol 2/9 · answer 4/10 · mrr 0.490060）
+
+## 提交
+docs + 探针，src/ 与 tests/ 零 diff
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7（三门串行）
+
+## 需要人类决定
+无（A-only 归档关闭，不立项）
+```
+
+### 分层判定（实跑，run_plan 权威、直调仅相对核对）
+- 后端 mirror_fts5_bm25+python_bm25（融合）；直调单通道名次与真实管线不同口径，不可比，已标注。
+- A 臂 4 词元命中（session/storage/存储/能力），依赖概念桥 storage->存储、capabilities->能力。
+- B 臂缺桥：persistence<->storage 等价、product 无落点；plans 文档 persistence 高频共现压制。
