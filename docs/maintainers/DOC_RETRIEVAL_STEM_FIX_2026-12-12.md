@@ -133,6 +133,21 @@ applied→appli   argued→argu   reused→reus
 
 附带发现的残留（本轮不处理，避免扩大改动面）：`status→statu` 类截断仍在（输入词 `status` 本身 len>5 且以 s 非 ss 结尾会产生变体）。它与原词共存且未见门禁回退，记为已知残留。
 
+## 6d. 第三批：`-ses` 复数与 `-sis/-tus` 单数
+
+系统扫描剩余生成规则时又发现两类：
+
+```text
+statuses -> statuse    viruses -> viruse    focuses -> focuse
+opuses   -> opuse      status   -> statu     analysis -> analysi
+```
+
+根因：
+- **`-ses` 复数被当成普通 `es`**：`statuses` 剥一字母得 `statuse`（非词）。但**不能一律剥两字母**——`responses` 剥两字母得 `respons`，而 `respons` 正是符号题 `enqueue_response` 的命中来源（旧行为）。所以只对**单数以 `-us` 结尾**的词剥两字母：`tuses/ruses/cuses/puses/suses`（statuses/viruses/focuses/opuses/…），其余 `-ses` 仍只剥一个 `s`（responses→response、cases→case、causes→cause）。
+- **`-sis/-tus` 单数被 `s` 分支误剥**：`analysis→analysi`、`status→statu`。这两类词的单数本就以 `s` 结尾，不剥。
+
+**这一步的关键教训**：第一版我写的是「所有 `-ses` 且剥后长度≥4 就剥两字母」，门禁绿、全量绿，**但 ceilings 报红**——`symbol_cases_with_zero_token_overlap` 从 3 回到 4。原因是 `responses→respons` 的交集丢了。**"pytest 全绿 + gate 全绿"仍可能带着符号层退化，只有 ceilings 抓到了。**
+
 ## 7. 交付物
 
 - 生产改动：`src/ace_lite/index_stage/terms.py`（`stem()` 三处）

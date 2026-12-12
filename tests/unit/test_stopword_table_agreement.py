@@ -116,6 +116,20 @@ def test_stopword_list_did_not_swallow_code_identifiers() -> None:
         ("argued the case", "argue", "argu"),
         ("value queued issue", "queue", "queu"),
         ("agreed and freed the lock", "agree", "agre"),
+        # -ses plurals of s-final roots whose singular ends in -us strip both
+        # letters; e-final roots keep the real singular (responses -> response,
+        # whose old truncation to "respons" was load-bearing for a symbol hit).
+        ("status statuses", "status", "statuse"),
+        ("virus viruses", "virus", "viruse"),
+        ("focus focuses", "focus", "focuse"),
+        ("opus opuses", "opus", "opuse"),
+        ("outbound responses queued", "response", "respons"),
+        ("cases case", "case", "cas"),
+        # Greek -sis plurals are not -ses roots.
+        ("analysis analyses", "analyse", "analys"),
+        ("basis bases", "base", "bas"),
+        # Singular -sis/-tus nouns keep their final s.
+        ("analysis status", "analysis", "analysi"),
     ),
 )
 def test_stem_variants_are_real_words(

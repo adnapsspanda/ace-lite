@@ -1050,3 +1050,25 @@ chang/copi/carri/appli/argu/reus 六个已复现确认，扩散到 hous/agre/fre
 - 静默 e: 按原词尾 nged/sued/used/ued/gued/qued/eed 及 ced/ged 判定恢复
 - 保持 based->base、reaped->reap、called->call 不误伤
 
+---
+
+## 2026-12-12 · 第 13 轮（lead 接手 manager 中断：stem 第三批）
+
+```markdown
+## 一句话
+修 -ses 复数（statuses->status）与 -sis/-tus 单数（analysis 不被误剥）。第一版过宽导致符号交集退化，靠 ceilings 抓到后收窄。
+
+## 指标
+四列与 mrr 不变（0.490060）；ceilings 7/7 恢复
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 关键教训（已写进文档 6d）
+第一版「所有 -ses 且剥后 len>=4 就剥两字母」：pytest 全绿、gate 全绿，**但 ceilings 报红**（符号零交集 3->4）。根因 `responses->respons` 是符号题命中来源，被一并剥掉了。
+**「pytest 绿 + gate 绿」仍可能带符号层退化。**
+

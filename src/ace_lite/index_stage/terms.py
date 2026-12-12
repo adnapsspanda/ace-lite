@@ -163,6 +163,16 @@ def extract_terms(
         if token.endswith("es") and len(token) > 4:
             if token.endswith(("sses", "xes", "zes", "ches", "shes")):
                 return token[:-2]
+            # -ses plurals of s-final roots whose singular ends in "us"
+            # (statuses -> status, viruses -> virus, focuses -> focus,
+            # opuses -> opus) strip both letters. Other -ses words are
+            # e-final roots + s (responses -> response, causes -> cause,
+            # cases -> case): stripping both truncates them to fragments
+            # (respons, caus). Greek -sis plurals (analyses, bases) also
+            # fall through to the single-s strip (analyses -> analyse,
+            # bases -> base), which is a real word.
+            if token.endswith(("tuses", "ruses", "cuses", "puses", "suses")):
+                return token[:-2]
             return token[:-1]
 
         for suffix in ("ing", "ed"):
@@ -224,6 +234,11 @@ def extract_terms(
                 return stemmed
 
         if token.endswith("s") and not token.endswith("ss") and len(token) > 5:
+            # Singular nouns ending in -sis/-tus keep their final s
+            # (analysis, status, virus): stripping it yields non-words
+            # (analysi, statu, viru) that substring-match unrelated paths.
+            if token.endswith(("sis", "tus")):
+                return token
             return token[:-1]
 
         return token
