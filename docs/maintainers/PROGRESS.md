@@ -1590,3 +1590,14 @@ pytest 3032 passed · 四模式 PASSED · ceilings 7/7
 无
 ```
 
+
+---
+
+## 2026-12-12 · 第 34 轮（manager2：最终水位剩余盘点）
+
+```markdown
+## 一句话
+串行实跑确认水位 refs 19/20·5/10·2/9·5/10·mrr 0.535893、zh 4/5、para neither=1、ceilings 7/7。剩余未命中逐项标注首次丢失层：layout 初始排名、inventory 融合窗、dependency/stage-gate 父chunk、符号 6 项语义鸿沟、reuse-crate-count 章节竞争+配额，均已归档；仅 jsonl-tail-policy 符号身份与 zh-how（lead在途窄修复）存可验证切点。
+## 门禁
+regression_gate PASSED · ceilings 7/7（串行，未跑全量）
+```
