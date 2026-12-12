@@ -1512,3 +1512,24 @@ pytest 3028 passed · 四模式 PASSED · ceilings 7/7
 ### 边界
 仅当规范性词语后点名真实文件名，且不是 definition/where/bugfix 查询时触发；其他 doc_intent 仍保留 auto 的代码偏向 priors。
 
+---
+
+## 2026-12-12 · 第 28 轮（lead 综合：session-actor-owner 双臂配额截断，试探否决）
+
+```markdown
+## 一句话
+v2-session-actor-owner 双臂目标文档均在 doc_path_scores 第5/6，配额4截断；试探配额6致两题回退，已回滚。
+
+## 指标
+不变（refs 19/20 · section 5/10 · mrr 0.540060；zh 4/5；para neither=2）
+
+## 门禁
+四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 章节层备注
+ADR-002 在宽证据池 A#74、B#116；即使文件投递成功，章节仍难以进入前8，故本轮只归档配额断点，不立项放宽。
+
