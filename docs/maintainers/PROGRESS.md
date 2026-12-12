@@ -1631,3 +1631,28 @@ pytest 3033 passed · 四模式 PASSED · ceilings 7/7
 ## 门禁
 regression_gate PASSED (refs 19/20 mrr 0.582917) · ceilings 7/7（串行）
 ```
+
+---
+
+## 2026-12-12 · 第 36 轮（lead：符号题 chunk 闸门判别）
+
+```markdown
+## 一句话
+七道符号题目标 chunk 均在索引与单文件宽池（#9–#136），但真实窗口全缺席。判别实验否掉「每文件上限」这一杠杆，把闸门定位到 token 预算 1200 × 全局分数名次。
+
+## 指标
+不变（refs 19/20 · section 5/10 · symbol 2/9 · answer 5/10 · mrr 0.582917）
+
+## 门禁
+未改动 src/tests，四门水位由上轮提交保持
+
+## 需要人类决定
+无（结论为归档，不立项）
+```
+
+### 判别结果
+- cap 3→40 七题全无变化，且真实默认每文件只选 2–3 条，cap 从未触顶。
+- 所有臂 budget_used 卡在 1094–1200，窗口由预算填满而非名额。
+- 唯一进窗的 writer-backpressure 目标分 13.76（该臂把文件数压到 1）；legacy-zstd-decode 要 top_k=200 才排到 #40。
+- consume ×2 的 symbol 分为 0，属语义鸿沟，与既有 ceilings 判定同源。
+
