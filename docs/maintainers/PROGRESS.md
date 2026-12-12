@@ -1656,3 +1656,26 @@ regression_gate PASSED (refs 19/20 mrr 0.582917) · ceilings 7/7（串行）
 - 唯一进窗的 writer-backpressure 目标分 13.76（该臂把文件数压到 1）；legacy-zstd-decode 要 top_k=200 才排到 #40。
 - consume ×2 的 symbol 分为 0，属语义鸿沟，与既有 ceilings 判定同源。
 
+---
+
+## 2026-12-12 · NEXT-STEPS 方案审校（planner-audit + lead 复核）
+
+```markdown
+## 一句话
+审校 NEXT-STEPS.md（428 行，自称基线 f223d2a）。5 项「未修」里 T1/T2/T3 在它自己基线上就已修好；D2 指标饱和仍成立；T8/T10 收益被高估。
+
+## 指标
+不变（本次只读审校，src/ 与 tests/ 零改动）
+
+## 门禁
+针对性 17 passed（hooks / hooks_isolation / cache）· 未跑全量（任务约束）
+
+## 需要人类决定
+无（处置建议见审校文档第 5 节）
+```
+
+### 三处关键发现
+1. **T1/T2/T3 在方案基线 f223d2a 上就是修好的**：三个修复提交均为 f223d2a 祖先，`git show f223d2a:...` 直接读到 `default: "none"`、`DEFAULT_PLUGIN_FAILURE_THRESHOLD = 3`、`_cache_content_digest`。方案第 17 行承诺「所有数字在 f223d2a 实测」，这三项未兑现。
+2. **need_more_read 不是死枚举**：`context_refine.py:83/:85` 直接 return，emit 自 8cfb1b7（2026-04-15）。
+3. **T10 DPP 收益上限只有 1 题**：CHUNK_GATE 的 C 臂（关多样性）七题只动 1 题，闸门是 token 预算 × 全局分数。
+
