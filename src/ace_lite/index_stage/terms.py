@@ -168,6 +168,13 @@ def extract_terms(
         for suffix in ("ing", "ed"):
             if token.endswith(suffix) and len(token) > (len(suffix) + 2):
                 stemmed = token[: -len(suffix)]
+                # "ied" past tense of a -y verb: carried -> carry, copied -> copy.
+                # Without this the fragment (carri, copi) substring-matched
+                # unrelated identifiers. The -ied form itself must be checked
+                # before stripping, because the stripped stem ends in "i" only
+                # for these verbs; other -ed stems ending in "i" are genuine.
+                if suffix == "ed" and token.endswith("ied") and len(stemmed) >= 3:
+                    return stemmed[:-1] + "y"
                 # Undouble a doubled final consonant ("running" -> "run",
                 # "stopped" -> "stop"). The doubled pair is kept when it is
                 # part of the root spelling ("called" -> "call").
@@ -178,15 +185,41 @@ def extract_terms(
                     and stemmed[-3] in "aeiou"
                 ):
                     return stemmed[:-1]
-                # Restore a silent final "e" dropped with the suffix when the
-                # stem ends consonant-vowel-consonant ("named" -> "name",
-                # "decoded" -> "decode"); "reaped" -> "reap" correctly stays.
-                if (
-                    len(stemmed) >= 3
-                    and stemmed[-1] not in "aeiouwx" + "y"
-                    and stemmed[-2] in "aeiou"
-                    and stemmed[-3] not in "aeiou"
-                ):
+                # Restore a silent final "e" dropped with the suffix. Three
+                # shapes: plain CVC ("named" -> "name"); vowel+u stems that
+                # take -ed directly ("argued" -> "argue", "queued" -> "queue");
+                # and -ced/-ged stems whose root ends in "ce"/"ge"
+                # ("reused" -> "reuse", "changed" -> "change", "managed" ->
+                # "manage"). The last is checked against the un-stripped token
+                # because the stripped stem ("reus", "chang") no longer shows it.
+                # "reaped" -> "reap" and "based" -> "base" must stay as they are.
+                restore_e = False
+                if len(stemmed) >= 3:
+                    # -ed verbs whose root ends in silent "e" keep it through
+                    # the suffix; the stripped stem alone cannot show it, so
+                    # key on the original ending: "changed"->change,
+                    # "managed"->manage, "agreed"->agree, "argued"->argue,
+                    # "queued"->queue. Plain CVC stems (named, decoded) are
+                    # closer to the CVC test below.
+                    if token.endswith(
+                        ("nged", "sued", "used", "ued", "gued", "qued", "eed")
+                    ):
+                        restore_e = True
+                    elif len(stemmed) >= 3:
+                        last = stemmed[-1]
+                        second = stemmed[-2]
+                        third_ok = stemmed[-3] not in "aeiou"
+                        if not token.endswith("ied") and last in "aeiou":
+                            # Stem already ends in a vowel (argu, queu): the
+                            # missing letter is "e", not a CVC restoration.
+                            if last == "u" and token.endswith(("gued", "qued")):
+                                restore_e = True
+                        elif last not in "aeiouwx" + "y":
+                            if second in "aeiou" and third_ok:
+                                restore_e = True
+                            elif token.endswith(("ced", "ged")) and len(stemmed) >= 4:
+                                restore_e = True
+                if restore_e:
                     stemmed += "e"
                 return stemmed
 

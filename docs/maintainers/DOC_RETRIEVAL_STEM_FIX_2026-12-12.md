@@ -110,6 +110,29 @@ how classes are laid out                -> ['classes', 'class', 'laid']
 
 `status→statu` 一类的截断仍存在于下游：输入词 `status` 本身（len>5、结尾 s 非 ss）会产生变体 `statu`。它与原词共存且未造成门禁回退，本轮不扩大改动面，记为已知残留。
 
+## 6c. 第二批碎片：静默 `e` 与 `ied` 未恢复
+
+复核第一批修复时，MANAGER 另找到 6 个非词碎片，我逐词复现确认存在：
+
+```text
+changed→chang   copied→copi   carried→carri
+applied→appli   argued→argu   reused→reus
+```
+
+并扩散到 `queued→queu`、`housed→hous`、`agreed→agre`、`freed→fre`、`judged→judg`、`increased→increas`。
+
+根因三类：
+
+1. **`ied` 未回到 `y`**：`carried→carry`、`copied→copy` 需要先剥 `ed` 再把 `i→y`。直接检查原词尾 `ied`，而非剥后的词尾（否则 `lied` 一类会被误判）。
+2. **静默 `e` 规则只认 CVC**：`reused` 剥后为 `reus`，末尾 `s` 的前一字母 `u` 属元音，第二位 `e` 又是元音，旧 CVC 条件不成立。而词根 `reuse` 本就以 `se` 结尾，`ed` 前的原词尾是 `sed`。同理 `changed/managed/agreed` 的原词尾为 `nged/ged/eed`。
+3. **`ued` 形**（argued/queued）：剥后以 `u` 结尾，旧规则把 `u` 当辅音排除。按原词尾 `gued/qued` 判定恢复。
+
+修法仍只在 `stem()` 内：先按原词尾判 `ied` 与静默 `e` 形（`nged/sued/used/ued/gued/qued/eed`，及 `ced/ged`），再走 CVC。**保持不误伤的既有正确词**：`based→base`、`reaped→reap`、`called→call`、`shared/cared→share/care` 实测均正确。
+
+验证：新增 8 组参数化用例；回滚 `terms.py` 后 8 项红、装回全绿。四模式门禁复验全绿，指标不变（mrr 0.490060）。**结论与上一批相同：碎片是噪声，但「删变体」已被证伪，正确做法是让变体成为真实词。**
+
+附带发现的残留（本轮不处理，避免扩大改动面）：`status→statu` 类截断仍在（输入词 `status` 本身 len>5 且以 s 非 ss 结尾会产生变体）。它与原词共存且未见门禁回退，记为已知残留。
+
 ## 7. 交付物
 
 - 生产改动：`src/ace_lite/index_stage/terms.py`（`stem()` 三处）

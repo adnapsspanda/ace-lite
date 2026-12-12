@@ -105,6 +105,17 @@ def test_stopword_list_did_not_swallow_code_identifiers() -> None:
         # Doubled consonants undouble; root-spelling doubles stay.
         ("running runs the server", "run", "runn"),
         ("called falls back", "call", "cal"),
+        # -ied restores y; -ed on silent-e roots restores e. Fragments such as
+        # copi/carri/reus/queu/agre are non-words that substring-matched
+        # unrelated identifiers.
+        ("code copied from project", "copy", "copi"),
+        ("carried over value", "carry", "carri"),
+        ("applied patch", "apply", "appli"),
+        ("code reused as sample", "reuse", "reus"),
+        ("approval digest changed after request", "change", "chang"),
+        ("argued the case", "argue", "argu"),
+        ("value queued issue", "queue", "queu"),
+        ("agreed and freed the lock", "agree", "agre"),
     ),
 )
 def test_stem_variants_are_real_words(

@@ -971,3 +971,27 @@ pytest 3008 passed · 四模式 PASSED · ceilings 复核见下
 ### 双写规则的边界（本轮学到的）
 第一版把 called->cal 误切了。限定：未被双写的根词拼写（ll/ss/zz 等）不归一，len>=4 且倒数第三为元音才归一。改为排除集后 called->call 正确、running->run 正确。
 
+---
+
+## 2026-12-12 · 第 12 轮（lead 综合：stem 第二批碎片）
+
+```markdown
+## 一句话
+补修第二批非词碎片：ied 不回 y（carried->carri）、静默 e 未覆盖 u/ued/nged 形（argued->argu、reused->reus、queued->queu）。门禁裁决零回退。
+
+## 指标
+不变（refs 18/20 · mrr 0.490060；para neither=2）
+
+## 门禁
+pytest 3016 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 碎片清单与修法
+chang/copi/carri/appli/argu/reus 六个已复现确认，扩散到 hous/agre/fre/judg/increas。
+- ied: 先看原词尾 ied 再 i->y
+- 静默 e: 按原词尾 nged/sued/used/ued/gued/qued/eed 及 ced/ged 判定恢复
+- 保持 based->base、reaped->reap、called->call 不误伤
+
