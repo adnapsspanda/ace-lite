@@ -1533,3 +1533,21 @@ v2-session-actor-owner 双臂目标文档均在 doc_path_scores 第5/6，配额4
 ### 章节层备注
 ADR-002 在宽证据池 A#74、B#116；即使文件投递成功，章节仍难以进入前8，故本轮只归档配额断点，不立项放宽。
 
+---
+
+## 2026-12-12 · 第 29 轮（lead 综合：三道章节题分层归档）
+
+```markdown
+## 一句话
+inventory 卡融合证据窗，dependency/stage-gate 卡父章节 chunk 覆盖；章节上限 2→3 试探零增益，已回滚。
+
+## 指标
+不变（refs 19/20 · section 5/10 · mrr 0.540060；zh 4/5；para neither=2）
+
+## 门禁
+四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
