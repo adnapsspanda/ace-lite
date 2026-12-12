@@ -1725,3 +1725,28 @@ benchmark 层：同一窗口 recall_at_k=1.0 而 ae_at_k=0.0（区分度恢复�
 - 时间聚集：fix commit 15+12+7 集中在 12-10~12-12（本会话连续改检索层的三天）。
 - 泄漏：`a816017` 用 3 词 grep 直接命中 `policy.py`；`e632f48` 命中 `section_evidence.py`。
 
+---
+
+## 2026-12-12 · A/B 实验第 1、2 步
+
+```markdown
+## 一句话
+语料定为 dsh-rust 单仓（fix 分布 8 天以上，解决时间聚集）；ACE 在 dsh-rust 端到端可用（7.05s，目标文件第 1）；agent 请求级计量采集器已跑通。
+
+## 指标
+不变（本轮为实验工具与验证，src/tests 零改动）
+
+## 门禁
+未改动代码
+
+## 需要人类决定
+无（语料决策已按评审一句话定：dsh-rust 单仓）
+```
+
+### 两个实测收获
+- session 日志是 zstd 多帧，`decompress()` 只解第一帧（32MB 文件只读出 1 条）；必须 `stream_reader`，解出 61,584 条。
+- `usage.totalTokens` 含 cache 读取，计费口径须用 `inputTokens + outputTokens`。
+
+### 一处更正
+评审说「run_plan 显式指定 Python 根仍返回 repo_id=dsh-rust」——当前代码不复现（root/repo 均正确回显）。该读数应来自 MCP 服务端默认配置。
+
