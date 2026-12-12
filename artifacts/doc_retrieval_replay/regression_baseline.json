@@ -16,7 +16,7 @@
         "answer_visible": 4,
         "answer_n": 10,
         "answer_rate": 0.4,
-        "mrr": 0.483393,
+        "mrr": 0.49006,
         "passed": 5
       },
       "rows": [
@@ -109,11 +109,11 @@
         {
           "case_id": "mcp-child-reaping",
           "file_hit": true,
-          "file_rank": 5,
+          "file_rank": 3,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
-          "symbol_rank": 6,
+          "symbol_rank": 5,
           "answer_visible": false,
           "missing_facts": [],
           "notes": [],
@@ -125,7 +125,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how is the mcp child process killed and reaped when the server shuts down",
-          "tokens_used": 395.0
+          "tokens_used": 413.0
         },
         {
           "case_id": "legacy-zstd-decode",
@@ -167,7 +167,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 377.0
+          "tokens_used": 368.0
         },
         {
           "case_id": "cli-entry-assembly",
@@ -209,7 +209,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 186.0
+          "tokens_used": 222.0
         },
         {
           "case_id": "core-crate-naming",
@@ -459,7 +459,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "which directory is allowed to exist at each stage of the migration",
-          "tokens_used": 580.0,
+          "tokens_used": 602.0,
           "refs_readback": {
             "case_id": "doc-stage-gate",
             "file_hit": true,
@@ -703,7 +703,7 @@
         "answer_visible": 3,
         "answer_n": 10,
         "answer_rate": 0.3,
-        "mrr": 0.483393,
+        "mrr": 0.49006,
         "passed": 5
       },
       "rows": [
@@ -794,11 +794,11 @@
         {
           "case_id": "mcp-child-reaping",
           "file_hit": true,
-          "file_rank": 5,
+          "file_rank": 3,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
-          "symbol_rank": 6,
+          "symbol_rank": 5,
           "answer_visible": false,
           "missing_facts": [],
           "notes": [],
@@ -852,7 +852,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 1091.0
+          "tokens_used": 1092.0
         },
         {
           "case_id": "cli-entry-assembly",
@@ -894,7 +894,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 1028.0
+          "tokens_used": 1167.0
         },
         {
           "case_id": "core-crate-naming",

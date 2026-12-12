@@ -1,0 +1,94 @@
+"""The two stopword tables must agree, and the difference was worth 0.0067 mrr.
+
+Two independent tables decide which query words are noise:
+
+    index_stage.terms._STOPWORDS             filters terms for BOTH channels
+    index_stage.docs_channel_ranking ...     filters docs-channel query tokens
+
+The docs table held 47 words the other one lacked (`between`, `each`, `only`,
+`before`, `than`, ...). Because `extract_terms` runs first and only consults the
+smaller table, those words reached the code-channel rankers and were scored
+against paths and symbols, where a function word occasionally matches something
+(`all` inside `allow`, `only` inside `read-only`).
+
+Measured: 47 of 47 case-set queries were checked, 12 leaked at least one of these
+words, and closing the gap moved mrr 0.483393 -> 0.490060 with no column losing a
+hit. Reverting the block returns mrr to exactly 0.483393, which rules out a cache
+effect.
+
+These tests pin three things: the tables stay in agreement, the specific leaked
+queries no longer leak, and the union did not start filtering real terms.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from ace_lite.index_stage.docs_channel_ranking import ENGLISH_STOPWORDS
+from ace_lite.index_stage.terms import _STOPWORDS, extract_terms
+
+
+def test_docs_stopwords_are_a_subset_of_the_extraction_stopwords() -> None:
+    """Every word the docs channel drops must also be dropped before extraction.
+
+    Otherwise the word is scored by the code channel, which has no second
+    filtering step of its own.
+    """
+    leaked = sorted(ENGLISH_STOPWORDS - _STOPWORDS)
+    assert not leaked, (
+        "these words reach the code-channel rankers because extract_terms keeps "
+        f"them: {leaked}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("query", "must_not_survive"),
+    (
+        ("which directory is allowed to exist at each stage of the migration", "each"),
+        ("why is the core crate packaged as dsh-core rather than core", "than"),
+        ("which way may crates depend on each other", "other"),
+        ("what is the allowed dependency direction between layers", "between"),
+        ("how is a persisted event wrapped before it is written", "before"),
+        ("when may code be reused as a read-only semantic sample", "only"),
+        ("how many crates are there really", "many"),
+    ),
+)
+def test_measured_leaks_are_gone(query: str, must_not_survive: str) -> None:
+    """These are the queries that actually leaked, not invented examples."""
+    terms = extract_terms(query=query, memory_stage={})
+    assert must_not_survive not in terms, f"{must_not_survive!r} still survives: {terms}"
+
+
+def test_content_words_are_still_kept() -> None:
+    """The union must not start eating real query terms.
+
+    A stopword list that grows until it filters everything would look like a
+    clean win on any gate that only counts missing function words.
+    """
+    terms = set(
+        extract_terms(
+            query="which dependency directions between crates are allowed",
+            memory_stage={},
+        )
+    )
+    for expected in ("dependency", "direction", "crates", "allowed"):
+        assert expected in terms, f"{expected!r} missing from {sorted(terms)}"
+
+
+def test_stopword_list_did_not_swallow_code_identifiers() -> None:
+    """Identifiers that merely look like words must survive extraction."""
+    terms = set(extract_terms(query="how does the cli wire config profile and sessions", memory_stage={}))
+    # `config`, `profile`, `sessions` are content; only function words may go.
+    assert "config" in terms
+    assert "profile" in terms
+
+
+def test_stopword_table_size_is_pinned() -> None:
+    """Guard the union: shrinking back to 65 is the regression this fixes.
+
+    The exact number is not sacred, but silently reverting the 47-word block
+    would restore the leak without any gate noticing a *hit* loss.
+    """
+    assert len(_STOPWORDS) >= 112
+    for word in ("between", "each", "only", "before", "than", "other"):
+        assert word in _STOPWORDS, word
