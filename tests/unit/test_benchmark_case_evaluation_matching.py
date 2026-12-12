@@ -45,3 +45,53 @@ def test_collect_chunk_match_details_detects_expected_chunk_hit() -> None:
 
 def test_tokenize_splits_path_and_module_boundaries() -> None:
     assert tokenize("src/ace.validation.py") == {"src", "ace", "validation", "py"}
+
+
+# --- AE@k: the margin recall_hit never had -----------------------------------
+#
+# recall_hit is 1.0 as soon as ANY expected key appears, so it saturates and
+# cannot report a regression. AE@k requires every key in the same window.
+
+
+def test_ae_at_k_is_one_only_when_every_expected_key_is_present() -> None:
+    details = collect_candidate_match_details(
+        top_candidates=[
+            {"path": "src/validation.py", "module": "ace.validation.result"},
+            {"path": "src/schema.py", "module": "ace.schema"},
+        ],
+        expected=["validation", "schema"],
+        top_k=4,
+    )
+    assert details["ae_at_k"] == 1.0
+    assert details["missing_expected_keys"] == []
+
+
+def test_ae_at_k_separates_cases_recall_hit_cannot() -> None:
+    """The whole point: recall_hit says 1.0, AE@k says 0.0, same window."""
+    details = collect_candidate_match_details(
+        top_candidates=[{"path": "src/validation.py", "module": "ace.validation.result"}],
+        expected=["validation", "nonexistent_key"],
+        top_k=4,
+    )
+    assert details["recall_hit"] == 1.0  # saturated: any one key is enough
+    assert details["ae_at_k"] == 0.0  # but not all evidence was delivered
+    assert details["missing_expected_keys"] == ["nonexistent_key"]
+
+
+def test_ae_at_k_is_zero_without_expected_keys() -> None:
+    details = collect_candidate_match_details(
+        top_candidates=[{"path": "src/a.py", "module": "ace.a"}],
+        expected=[],
+        top_k=4,
+    )
+    assert details["ae_at_k"] == 0.0
+
+
+def test_missing_keys_are_reported_in_declaration_order() -> None:
+    details = collect_candidate_match_details(
+        top_candidates=[{"path": "src/alpha.py", "module": "ace.alpha"}],
+        expected=["alpha", "beta", "gamma"],
+        top_k=4,
+    )
+    assert details["missing_expected_keys"] == ["beta", "gamma"]
+    assert details["expected_hits"] == ["alpha"]

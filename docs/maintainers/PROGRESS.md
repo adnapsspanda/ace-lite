@@ -1679,3 +1679,24 @@ regression_gate PASSED (refs 19/20 mrr 0.582917) · ceilings 7/7（串行）
 2. **need_more_read 不是死枚举**：`context_refine.py:83/:85` 直接 return，emit 自 8cfb1b7（2026-04-15）。
 3. **T10 DPP 收益上限只有 1 题**：CHUNK_GATE 的 C 臂（关多样性）七题只动 1 题，闸门是 token 预算 × 全局分数。
 
+---
+
+## 2026-12-12 · T9 落地：新增 AE@k
+
+```markdown
+## 一句话
+recall_at_k 任一 key 命中即 1.0 而饱和；新增 AE@k（全部证据找齐）+ missing_expected_keys，纯加法不改旧字段。
+
+## 指标
+benchmark 层：同一窗口 recall_at_k=1.0 而 ae_at_k=0.0（区分度恢复）。检索四门水位不变。
+
+## 门禁
+全量 3037 passed / 5 skipped · 定向 18 passed
+
+## 需要人类决定
+无
+```
+
+### 关键教训
+第一版把两个新参数写成必填，row 单测立刻 4 个 TypeError——现有调用方全阵亡。改带默认值（0.0 / []）后全绿。增量指标必须可选。
+

@@ -361,6 +361,8 @@ def build_case_evaluation_row(
     chunk_cache_contract_metadata_aligned: bool = False,
     chunk_cache_contract_file_count: int = 0,
     chunk_cache_contract_chunk_count: int = 0,
+    ae_at_k: float = 0.0,
+    missing_expected_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     issue_report_raw = case.get("issue_report")
     issue_report = issue_report_raw if isinstance(issue_report_raw, dict) else {}
@@ -426,6 +428,10 @@ def build_case_evaluation_row(
         "expected_keys": expected,
         "top_k": top_k,
         "recall_hit": recall_hit,
+        # Defaults keep every existing caller working: AE@k is additive
+        # measurement, and an un-migrated caller simply reports 0.0 / [].
+        "ae_at_k": float(ae_at_k),
+        "missing_expected_keys": list(missing_expected_keys or []),
         "precision_at_k": precision,
         "first_hit_rank": first_hit_rank,
         "hit_at_1": hit_at_1,

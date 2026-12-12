@@ -33,6 +33,19 @@ def collect_candidate_match_details(
         if token_set and candidate_tokens.intersection(token_set)
     ]
     recall_hit = 1.0 if expected and expected_hits else 0.0
+    # AE@k ("all evidence at k"): recall_hit above is 1.0 as soon as ANY expected
+    # key appears, so it saturates at 1.0 on this project's case set and cannot
+    # detect regressions. AE@k requires every expected key to appear inside the
+    # same top-k window, which restores a usable margin. Kept alongside
+    # recall_hit rather than replacing it so historical reports stay comparable.
+    ae_at_k = (
+        1.0
+        if expected and len(expected_hits) == len(expected)
+        else 0.0
+    )
+    missing_expected_keys = [
+        key for key in expected if key not in set(expected_hits)
+    ]
 
     relevant_candidates = 0
     first_hit_rank: int | None = None
@@ -66,7 +79,9 @@ def collect_candidate_match_details(
     reciprocal_rank = (1.0 / float(first_hit_rank)) if first_hit_rank else 0.0
     return {
         "expected_hits": expected_hits,
+        "missing_expected_keys": missing_expected_keys,
         "recall_hit": recall_hit,
+        "ae_at_k": ae_at_k,
         "relevant_candidates": relevant_candidates,
         "first_hit_rank": first_hit_rank,
         "relevant_candidate_paths": relevant_candidate_paths,

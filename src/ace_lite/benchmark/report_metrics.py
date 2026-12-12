@@ -4,6 +4,7 @@ from typing import Any
 
 METRIC_ORDER = (
     "recall_at_k",
+    "ae_at_k",
     "hit_at_1",
     "mrr",
     "precision_at_k",

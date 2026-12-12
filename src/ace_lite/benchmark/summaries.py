@@ -90,6 +90,7 @@ def aggregate_metrics(case_results: list[dict[str, Any]]) -> dict[str, float]:
         return build_zero_metrics()
 
     recalls = [float(item.get("recall_hit", 0.0)) for item in case_results]
+    ae_at_k_values = [float(item.get("ae_at_k", 0.0)) for item in case_results]
     hit_at_1_values = [float(item.get("hit_at_1", 0.0)) for item in case_results]
     reciprocal_ranks = [float(item.get("reciprocal_rank", 0.0)) for item in case_results]
     precisions = [float(item.get("precision_at_k", 0.0)) for item in case_results]
@@ -898,6 +899,7 @@ def aggregate_metrics(case_results: list[dict[str, Any]]) -> dict[str, float]:
 
     return {
         "recall_at_k": mean(recalls),
+        "ae_at_k": mean(ae_at_k_values),
         "hit_at_1": mean(hit_at_1_values),
         "mrr": mean(reciprocal_ranks),
         "precision_at_k": mean(precisions),

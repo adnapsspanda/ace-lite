@@ -26,6 +26,8 @@ ROW_ARGUMENT_NAMES = (
     "expected",
     "top_k",
     "recall_hit",
+    "ae_at_k",
+    "missing_expected_keys",
     "precision",
     "first_hit_rank",
     "hit_at_1",
