@@ -1452,3 +1452,21 @@ pytest 3026 passed · 四模式 PASSED · ceilings 7/7
 无（zh-how 目标投递仍未命中，属排序层问题，与配额无关）
 ```
 
+---
+
+## 2026-12-12 · 章节证据排序修复
+
+```markdown
+## 一句话
+融合后 score 被二次重排破坏 ranking；章节证据改为保留 docs evidence 原始顺序，mrr 不变。
+
+## 指标
+不变（refs 18/20 · mrr 0.490060；zh 4/5；para neither=2）
+
+## 门禁
+pytest 3027 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无（RRF score 覆盖仍保留，mrr 修复已绕开其下游副作用）
+```
+

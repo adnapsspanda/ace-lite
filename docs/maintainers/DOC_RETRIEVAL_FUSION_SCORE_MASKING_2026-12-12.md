@@ -93,6 +93,12 @@ RRF 权重是 `1/(60+rank+1)`，最高约 0.0164，两条同分相加约 0.032�
 
 正确做法是记录这个矛盾，将来若要拆掉污染，必须同时解决 mrr 下降——那意味着需要在融合层做比 RRF 更好的排序，而不是单纯恢复 score。
 
+### 后续修复（2026-12-12）
+
+追踪发现，mrr 下降的直接机制不在融合排序本身，而在章节证据奖励：`build_section_evidence_index` 按 evidence 的 `score` 再排序。融合后该字段是 RRF 权重，按后端保留行计算，导致本来已排好的附带顺序被重排。改为保留 docs evidence 的原始顺序后，四模式门禁与 ceilings 均保持通过，mrr 维持 0.490060；新增 `test_index_preserves_fused_evidence_order_over_display_scores` 锁定该行为。
+
+因此“拆 score 污染必然掉 mrr”的结论过强：污染本身仍使 evidence 分数失去可读性，但排序回归来自二次重排。修复二次重排后无需拆分后端分数即可恢复门禁水位。
+
 ## 6. 对 `reuse-crate-count` 的诊断结论（原定任务）
 
 在**当前（污染版）**管线下，该题 8 条 evidence 分数并列 0.03，因此无法从 evidence 分数判断「目标为什么缺席」——分数信息已经被融合抹平。

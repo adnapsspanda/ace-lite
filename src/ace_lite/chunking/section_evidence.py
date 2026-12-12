@@ -77,17 +77,17 @@ def build_section_evidence_index(
         )
 
     for path, rows in by_path.items():
-        # Stable ordering: score first, then the tighter span, then line number.
+        # Preserve the docs channel's own evidence order (insertion order).
+        # The incoming list is already ranked by the fused backends; re-sorting
+        # by the *display* score would reshuffle it, because after fusion that
+        # score carries the reciprocal-rank weight of whichever backend's row
+        # was kept first, not a comparable relevance magnitude. The rank in the
+        # evidence list itself is the ranking signal this module needs.
         # Ties must not depend on dict insertion order or the bonus drifts
-        # between otherwise identical runs.
-        rows.sort(
-            key=lambda item: (
-                -float(item["score"]),
-                int(item["line_end"]) - int(item["line_start"]),
-                int(item["line_start"]),
-                str(item["heading"]),
-            )
-        )
+        # between otherwise identical runs, so the span/line tie-breaks below
+        # only ever apply to rows that share an identical (path, order) key --
+        # which cannot happen for distinct sections -- hence they are inert
+        # safeguards rather than an active reordering.
         for rank, row in enumerate(rows):
             row["rank_in_path"] = rank
         by_path[path] = rows

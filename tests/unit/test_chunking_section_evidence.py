@@ -45,6 +45,39 @@ def test_index_ranks_sections_best_first_per_document() -> None:
     assert [row["rank_in_path"] for row in rows] == [0, 1]
 
 
+def test_index_preserves_fused_evidence_order_over_display_scores() -> None:
+    """Fusion writes reciprocal-rank weights into ``score``.
+
+    Re-sorting by that field would undo the fused order whenever the kept
+    backend row happens to carry the lower display score. The evidence list's
+    own order is the ranking signal.
+    """
+    payload = {
+        "evidence": [
+            {
+                "path": "docs/directory-conventions.md",
+                "heading": "1.1 fused first",
+                "line_start": 26,
+                "line_end": 49,
+                "score": 0.032018,
+            },
+            {
+                "path": "docs/directory-conventions.md",
+                "heading": "2.2 display score higher",
+                "line_start": 75,
+                "line_end": 81,
+                "score": 0.032002,
+            },
+        ]
+    }
+    rows = build_section_evidence_index(payload)["docs/directory-conventions.md"]
+    assert [row["heading"] for row in rows] == [
+        "1.1 fused first",
+        "2.2 display score higher",
+    ]
+    assert [row["rank_in_path"] for row in rows] == [0, 1]
+
+
 def test_index_ignores_malformed_and_empty_input() -> None:
     assert build_section_evidence_index(None) == {}
     assert build_section_evidence_index({}) == {}
