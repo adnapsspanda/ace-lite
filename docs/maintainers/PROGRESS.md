@@ -1422,3 +1422,14 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7
 RRF score 掩盖问题仍挂起：拆掉会使 mrr 0.490060 -> 0.456726，待决
 ```
 
+
+---
+
+## 2026-12-12 · 第 24 轮（manager2：zh-how-does-docs-channel-load 诊断）
+
+```markdown
+## 一句话
+分类 RECALL_MISS（TOKEN_GAP），非 doc-self 配额截断：policy=doc_intent、docs 开、extract 非空（英文脚手架词），但目标文件不在 doc_path_scores 表内（无名次）、不在 evidence/candidates；直调仅 8 行、目标文件 0 节入榜。与 reuse-crate-count[B]（表内第7被quota=4截断）不同型。
+## 门禁
+pytest 3025 passed · GATE PASSED (zh 4/5) · ceilings 7/7（三门串行）
+```
