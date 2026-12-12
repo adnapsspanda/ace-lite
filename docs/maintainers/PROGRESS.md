@@ -1172,3 +1172,32 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7
 ### 判据洞见（值得复用）
 **截断产物永远是前缀，前缀永远是子串。** `crat in crates`、`nam in named` 全 True —— 所以子串型检查对截断类缺陷结构性失效，必须用**边界对齐**。
 
+---
+
+## 2026-12-12 · 第 17 轮（lead：融合掩盖分数的重大发现）
+
+```markdown
+## 一句话
+查 reuse-crate-count 时发现 RRF 融合把 evidence 的 score 覆盖成 0.03（8 条并列）。修复分数分离后四列/para/ceilings 全不变，但 mrr 0.490060->0.456726，按判据回滚。
+
+## 指标
+不变（refs 18/20 · mrr 0.490060 · ceilings 7/7）
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+是否要拆掉 score 污染。拆了 mrr 会掉 6.8%，但不拆则「当前好数字不真实」。
+```
+
+### 核心发现
+`_fuse_ranked_sections` 里 `row["score"] = RRF权重` 覆盖了后端原始分，导致 evidence 全部 0.03。
+这不是显示问题：`docs_hint_injection` 用 `docs_weight * score`，一直在按 0.03 量级工作。
+**当前 0.490060 这个水位，部分由「score 被污染」撑起来。** 修正污染会暴露真实（较差）排序 → mrr 0.456726。
+
+### reuse-crate-count 诊断
+词元 `['crates','crate','really']` 太泛，8 条 evidence 全是只匹配 crate 的章节。属查询词元过泛，非排序问题。
+
+### 警示
+不要把 score 改成 RRF 权重。若要恢复真实分数，必须同时保证 mrr 不降。
+
