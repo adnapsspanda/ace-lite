@@ -824,3 +824,102 @@ v1 零差异；v2 净 file 不变但内部此消彼长（capability 救回、reu
 ### 方法论（本轮第三次，也是最完整的一次）
 探针与管线不一致的四个来源已集齐：source 字段、缓存命中、后端选择、计数口径。
 
+---
+
+## 2026-12-12 · 第 9 轮（停用词表 47 词缺口，净收益）
+
+```markdown
+## 一句话
+`terms._STOPWORDS`(65) 比 docs 侧停用词表(105) 少 47 词，这些词绕过过滤直接进了
+代码通道打分。补齐后 **mrr 0.483393 → 0.490060**，四列命中零损失，回滚精确复原。
+
+## 指标
+refs 18/20 · 4/10 · 2/9 · 4/10 · **mrr 0.490060**（↑0.0067）
+snippet 18/20 · 3/10 · 2/9 · 3/10 · **mrr 0.490060**（↑0.0067）
+zh 3/5（不变）· para 2/11（both=2 a_only=3 b_only=4 neither=2，不变）
+
+## 提交
+7cbbf90 fix(retrieval): the extraction stopword table was missing 47 words
+
+## 门禁
+pytest **3000 passed** / 5 skipped（实跑）· gate PASSED（四模式）· ceilings 7/7 · para 自检通过
+
+## 需要人类决定
+无（本轮为净收益；RECALL_MISS 剩余项属深度排名/措辞远，未碰）
+```
+
+### 本轮做了什么
+
+**1. 四门实跑** — pytest 2989、gate PASSED（mrr 0.483393、neither=2）、ceilings 7/7、para 自检通过。
+
+**2. 复核 lead 第 1 条候选（47 词缺口）—— 我上轮的结论是错的**
+
+上轮我报「补上这 47 词对排序零影响」。那是在旧水位、离线探针下得出的。本轮重做：
+
+用真实 `extract_terms` 跑全部 47 道查询：**12 道有漏词**。
+
+```text
+[frozen] leaked=['each']     which directory is allowed to exist at each stage of the migration
+[frozen] leaked=['than']     why is the core crate packaged as dsh-core rather than core
+[v2]     leaked=['other']    which way may crates depend on each other
+[v2]     leaked=['between']  what is the allowed dependency direction between layers
+[v2]     leaked=['only']     when may code be reused as a read-only semantic sample
+[v2]     leaked=['many']     how many crates are there really
+```
+
+**3. 改真实代码让门禁裁决**
+
+`terms._STOPWORDS` 65 → 112 词，两张表缺口归零（`docs-only remaining: []`）。
+
+| | file | section | symbol | answer | mrr |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 改前 | 18/20 | 4/10 | 2/9 | 4/10 | 0.483393 |
+| 改后 | 18/20 | 4/10 | 2/9 | 4/10 | **0.490060** |
+
+**四列零变化，mrr +0.0067，零已命中项丢失。**
+
+**4. 排除缓存干扰（双向验证）**
+
+```text
+装回 -> 0.490060
+回滚 -> 0.483393   （精确回到改前值）
+再装回 -> 0.490060
+```
+
+**双向精确复现，提升确实来自这 47 词。**
+
+**5. 为什么这些功能词会伤到代码通道**
+
+代码通道对 path/symbol 做**子串匹配**且无二次过滤，完全信任 `extract_terms`：
+
+| 漏词 | 误匹配 |
+| --- | --- |
+| `all` | `allow`、`allowlist`（`h11_command_allowlist.rs`） |
+| `only` | `read-only`、`only_` 前缀 |
+| `each` | `foreach`、`each_` 前缀 |
+| `i`/`he` | 极短词，命中任意含该子串的路径 |
+
+**6. 与第 4/7 轮的关键区别**
+
+| 轮次 | 方向 | 结果 |
+| --- | --- | --- |
+| 第 4 轮 中文 bigram | **注入信号** | 3/5→1/5 严重回归 |
+| 第 7 轮 每文档 cap | 注入配额 | cap=2 破坏负样本、cap=3 零收益 |
+| **第 9 轮 停用词补齐** | **过滤噪声** | **+0.0067 零回退** |
+
+**同一输入侧位置，注入 vs 过滤，结果相反。** 注入会稀释已有区分度，过滤让已有信号更清晰。
+
+**7. 测试（11 项，双向验证）**
+
+`tests/unit/test_stopword_table_agreement.py`：子集守卫、7 条实测漏词逐条固定、内容词仍保留、代码标识符不被误滤、规模下限防无声回滚。
+
+**回滚 47 词后 9 项报红，装回后 11 项全绿。**
+
+### 结论
+
+**本轮是净收益：mrr +0.0067，四列命中不变，零回退。** 这是最近五轮里第一个通过门禁的正向改动。
+
+同时更正了我上轮的判断：47 词缺口**有真实收益**，上轮「零影响」是因为只看了整体命中数、没看 mrr、没逐题查漏词。
+
+基线已更新（diff 仅 12 行，全是 mrr 相关）。
+
