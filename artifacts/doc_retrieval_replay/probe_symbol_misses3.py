@@ -52,15 +52,9 @@ def _sym_hits(rows, path: str, symbol: str):
     for i, ch in enumerate(rows, 1):
         if str(ch.get("path") or "") != path:
             continue
-        syms = ch.get("symbols") or ch.get("matched_symbols") or []
-        names = []
-        for s in syms:
-            if isinstance(s, dict):
-                names.append(str(s.get("name") or s.get("symbol") or s.get("qualified_name") or ""))
-            else:
-                names.append(str(s))
-        if any(symbol in n or n == symbol for n in names):
-            hits.append((i, names))
+        qname = str(ch.get("qualified_name") or "")
+        if qname == symbol or symbol in qname:
+            hits.append((i, [qname]))
     return hits
 
 
@@ -69,8 +63,9 @@ def _all_sym_names(rows, path: str):
     for ch in rows:
         if str(ch.get("path") or "") != path:
             continue
-        for s in (ch.get("symbols") or []):
-            out.append(s.get("name") if isinstance(s, dict) else str(s))
+        qname = str(ch.get("qualified_name") or "")
+        if qname:
+            out.append(qname)
     return out
 
 
