@@ -1072,3 +1072,35 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7
 第一版「所有 -ses 且剥后 len>=4 就剥两字母」：pytest 全绿、gate 全绿，**但 ceilings 报红**（符号零交集 3->4）。根因 `responses->respons` 是符号题命中来源，被一并剥掉了。
 **「pytest 绿 + gate 绿」仍可能带符号层退化。**
 
+
+---
+
+## 2026-12-12 · 第 14 轮（manager2：code_tokens 截断审查）
+
+```markdown
+## 一句话
+code_tokens 与 stem() 不是同类缺陷：0 条边界违例、不做后缀剥离。但发现独立缺陷——min_len 索引(2)/查询(3)不对称，查询侧丢掉真实词元 `rs`，正是 doc-lib-rs-rules 上限的钥匙。本轮只探针+文档，未改生产代码。
+
+## 指标
+不变（refs 18/20 · section 4/10 · symbol 2/9 · answer 4/10 · mrr 0.490060）
+
+## 提交
+见下方 sha + docs/artifacts 新增，src/ 零改动
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7 · 探针自检 OK
+
+## 需要人类决定
+无（下一轮方案已定否决条件，见文档第 5 节）
+```
+
+### 本轮事实（全部实跑）
+
+1. **code_tokens 不产生碎片**：41,360 个真实标识符，边界对齐违例 **0**。它对 `responses/statuses/crates/rules/carried/analysis` 全部原样保留——与 stem() 的四种误伤形成直接对照。
+2. **机理不同**：stem() 会**改写/截断**词元，code_tokens 只**切分**（外部分隔符 → 整段保留 → camel 片段 → min_len 过滤）。没有后缀剥离，所以结构上不具备碎片条件。
+3. **检测方法的教训（有长期价值）**：探针初版用「词元是否为输入子串」判断，`--self-check` 注入碎片版 stemmer 后**报 0 违例**——因为**截断产物永远是前缀，前缀永远是子串**。这解释了 stem() 的缺陷为何能在四个 commit 里存活：任何子串型检查都对它失效。必须用**边界对齐**才抓得到。
+4. **独立缺陷**：`bm25.py:22` 索引 min_len=2，`terms.py:765` 查询 min_len=3。20 道冻结查询共丢 29 词元，27 个是停用词，**唯一真实损失是 `doc-lib-rs-rules` 的 `rs`**（`rs` 不在 `_STOPWORDS`，丢弃纯粹来自 min_len）。真实 `extract_terms` 确认输出 `['rules','rule','lib','crate']` 无 `rs`。
+5. **风险已量化**：120 个 doc/skill 文件里 25 个含 `rs` 词元，直接放宽会引入 25 个文件的噪声面，存在重演 stem 那次「指标升但符号层退化」的风险 → 故本轮不改。
+
+### 下一轮（单任务，先定否决条件）
+只做探针：`min_len=2` 四臂（现状 / 仅查询侧放宽 / 仅 `rs` 白名单 / 放宽+权重降）× regression_gate + known_ceilings，逐条查哪道题被含 `rs` 的 25 个文档抢走。**判据：`lib_rs_rules` 前移 且 零已命中项丢失 且 ceilings 不退化**，三者同时满足才允许改生产代码。
