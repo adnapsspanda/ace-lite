@@ -1601,3 +1601,22 @@ pytest 3032 passed · 四模式 PASSED · ceilings 7/7
 ## 门禁
 regression_gate PASSED · ceilings 7/7（串行，未跑全量）
 ```
+
+---
+
+## 2026-12-12 · 解析幻影修复（TailPolicy 身份）
+
+```markdown
+## 一句话
+通用提取误把 type_identifier 引用发成独立 type 符号；跳过 identifier-like 节点后幻影消失，mrr 0.535893->0.582917。
+
+## 指标
+refs 19/20 · section 5/10 · mrr 0.582917；snippet section 5/10；zh 4/5；para neither=1
+
+## 门禁
+pytest 3033 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无（jsonl-tail-policy 真实定义仍未入选，属排序残余）
+```
+

@@ -24,23 +24,24 @@ refs file=19/20 · section=5/10 · symbol=2/9 · answer=5/10 · mrr=0.535893；z
 | `cli-entry-assembly` | symbol | 语义鸿沟（diag=[]，`main_with` vs 查询无交集） | 已归档 |
 | `approval-registry-ttl` | symbol | 语义鸿沟（diag=[]） | 已归档 |
 | `mixed-approval-doc-and-code` | symbol | 语义鸿沟（diag=[]） | 已归档 |
-| `jsonl-tail-policy` | symbol | 章节/文件投递后的符号身份（diag=`same_tail_different_symbol`，非零交集，唯一同文件异名） | **仍可验证窄切点**：符号身份归一判别实验（见下） |
+| `jsonl-tail-policy` | symbol | 解析幻影已修（见下）；真实定义在 `verify.rs` 仍未入最终 chunks | **已归档**：解析误报（字段/参数类型引用被当成独立 `type`）已在通用提取层修复并通过四门；剩余为排序/选入，非身份归一 |
 
 ## zh / para 未命中
 
 | case | 状态 | 首次丢失层 | 归档 |
 | --- | --- | --- | --- |
-| `zh-how-does-docs-channel-load` | file 未中（zh 唯一未命中） | FTS 镜像词元层（第30轮实测：Python #47、FTS 缺席、融合 #87；镜像 unicode61 整段 vs bigram） | 窄切点验证中（lead 的 bigram 展开在途，须四门裁决；本表不预判合入） |
+| `zh-how-does-docs-channel-load` | file 未中（zh 唯一未命中） | FTS 词元层已修（bigram 展开合入，zh mrr 0.257143→0.357143、para neither 2→1）；剩余为排序层（目标最佳 Python #47） | **已归档**（分词断点消除，单题入窗属排序竞争） |
 | `v2-reuse-crate-count`（para neither，唯一） | 两臂皆未中 | A：章节竞争（`1.6` TF>目标 `1.3`，移除实验证伪）；B：doc-self 配额（表内 #7 vs 4，放宽已证伪 `d23e2bb`） | **已归档**（双层皆关） |
 
 para 其余为措辞敏感（a_only 4 / b_only 4），非召回缺口，不单列。
 
-## 唯一仍可验证的窄切点（先写判别实验，不实施）
+## 已验证并合入的窄切点：`jsonl-tail-policy` 解析幻影
 
-**`jsonl-tail-policy` 符号身份**：`symbol_diagnostics=['TailPolicy: same_tail_different_symbol:JsonlEventStore.TailPolicy']`——文件与符号名均已命中查询词，仅限定名归一不一致。
+**根因不在归一层，在索引侧通用提取**：`kind_for` 把节点类型含 "type" 的 `type_identifier` 映射为 `type`，于是字段类型、参数类型、枚举自身名称节点都被当成独立 `type` 符号发出（`JsonlConfig.TailPolicy`、裸 `TailPolicy` 参数引用等），压过 `verify.rs` 的真实枚举定义。
 
-- 判别实验：只读核对该符号在真实管线输出中的实际 qualified_name 与真值期望，确认是否仅为 `TailPolicy` vs `JsonlEventStore.TailPolicy` 的归一差异；不得改生产代码。
-- 否决条件：若实验表明差异在索引侧符号提取（非归一层）或需全局符号重命名，则否决关闭；若仅归一层单点可修，须四门串行全绿（目标前移 + 零已命中丢失 + ceilings 不退化 + mrr 不降）才允许立项。
+- 修复：通用 walker 跳过 identifier-like 节点（它们是声明内部的名称，不是声明本身）。
+- 真值修正：`TailPolicy` 的定义文件是 `crates/session-store/src/verify.rs`（`jsonl/mod.rs` 只是 import 后使用），`SymbolSpec.path` 已随之更正；`files` 保持问句对应的使用文件不变。
+- 结果：幻影条目消失，真实定义唯一；四门通过且指标提升（refs mrr 0.535893→0.582917、snippet section 4→5），零回退。该用例 symbol 列仍未命中，因为真实定义在最终 chunks 中仍未被选入（排序/选入层），故归档为排序残余，不再以身份归一立项。
 
 除此之外，全部剩余未命中项均已归档，无其余可验证窄切点；doc-self 配额、章节去重、memory 等已否决路径不重提。
 

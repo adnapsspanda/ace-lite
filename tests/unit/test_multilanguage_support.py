@@ -105,6 +105,58 @@ def test_treesitter_extracts_basic_symbols_for_more_languages(
         assert symbol_name in qualified_names
 
 
+def test_rust_type_references_are_not_emitted_as_type_symbols(tmp_path: Path) -> None:
+    """Field/parameter type mentions must not become phantom type symbols.
+
+    The generic walker used to map ``type_identifier`` to ``type`` (it contains
+    "type"), so each *use* of ``TailPolicy`` -- struct fields and a function
+    parameter -- became a fresh type symbol in the enclosing scope
+    (``Config.TailPolicy`` / bare ``TailPolicy``), outranking the real enum
+    definition in ``verify.rs`` and breaking exact qualified-name identity.
+    """
+    _skip_if_parser_unavailable("rust")
+
+    source = """
+pub enum TailPolicy {
+    Truncate,
+    Reject,
+}
+
+pub struct Config {
+    tail_policy: TailPolicy,
+}
+
+pub struct Store {
+    tail_policy: TailPolicy,
+}
+
+impl Config {
+    pub fn with_tail_policy(policy: TailPolicy) -> Self {
+        Self { tail_policy: policy }
+    }
+}
+""".strip()
+    file_path = tmp_path / "sample.rs"
+    file_path.write_text(source, encoding="utf-8")
+
+    engine = TreeSitterEngine(["rust"])
+    entry = engine.parse_file(file_path, tmp_path)
+
+    assert entry is not None
+    symbols = [item for item in entry.get("symbols", []) if isinstance(item, dict)]
+    qualified_names = [str(item.get("qualified_name")) for item in symbols]
+
+    # The enum is emitted once, under its bare name.
+    assert qualified_names.count("TailPolicy") == 1
+    # Type *references* in fields/parameters emit nothing.
+    assert "Config.TailPolicy" not in qualified_names
+    assert "Store.TailPolicy" not in qualified_names
+    # The real declarations are still present.
+    assert "Config" in qualified_names
+    assert "Store" in qualified_names
+    assert "with_tail_policy" in qualified_names
+
+
 def test_supported_extensions_expands_default_profile() -> None:
     # Ensure the default profile includes more than the original 4-language set.
     suffixes = supported_extensions(normalize_languages(None))

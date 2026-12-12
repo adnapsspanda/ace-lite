@@ -16,7 +16,7 @@
         "answer_visible": 5,
         "answer_n": 10,
         "answer_rate": 0.5,
-        "mrr": 0.535893,
+        "mrr": 0.582917,
         "passed": 6
       },
       "rows": [
@@ -39,7 +39,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "where are outbound responses queued so that a full notification queue cannot block a reply",
-          "tokens_used": 266.0
+          "tokens_used": 216.0
         },
         {
           "case_id": "approval-digest-enforced",
@@ -76,19 +76,17 @@
           "requires_section": false,
           "requires_answer": false,
           "requires_symbol": true,
-          "symbol_diagnostics": [
-            "TailPolicy: same_tail_different_symbol:JsonlEventStore.TailPolicy"
-          ],
+          "symbol_diagnostics": [],
           "pass": false,
           "group": "code",
           "disclosure": "refs",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 416.0
+          "tokens_used": 405.0
         },
         {
           "case_id": "subagent-delegation-digest",
           "file_hit": true,
-          "file_rank": 4,
+          "file_rank": 1,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
@@ -104,16 +102,16 @@
           "group": "code",
           "disclosure": "refs",
           "query": "which function builds the digest that binds a subagent delegation to its summary and workspace",
-          "tokens_used": 396.0
+          "tokens_used": 287.0
         },
         {
           "case_id": "mcp-child-reaping",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
-          "symbol_rank": 5,
+          "symbol_rank": 4,
           "answer_visible": false,
           "missing_facts": [],
           "notes": [],
@@ -125,7 +123,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how is the mcp child process killed and reaped when the server shuts down",
-          "tokens_used": 413.0
+          "tokens_used": 481.0
         },
         {
           "case_id": "legacy-zstd-decode",
@@ -146,7 +144,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how are old compressed session logs decoded frame by frame",
-          "tokens_used": 532.0
+          "tokens_used": 528.0
         },
         {
           "case_id": "layout-stage-gate",
@@ -167,7 +165,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 183.0
+          "tokens_used": 363.0
         },
         {
           "case_id": "cli-entry-assembly",
@@ -188,12 +186,12 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how does the cli wire config, profile and sessions together at startup",
-          "tokens_used": 359.0
+          "tokens_used": 431.0
         },
         {
           "case_id": "approval-registry-ttl",
           "file_hit": true,
-          "file_rank": 7,
+          "file_rank": 6,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -209,7 +207,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 459.0
+          "tokens_used": 455.0
         },
         {
           "case_id": "core-crate-naming",
@@ -232,7 +230,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 397.0,
+          "tokens_used": 327.0,
           "refs_readback": {
             "case_id": "core-crate-naming",
             "file_hit": true,
@@ -275,7 +273,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "why is the session-store directory name different from its package name",
-          "tokens_used": 481.0,
+          "tokens_used": 424.0,
           "refs_readback": {
             "case_id": "doc-session-store-naming",
             "file_hit": true,
@@ -320,7 +318,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "what crates exist in the workspace",
-          "tokens_used": 129.0,
+          "tokens_used": 298.0,
           "refs_readback": {
             "case_id": "doc-crate-inventory",
             "file_hit": false,
@@ -586,7 +584,7 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "how does an approval digest mismatch get rejected in the code",
-          "tokens_used": 356.0
+          "tokens_used": 443.0
         },
         {
           "case_id": "negative-weak-doc-single-evidence",
@@ -611,7 +609,7 @@
           "group": "negative",
           "disclosure": "refs",
           "query": "what is ace-lite usage",
-          "tokens_used": 514.0,
+          "tokens_used": 494.0,
           "refs_readback": {
             "case_id": "negative-weak-doc-single-evidence",
             "file_hit": false,
@@ -658,7 +656,7 @@
           "group": "negative",
           "disclosure": "refs",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 397.0,
+          "tokens_used": 327.0,
           "refs_readback": {
             "case_id": "negative-adjacent-section-overlap",
             "file_hit": true,
@@ -690,16 +688,16 @@
         "file_hits": 19,
         "file_n": 20,
         "file_rate": 0.95,
-        "section_hits": 4,
+        "section_hits": 5,
         "section_n": 10,
-        "section_rate": 0.4,
+        "section_rate": 0.5,
         "symbol_hits": 2,
         "symbol_n": 9,
         "symbol_rate": 0.222222,
         "answer_visible": 4,
         "answer_n": 10,
         "answer_rate": 0.4,
-        "mrr": 0.535893,
+        "mrr": 0.582917,
         "passed": 6
       },
       "rows": [
@@ -722,7 +720,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "where are outbound responses queued so that a full notification queue cannot block a reply",
-          "tokens_used": 1180.0
+          "tokens_used": 1037.0
         },
         {
           "case_id": "approval-digest-enforced",
@@ -743,7 +741,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "what rejects an approval response whose argument digest changed after the request was raised",
-          "tokens_used": 1154.0
+          "tokens_used": 1145.0
         },
         {
           "case_id": "jsonl-tail-policy",
@@ -764,12 +762,12 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 1198.0
+          "tokens_used": 1155.0
         },
         {
           "case_id": "subagent-delegation-digest",
           "file_hit": true,
-          "file_rank": 4,
+          "file_rank": 1,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
@@ -785,16 +783,16 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which function builds the digest that binds a subagent delegation to its summary and workspace",
-          "tokens_used": 1168.0
+          "tokens_used": 1196.0
         },
         {
           "case_id": "mcp-child-reaping",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
-          "symbol_rank": 5,
+          "symbol_rank": 4,
           "answer_visible": false,
           "missing_facts": [],
           "notes": [],
@@ -827,7 +825,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how are old compressed session logs decoded frame by frame",
-          "tokens_used": 1151.0
+          "tokens_used": 1162.0
         },
         {
           "case_id": "layout-stage-gate",
@@ -848,7 +846,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which script enforces that only the allowed crates exist in each stage",
-          "tokens_used": 1146.0
+          "tokens_used": 1200.0
         },
         {
           "case_id": "cli-entry-assembly",
@@ -869,12 +867,12 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how does the cli wire config, profile and sessions together at startup",
-          "tokens_used": 1142.0
+          "tokens_used": 1179.0
         },
         {
           "case_id": "approval-registry-ttl",
           "file_hit": true,
-          "file_rank": 7,
+          "file_rank": 6,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -890,7 +888,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 1173.0
+          "tokens_used": 1189.0
         },
         {
           "case_id": "core-crate-naming",
@@ -911,7 +909,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 1186.0
+          "tokens_used": 1196.0
         },
         {
           "case_id": "doc-session-store-naming",
@@ -932,7 +930,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "why is the session-store directory name different from its package name",
-          "tokens_used": 1163.0
+          "tokens_used": 1194.0
         },
         {
           "case_id": "doc-crate-inventory",
@@ -957,7 +955,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "what crates exist in the workspace",
-          "tokens_used": 1141.0
+          "tokens_used": 1189.0
         },
         {
           "case_id": "doc-dependency-direction",
@@ -982,7 +980,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "which dependency directions between crates are allowed",
-          "tokens_used": 1177.0
+          "tokens_used": 1167.0
         },
         {
           "case_id": "doc-lib-rs-rules",
@@ -1028,7 +1026,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "which directory is allowed to exist at each stage of the migration",
-          "tokens_used": 1179.0
+          "tokens_used": 1161.0
         },
         {
           "case_id": "mixed-core-naming-and-impl",
@@ -1074,7 +1072,7 @@
           "group": "mixed",
           "disclosure": "snippet",
           "query": "which stage enforces the allowed crate layout and how is it checked",
-          "tokens_used": 1194.0
+          "tokens_used": 1169.0
         },
         {
           "case_id": "mixed-approval-doc-and-code",
@@ -1095,7 +1093,7 @@
           "group": "mixed",
           "disclosure": "snippet",
           "query": "how does an approval digest mismatch get rejected in the code",
-          "tokens_used": 1180.0
+          "tokens_used": 1181.0
         },
         {
           "case_id": "negative-weak-doc-single-evidence",
@@ -1126,17 +1124,15 @@
           "case_id": "negative-adjacent-section-overlap",
           "file_hit": true,
           "file_rank": 2,
-          "section_hit": false,
-          "section_rank": 0,
+          "section_hit": true,
+          "section_rank": 8,
           "symbol_hit": false,
           "symbol_rank": 0,
           "answer_visible": false,
           "missing_facts": [
             "package_name"
           ],
-          "notes": [
-            "no_matching_section_for_answer_check"
-          ],
+          "notes": [],
           "requires_section": true,
           "requires_answer": true,
           "requires_symbol": false,
@@ -1145,7 +1141,7 @@
           "group": "negative",
           "disclosure": "snippet",
           "query": "why can the core crate not be named core and what package name is used instead",
-          "tokens_used": 1186.0
+          "tokens_used": 1196.0
         }
       ]
     },

@@ -582,6 +582,24 @@ class TreeSitterEngine:
 
         def walk(node: Any, scope: list[str]) -> None:
             node_type = str(getattr(node, "type", "") or "")
+            # Identifier-like nodes are names *inside* a declaration, never
+            # declarations themselves. Without this guard, kind_for maps
+            # "type_identifier" to "type" (it contains "type"), so every type
+            # *reference* -- a field's type, a parameter's type, the enum's own
+            # name node -- was emitted as a fresh type symbol in the enclosing
+            # scope: `JsonlConfig.TailPolicy` from a field, bare `TailPolicy`
+            # from a parameter. Those phantoms then outranked the real enum
+            # definition and failed exact (qualified_name, kind) identity.
+            if node_type in {
+                "identifier",
+                "type_identifier",
+                "field_identifier",
+                "simple_identifier",
+                "scoped_identifier",
+                "qualified_identifier",
+                "constant",
+            }:
+                return
             maybe_import(node)
 
             name_node = node.child_by_field_name("name") if hasattr(node, "child_by_field_name") else None

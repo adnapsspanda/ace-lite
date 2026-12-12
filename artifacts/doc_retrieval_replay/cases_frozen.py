@@ -69,11 +69,12 @@ CODE_CASES: tuple[CaseTruth, ...] = (
     CaseTruth(
         case_id="jsonl-tail-policy",
         files=("crates/session-store/src/jsonl/mod.rs",),
-        # D3: the type itself, not JsonlEventStore.TailPolicy or
-        # JsonlConfig.TailPolicy -- both of which are fields sharing the tail.
+        # D3: the type itself, defined in verify.rs (used by jsonl/mod.rs),
+        # not JsonlEventStore.TailPolicy or JsonlConfig.TailPolicy in
+        # jsonl/mod.rs -- both of which are fields sharing the tail.
         symbols=(
             SymbolSpec(
-                path="crates/session-store/src/jsonl/mod.rs",
+                path="crates/session-store/src/verify.rs",
                 symbol="TailPolicy",
                 qualified_name="TailPolicy",
                 kind="type",
