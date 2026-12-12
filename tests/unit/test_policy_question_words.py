@@ -47,13 +47,23 @@ def test_what_and_which_route_to_docs(query: str) -> None:
     assert _route(query) == "doc_intent", query
 
 
-def test_a_named_file_still_counts_as_code_intent() -> None:
-    """`lib.rs` sets code_intent, which is a stronger guard than the question word.
+def test_normative_named_file_routes_to_docs_as_configured() -> None:
+    """Normative wording plus a named file is a documentation question.
 
-    That case is recovered by the separate named-document route, not by this
-    list, so asserting it here would be asserting the wrong mechanism.
+    The filename trips code_intent, so this needs its own narrow branch. It is
+    also routed with source="configured": keeping source="auto" would retain
+    the code-biased priors that push the named document out of the window.
     """
-    assert _route("what are the rules for lib.rs in a crate") != "doc_intent"
+    payload = resolve_retrieval_policy(
+        query="what are the rules for lib.rs in a crate",
+        retrieval_policy="auto",
+        policy_version="v1",
+        cochange_enabled=False,
+        embedding_enabled=True,
+    )
+    assert payload["name"] == "doc_intent"
+    assert payload["source"] == "configured"
+    assert payload["docs_enabled"] is True
 
 
 @pytest.mark.parametrize(

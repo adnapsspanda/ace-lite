@@ -13,6 +13,18 @@ from ace_lite.plan_quick_strategies_shared import QueryFlags
 # Requirement ID patterns: EXPL-01, REQ-01, TASK-01, etc.
 _REQ_ID_PATTERN = re.compile(r"\b([A-Z]{2,})-(\d+)\b", re.IGNORECASE)
 
+# A normative question that names a concrete file ("what are the rules for
+# lib.rs ...") is asking what the project says about that file. The filename
+# itself trips code_intent, which vetoes the doc channel; keep the exception
+# this narrow (normative wording + explicit filename) so locator questions such
+# as "where is X implemented" stay on the code path.
+_NORMATIVE_NAMED_FILE_RE = re.compile(
+    r"\b(?:rules?|guidelines?|conventions?|requirements?|constraints?)\b"
+    r"[^?.!]{0,80}?"
+    r"\b[\w.-]+\.(?:rs|py|ts|tsx|js|jsx|go|java|rb|php|md|toml|yaml|yml|json|sh|ps1|psm1|psd1)\b",
+    re.IGNORECASE,
+)
+
 _DEFAULT_SHADOW_ARM_BY_POLICY: dict[str, str] = {
     "bugfix_test": "bugfix_dense",
     "doc_intent": "doc_intent_hybrid",
@@ -507,6 +519,7 @@ def resolve_retrieval_policy(
 
     configured = str(retrieval_policy or "auto").strip().lower()
     source = "configured" if configured in profiles else "auto"
+    normative_named_file = False
     if configured in profiles:
         selected = configured
     else:
@@ -652,12 +665,19 @@ def resolve_retrieval_policy(
         where_lookup = lowered.strip().startswith("where ")
         where_lookup = where_lookup or lowered.strip().startswith(("在哪", "在哪里"))
         has_req_id = bool(query_flags.has_req_id)
-        if (
-            (strong_doc_markers or query_flags.doc_sync or has_req_id)
-            and not query_flags.code_intent
+        normative_named_file = bool(
+            _NORMATIVE_NAMED_FILE_RE.search(lowered)
             and not is_definition_lookup
+            and not where_lookup
             and not has_bugfix_markers
-        ):
+        )
+        if (
+            (
+                (strong_doc_markers or query_flags.doc_sync or has_req_id)
+                and not query_flags.code_intent
+            )
+            or normative_named_file
+        ) and not is_definition_lookup and not has_bugfix_markers:
             selected = "doc_intent"
         elif (is_definition_lookup or where_lookup) and not has_bugfix_markers:
             selected = "general"
@@ -734,7 +754,10 @@ def resolve_retrieval_policy(
     payload.setdefault("source_plan_graph_closure_pack_enabled", True)
     payload["name"] = selected
     payload["version"] = policy_version
-    payload["source"] = source
+    # The normative named-file branch is deliberately routed as a configured
+    # doc_intent: retaining source="auto" would keep the code-biased priors
+    # that push the named document out of the window (measured twice).
+    payload["source"] = "configured" if normative_named_file else source
 
     normalized_version = str(policy_version or "").strip().lower()
     if normalized_version.startswith("v2"):

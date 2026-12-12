@@ -4,20 +4,20 @@
     "refs": {
       "summary": {
         "n_cases": 20,
-        "file_hits": 18,
+        "file_hits": 19,
         "file_n": 20,
-        "file_rate": 0.9,
-        "section_hits": 4,
+        "file_rate": 0.95,
+        "section_hits": 5,
         "section_n": 10,
-        "section_rate": 0.4,
+        "section_rate": 0.5,
         "symbol_hits": 2,
         "symbol_n": 9,
         "symbol_rate": 0.222222,
-        "answer_visible": 4,
+        "answer_visible": 5,
         "answer_n": 10,
-        "answer_rate": 0.4,
-        "mrr": 0.49006,
-        "passed": 5
+        "answer_rate": 0.5,
+        "mrr": 0.54006,
+        "passed": 6
       },
       "rows": [
         {
@@ -393,18 +393,16 @@
         },
         {
           "case_id": "doc-lib-rs-rules",
-          "file_hit": false,
-          "file_rank": 0,
-          "section_hit": false,
-          "section_rank": 0,
+          "file_hit": true,
+          "file_rank": 1,
+          "section_hit": true,
+          "section_rank": 1,
           "symbol_hit": false,
           "symbol_rank": 0,
-          "answer_visible": false,
-          "missing_facts": [
-            "lib"
-          ],
+          "answer_visible": true,
+          "missing_facts": [],
           "notes": [
-            "no_matching_section_for_answer_check"
+            "no_visible_text_in_mode_refs"
           ],
           "requires_section": true,
           "requires_answer": true,
@@ -414,27 +412,25 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "what are the rules for lib.rs in a crate",
-          "tokens_used": 70.0,
+          "tokens_used": 416.0,
           "refs_readback": {
             "case_id": "doc-lib-rs-rules",
-            "file_hit": false,
+            "file_hit": true,
             "file_rank": 0,
-            "section_hit": false,
+            "section_hit": true,
             "section_rank": 0,
-            "symbol_hit": false,
+            "symbol_hit": true,
             "symbol_rank": 0,
-            "answer_visible": false,
-            "missing_facts": [
-              "lib"
-            ],
+            "answer_visible": true,
+            "missing_facts": [],
             "notes": [
-              "no_chunk"
+              "refs_range_read"
             ],
-            "requires_section": true,
+            "requires_section": false,
             "requires_answer": true,
             "requires_symbol": false,
             "symbol_diagnostics": [],
-            "pass": false
+            "pass": true
           },
           "answer_source": "refs_readback"
         },
@@ -691,20 +687,20 @@
     "snippet": {
       "summary": {
         "n_cases": 20,
-        "file_hits": 18,
+        "file_hits": 19,
         "file_n": 20,
-        "file_rate": 0.9,
-        "section_hits": 3,
+        "file_rate": 0.95,
+        "section_hits": 4,
         "section_n": 10,
-        "section_rate": 0.3,
+        "section_rate": 0.4,
         "symbol_hits": 2,
         "symbol_n": 9,
         "symbol_rate": 0.222222,
-        "answer_visible": 3,
+        "answer_visible": 4,
         "answer_n": 10,
-        "answer_rate": 0.3,
-        "mrr": 0.49006,
-        "passed": 5
+        "answer_rate": 0.4,
+        "mrr": 0.54006,
+        "passed": 6
       },
       "rows": [
         {
@@ -990,28 +986,24 @@
         },
         {
           "case_id": "doc-lib-rs-rules",
-          "file_hit": false,
-          "file_rank": 0,
-          "section_hit": false,
-          "section_rank": 0,
+          "file_hit": true,
+          "file_rank": 1,
+          "section_hit": true,
+          "section_rank": 1,
           "symbol_hit": false,
           "symbol_rank": 0,
-          "answer_visible": false,
-          "missing_facts": [
-            "lib"
-          ],
-          "notes": [
-            "no_matching_section_for_answer_check"
-          ],
+          "answer_visible": true,
+          "missing_facts": [],
+          "notes": [],
           "requires_section": true,
           "requires_answer": true,
           "requires_symbol": false,
           "symbol_diagnostics": [],
-          "pass": false,
+          "pass": true,
           "group": "docs",
           "disclosure": "snippet",
           "query": "what are the rules for lib.rs in a crate",
-          "tokens_used": 513.0
+          "tokens_used": 1095.0
         },
         {
           "case_id": "doc-stage-gate",

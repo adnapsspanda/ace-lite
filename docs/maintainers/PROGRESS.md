@@ -1491,3 +1491,24 @@ pytest 3028 passed · 四模式 PASSED · ceilings 7/7
 ### 关键次序
 第一次只做分数分离时 mrr 掉到 0.456726——hints 权重随之变大。须让 hints 显式优先 fusion_score，才恢复 0.490060。
 
+---
+
+## 2026-12-12 · 规范性点名文件窄路由（doc-lib-rs-rules 转绿）
+
+```markdown
+## 一句话
+「what are the rules for lib.rs in a crate」改走专用 doc_intent 分支并标记 configured，文档首位且零回退。
+
+## 指标
+refs 19/20 · section 5/10 · answer 5/10 · mrr 0.540060；其余模式不变
+
+## 门禁
+pytest 3028 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 边界
+仅当规范性词语后点名真实文件名，且不是 definition/where/bugfix 查询时触发；其他 doc_intent 仍保留 auto 的代码偏向 priors。
+
