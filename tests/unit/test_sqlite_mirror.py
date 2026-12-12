@@ -51,3 +51,33 @@ def test_docs_mirror_rebuild_and_cache_hit(tmp_path: Path) -> None:
     assert hits
     assert hits[0][0] == 1
 
+
+def test_docs_mirror_matches_chinese_bigrams(tmp_path: Path) -> None:
+    """FTS5 unicode61 keeps a Han run whole; indexed bigrams must make it match."""
+    if not supports_fts5():
+        pytest.skip("sqlite FTS5 unavailable")
+
+    db_path = tmp_path / "context-map" / "index.db"
+    sections = [
+        {
+            "path": "docs/directory-conventions.md",
+            "heading": "0. 本文档的地位",
+            "heading_path": "0. 本文档的地位",
+            "body": "本文档通道如何加载章节，说明文档如何被加载。",
+            "line_start": 10,
+            "line_end": 21,
+        }
+    ]
+
+    result = ensure_docs_fts_mirror(
+        db_path=db_path,
+        docs_fingerprint="fp-zh",
+        sections=sections,
+    )
+    assert result.enabled is True
+
+    for term in ("文档", "通道", "加载", "章节"):
+        hits = query_docs_fts(db_path=db_path, query_expr=f'"{term}"', limit=10)
+        assert hits, f"{term} should match through expanded bigrams"
+        assert hits[0][0] == 1
+

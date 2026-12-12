@@ -9,6 +9,7 @@ from time import perf_counter
 from typing import Any
 
 from ace_lite.runtime_db import connect_runtime_db
+from ace_lite.text_tokens import expand_cjk_for_fts
 
 try:  # pragma: no cover - sqlite3 may be unavailable in minimal runtimes
     import sqlite3
@@ -16,7 +17,7 @@ except Exception:  # pragma: no cover
     sqlite3 = None  # type: ignore[assignment]
 
 
-MIRROR_SCHEMA_VERSION = "ace-lite-sqlite-mirror-v1"
+MIRROR_SCHEMA_VERSION = "ace-lite-sqlite-mirror-v2"
 DEFAULT_DB_RELATIVE_PATH = Path("context-map/index.db")
 
 
@@ -235,10 +236,10 @@ def ensure_docs_fts_mirror(
             rows.append(
                 (
                     int(index),
-                    str(item.get("path") or ""),
-                    str(item.get("heading") or ""),
-                    str(item.get("heading_path") or ""),
-                    str(item.get("body") or ""),
+                    expand_cjk_for_fts(str(item.get("path") or "")),
+                    expand_cjk_for_fts(str(item.get("heading") or "")),
+                    expand_cjk_for_fts(str(item.get("heading_path") or "")),
+                    expand_cjk_for_fts(str(item.get("body") or "")),
                     int(item.get("line_start", 0) or 0),
                     int(item.get("line_end", 0) or 0),
                 )

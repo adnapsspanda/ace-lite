@@ -1551,3 +1551,24 @@ inventory 卡融合证据窗，dependency/stage-gate 卡父章节 chunk 覆盖�
 无
 ```
 
+---
+
+## 2026-12-12 · 第 31 轮（lead 综合：FTS 中文 bigram 索引展开）
+
+```markdown
+## 一句话
+FTS5 unicode61 整段吞汉字，查询 bigram 零命中；索引文本追加空格分隔 bigram 后 zh mrr 0.257143->0.357143、para neither 2->1。
+
+## 指标
+refs 19/20 · mrr 0.535893；snippet 19/20；zh 4/5 · mrr 0.357143；para neither=1
+
+## 门禁
+pytest 3031 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无（zh-how 目标仍未入窗，属排序层残余，与 FTS 分词无关）
+```
+
+### 关键次序
+第一次修复后 FTS 有信号但目标仍排 47+，真正收益落在 zh/para 的整体排序，而非单题转绿。按四列零回退合入，并更新基线。
+

@@ -8,6 +8,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from ace_lite.text_tokens import expand_cjk_for_fts
+
 
 # English function words carry no retrieval signal, and BM25's IDF actively
 # rewards them when they are rare in the corpus: a section matching only
@@ -146,10 +148,10 @@ def rank_sections_fts5(
             "INSERT INTO docs_fts(path, heading, heading_path, body) VALUES (?, ?, ?, ?)",
             [
                 (
-                    str(item.get("path") or ""),
-                    str(item.get("heading") or ""),
-                    str(item.get("heading_path") or ""),
-                    str(item.get("body") or ""),
+                    expand_cjk_for_fts(str(item.get("path") or "")),
+                    expand_cjk_for_fts(str(item.get("heading") or "")),
+                    expand_cjk_for_fts(str(item.get("heading_path") or "")),
+                    expand_cjk_for_fts(str(item.get("body") or "")),
                 )
                 for item in sections
             ],

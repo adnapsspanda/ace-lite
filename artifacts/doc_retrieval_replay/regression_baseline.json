@@ -16,7 +16,7 @@
         "answer_visible": 5,
         "answer_n": 10,
         "answer_rate": 0.5,
-        "mrr": 0.54006,
+        "mrr": 0.535893,
         "passed": 6
       },
       "rows": [
@@ -83,12 +83,12 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 435.0
+          "tokens_used": 416.0
         },
         {
           "case_id": "subagent-delegation-digest",
           "file_hit": true,
-          "file_rank": 2,
+          "file_rank": 4,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
@@ -104,7 +104,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "which function builds the digest that binds a subagent delegation to its summary and workspace",
-          "tokens_used": 348.0
+          "tokens_used": 396.0
         },
         {
           "case_id": "mcp-child-reaping",
@@ -146,7 +146,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how are old compressed session logs decoded frame by frame",
-          "tokens_used": 430.0
+          "tokens_used": 532.0
         },
         {
           "case_id": "layout-stage-gate",
@@ -209,7 +209,7 @@
           "group": "code",
           "disclosure": "refs",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 222.0
+          "tokens_used": 459.0
         },
         {
           "case_id": "core-crate-naming",
@@ -367,7 +367,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "which dependency directions between crates are allowed",
-          "tokens_used": 372.0,
+          "tokens_used": 310.0,
           "refs_readback": {
             "case_id": "doc-dependency-direction",
             "file_hit": false,
@@ -412,7 +412,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "what are the rules for lib.rs in a crate",
-          "tokens_used": 416.0,
+          "tokens_used": 392.0,
           "refs_readback": {
             "case_id": "doc-lib-rs-rules",
             "file_hit": true,
@@ -455,7 +455,7 @@
           "group": "docs",
           "disclosure": "refs",
           "query": "which directory is allowed to exist at each stage of the migration",
-          "tokens_used": 602.0,
+          "tokens_used": 612.0,
           "refs_readback": {
             "case_id": "doc-stage-gate",
             "file_hit": true,
@@ -523,7 +523,7 @@
         {
           "case_id": "mixed-layout-gate-and-script",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -543,7 +543,7 @@
           "group": "mixed",
           "disclosure": "refs",
           "query": "which stage enforces the allowed crate layout and how is it checked",
-          "tokens_used": 506.0,
+          "tokens_used": 463.0,
           "refs_readback": {
             "case_id": "mixed-layout-gate-and-script",
             "file_hit": false,
@@ -699,7 +699,7 @@
         "answer_visible": 4,
         "answer_n": 10,
         "answer_rate": 0.4,
-        "mrr": 0.54006,
+        "mrr": 0.535893,
         "passed": 6
       },
       "rows": [
@@ -764,12 +764,12 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how does the jsonl event store decide what to do with a truncated last line",
-          "tokens_used": 1155.0
+          "tokens_used": 1198.0
         },
         {
           "case_id": "subagent-delegation-digest",
           "file_hit": true,
-          "file_rank": 2,
+          "file_rank": 4,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": true,
@@ -785,7 +785,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "which function builds the digest that binds a subagent delegation to its summary and workspace",
-          "tokens_used": 1194.0
+          "tokens_used": 1168.0
         },
         {
           "case_id": "mcp-child-reaping",
@@ -827,7 +827,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how are old compressed session logs decoded frame by frame",
-          "tokens_used": 1140.0
+          "tokens_used": 1151.0
         },
         {
           "case_id": "layout-stage-gate",
@@ -869,7 +869,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how does the cli wire config, profile and sessions together at startup",
-          "tokens_used": 1164.0
+          "tokens_used": 1142.0
         },
         {
           "case_id": "approval-registry-ttl",
@@ -890,7 +890,7 @@
           "group": "code",
           "disclosure": "snippet",
           "query": "how long does a pending approval stay valid before it expires",
-          "tokens_used": 1167.0
+          "tokens_used": 1173.0
         },
         {
           "case_id": "core-crate-naming",
@@ -932,7 +932,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "why is the session-store directory name different from its package name",
-          "tokens_used": 1158.0
+          "tokens_used": 1163.0
         },
         {
           "case_id": "doc-crate-inventory",
@@ -982,7 +982,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "which dependency directions between crates are allowed",
-          "tokens_used": 1165.0
+          "tokens_used": 1177.0
         },
         {
           "case_id": "doc-lib-rs-rules",
@@ -1003,7 +1003,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "what are the rules for lib.rs in a crate",
-          "tokens_used": 1095.0
+          "tokens_used": 1118.0
         },
         {
           "case_id": "doc-stage-gate",
@@ -1028,7 +1028,7 @@
           "group": "docs",
           "disclosure": "snippet",
           "query": "which directory is allowed to exist at each stage of the migration",
-          "tokens_used": 1182.0
+          "tokens_used": 1179.0
         },
         {
           "case_id": "mixed-core-naming-and-impl",
@@ -1054,7 +1054,7 @@
         {
           "case_id": "mixed-layout-gate-and-script",
           "file_hit": true,
-          "file_rank": 3,
+          "file_rank": 2,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -1074,7 +1074,7 @@
           "group": "mixed",
           "disclosure": "snippet",
           "query": "which stage enforces the allowed crate layout and how is it checked",
-          "tokens_used": 1193.0
+          "tokens_used": 1194.0
         },
         {
           "case_id": "mixed-approval-doc-and-code",
@@ -1159,7 +1159,7 @@
         "symbol_n": 0,
         "answer_visible": 0,
         "answer_n": 0,
-        "mrr": 0.257143
+        "mrr": 0.357143
       },
       "rows": [
         {
@@ -1205,7 +1205,7 @@
         {
           "case_id": "zh-which-directory-each-stage",
           "file_hit": true,
-          "file_rank": 2,
+          "file_rank": 1,
           "section_hit": false,
           "section_rank": 0,
           "symbol_hit": false,
@@ -1277,11 +1277,12 @@
         "answer_n": 0,
         "mrr": 0.0,
         "para_both": 2,
-        "para_a_only": 3,
+        "para_a_only": 4,
         "para_b_only": 4,
-        "para_neither": 2,
-        "para_agreeing": 4,
+        "para_neither": 1,
+        "para_agreeing": 3,
         "file_disagreements": [
+          "v2-session-actor-owner",
           "v2-dependency-direction",
           "v2-tool-execution-flow",
           "v2-reuse-grade-b",
@@ -1295,7 +1296,6 @@
           "v2-web-transport"
         ],
         "neither_cases": [
-          "v2-session-actor-owner",
           "v2-reuse-crate-count"
         ]
       },
@@ -1306,8 +1306,8 @@
           "query_b": "which component is the single owner of session state and the event log",
           "a": {
             "route": "doc_intent",
-            "file_hit": false,
-            "file_rank": 0
+            "file_hit": true,
+            "file_rank": 7
           },
           "b": {
             "route": "doc_intent",
@@ -1315,10 +1315,10 @@
             "file_rank": 0
           },
           "route_agree": true,
-          "file_agree": true,
-          "class": "neither",
+          "file_agree": false,
+          "class": "a_only",
           "file_hit": false,
-          "agrees": true
+          "agrees": false
         },
         {
           "case_id": "v2-dependency-direction",
@@ -1372,7 +1372,7 @@
           "b": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 1
+            "file_rank": 2
           },
           "route_agree": true,
           "file_agree": false,
@@ -1387,7 +1387,7 @@
           "a": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 6
+            "file_rank": 3
           },
           "b": {
             "route": "general",
@@ -1407,7 +1407,7 @@
           "a": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 1
+            "file_rank": 3
           },
           "b": {
             "route": "doc_intent",
@@ -1447,7 +1447,7 @@
           "a": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 8
+            "file_rank": 6
           },
           "b": {
             "route": "doc_intent",
@@ -1512,7 +1512,7 @@
           "b": {
             "route": "doc_intent",
             "file_hit": true,
-            "file_rank": 2
+            "file_rank": 1
           },
           "route_agree": false,
           "file_agree": false,
