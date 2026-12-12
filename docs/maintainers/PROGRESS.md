@@ -1217,7 +1217,7 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7
 docs + 探针，src/ 与 tests/ 零 diff
 
 ## 门禁
-pytest <见下> · 四模式 PASSED · ceilings 7/7
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7
 
 ## 需要人类决定
 是否授权下一轮「移除 1.6 测 1.3 是否进前八」的假设检验（仍属诊断）

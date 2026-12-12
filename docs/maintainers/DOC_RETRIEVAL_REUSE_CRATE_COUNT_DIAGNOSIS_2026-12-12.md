@@ -151,13 +151,31 @@ lead 要求先说明「为什么这次与三方死结不同」。**我需要如�
 
 ## 7. 门禁
 
-本轮**零代码改动**（`src/` 与 `tests/` 零 diff），三门应与起点一致：
+本轮**零代码改动**（`src/` 与 `tests/` 零 diff，`git diff --stat` 已验证为空），三门与起点一致：
 
 | 门 | 结果 |
 | --- | --- |
-| pytest | 3025 passed / 5 skipped |
-| regression_gate | `GATE PASSED`（逐列不变） |
-| known_ceilings | 7/7 |
+| pytest | **3025 passed / 5 skipped / 0 failed** |
+| regression_gate | **`GATE PASSED`**（逐列不变：refs 18/20·4/10·2/9·4/10·mrr 0.49006；zh 3/5；para 2/11） |
+| known_ceilings | **7/7**（inventory 8 · dependency 1 · stage-gate 3 · lib-rs 0,1 · symbol 零交集 3 of 6） |
+
+### 7.1 一条必须记下的操作教训：门禁不要并行
+
+本轮第一次跑门 1 时**并行**跑了门 3（`known_ceilings.py`），结果 2 例失败：
+
+```text
+FAILED tests/integration/test_cli_runtime.py::test_cli_runtime_doctor_groups_settings_stats_cache_and_integration
+FAILED tests/integration/test_cli_runtime.py::test_cli_runtime_doctor_can_record_synthetic_runtime_event
+```
+
+而 `src/` 当轮**零改动**。排查结果：
+
+- 这两例单独跑：`48 passed in 43.20s`；
+- 门 1 单独重跑：`3025 passed / 5 skipped`。
+
+根因：两者都通过 `StageArtifactCache(repo_root=...)` 操作文件系统缓存，而 `known_ceilings.py` 在 `$env:TEMP` 下解语料并写缓存，并发时互相踩踏。
+
+**结论：三道门必须串行跑。** 并行会让门 1 出现与代码无关的伪失败，浪费一整轮排查。这条应写进任何人接手时的操作守则。
 
 实跑记录追加于 PROGRESS.md 第 16 轮。
 
