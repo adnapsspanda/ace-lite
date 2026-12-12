@@ -1,0 +1,2221 @@
+{
+ "doc-crate-inventory": {
+  "query": "what crates exist in the workspace",
+  "truth": {
+   "files": [
+    "docs/directory-conventions.md"
+   ],
+   "anchor": "2.1",
+   "line_start": 58,
+   "line_end": 74
+  },
+  "terms": [
+   "crates",
+   "crate",
+   "exist",
+   "workspace"
+  ],
+  "expanded": [
+   "crates",
+   "crate",
+   "exist",
+   "workspace"
+  ],
+  "applied": {},
+  "tokens": [
+   "crates",
+   "exist",
+   "workspace",
+   "crate"
+  ],
+  "direct_full_pool_rank": 8,
+  "direct_row": {
+   "score": 11.8473,
+   "matched_terms": [
+    "crates",
+    "workspace",
+    "crate"
+   ],
+   "line_start": 58,
+   "line_end": 74,
+   "heading": "2.1 完整清单"
+  },
+  "modes": {
+   "refs": {
+    "policy_name": "doc_intent",
+    "docs_enabled": true,
+    "backend": "mirror_fts5_bm25+python_bm25",
+    "evidence_rank": 0,
+    "chunk_rank": 0,
+    "files_top8": [
+     "crates/tools/src/workspace.rs",
+     "docs/directory-conventions.md",
+     "docs/development/ace-lite-usage.md",
+     "crates/tools/src/write_file.rs",
+     "crates/core/src/session/mod.rs",
+     "crates/tools/src/executor.rs",
+     "crates/tools/src/file_tools.rs",
+     "crates/core/src/session/manager.rs"
+    ],
+    "evidence": [
+     {
+      "rank": 1,
+      "path": "docs/development/ace-lite-usage.md",
+      "heading": "4.1 纯自然语言够不到文档和脚本",
+      "line_start": 68,
+      "line_end": 79,
+      "score": 17.05644294,
+      "matched_terms": [
+       "crates",
+       "exist",
+       "crate"
+      ]
+     },
+     {
+      "rank": 2,
+      "path": "docs/directory-conventions.md",
+      "heading": "所有共享依赖在此声明版本，成员 crate 只写 { workspace = true }",
+      "line_start": 255,
+      "line_end": 271,
+      "score": 14.33275322,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 3,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.2 阶段 1",
+      "line_start": 333,
+      "line_end": 336,
+      "score": 13.56964509,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 4,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.3 阶段 2",
+      "line_start": 337,
+      "line_end": 340,
+      "score": 12.93924061,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 5,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.4 禁止的\"顺手\"目录",
+      "line_start": 341,
+      "line_end": 354,
+      "score": 12.29992573,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 6,
+      "path": "docs/directory-conventions.md",
+      "heading": "10.1 校验脚本自身的验证记录",
+      "line_start": 413,
+      "line_end": 432,
+      "score": 11.30108055,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 7,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.1 阶段 0（契约冻结）",
+      "line_start": 319,
+      "line_end": 332,
+      "score": 11.01905423,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 8,
+      "path": "docs/directory-conventions.md",
+      "heading": "9. 与 DSH 原仓库的关系",
+      "line_start": 379,
+      "line_end": 391,
+      "score": 11.52605026,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     }
+    ],
+    "chunks": [
+     {
+      "rank": 1,
+      "path": "crates/tools/src/write_file.rs",
+      "qualified_name": "Err.crate::workspace::ResolveFailure",
+      "kind": "type",
+      "lineno": 195,
+      "end_lineno": 195,
+      "score": 16.0125,
+      "symbol": null
+     },
+     {
+      "rank": 2,
+      "path": "crates/tools/src/workspace.rs",
+      "qualified_name": "WorkspaceError",
+      "kind": "type",
+      "lineno": 54,
+      "end_lineno": 98,
+      "score": 15.80225,
+      "symbol": null
+     },
+     {
+      "rank": 3,
+      "path": "crates/tools/src/workspace.rs",
+      "qualified_name": "WorkspaceError.Escape.Rejected.String",
+      "kind": "type",
+      "lineno": 79,
+      "end_lineno": 79,
+      "score": 15.50225,
+      "symbol": null
+     },
+     {
+      "rank": 4,
+      "path": "crates/tools/src/write_file.rs",
+      "qualified_name": "Err.crate::workspace::ResolveFailure.NotFound",
+      "kind": "type",
+      "lineno": 195,
+      "end_lineno": 195,
+      "score": 15.3625,
+      "symbol": null
+     },
+     {
+      "rank": 5,
+      "path": "crates/tools/src/workspace.rs",
+      "qualified_name": "WorkspaceBoundary",
+      "kind": "type",
+      "lineno": 126,
+      "end_lineno": 133,
+      "score": 15.10225,
+      "symbol": null
+     },
+     {
+      "rank": 6,
+      "path": "crates/tools/src/write_file.rs",
+      "qualified_name": "Err.crate::workspace::ResolveFailure::Escape",
+      "kind": "type",
+      "lineno": 201,
+      "end_lineno": 201,
+      "score": 14.8125,
+      "symbol": null
+     }
+    ]
+   },
+   "snippet": {
+    "policy_name": "doc_intent",
+    "docs_enabled": true,
+    "backend": "mirror_fts5_bm25+python_bm25",
+    "evidence_rank": 0,
+    "chunk_rank": 0,
+    "files_top8": [
+     "crates/tools/src/workspace.rs",
+     "docs/directory-conventions.md",
+     "docs/development/ace-lite-usage.md",
+     "crates/tools/src/write_file.rs",
+     "crates/core/src/session/mod.rs",
+     "crates/tools/src/executor.rs",
+     "crates/tools/src/file_tools.rs",
+     "crates/core/src/session/manager.rs"
+    ],
+    "evidence": [
+     {
+      "rank": 1,
+      "path": "docs/development/ace-lite-usage.md",
+      "heading": "4.1 纯自然语言够不到文档和脚本",
+      "line_start": 68,
+      "line_end": 79,
+      "score": 17.05644294,
+      "matched_terms": [
+       "crates",
+       "exist",
+       "crate"
+      ]
+     },
+     {
+      "rank": 2,
+      "path": "docs/directory-conventions.md",
+      "heading": "所有共享依赖在此声明版本，成员 crate 只写 { workspace = true }",
+      "line_start": 255,
+      "line_end": 271,
+      "score": 14.33275322,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 3,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.2 阶段 1",
+      "line_start": 333,
+      "line_end": 336,
+      "score": 13.56964509,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 4,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.3 阶段 2",
+      "line_start": 337,
+      "line_end": 340,
+      "score": 12.93924061,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 5,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.4 禁止的\"顺手\"目录",
+      "line_start": 341,
+      "line_end": 354,
+      "score": 12.29992573,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 6,
+      "path": "docs/directory-conventions.md",
+      "heading": "10.1 校验脚本自身的验证记录",
+      "line_start": 413,
+      "line_end": 432,
+      "score": 11.30108055,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 7,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.1 阶段 0（契约冻结）",
+      "line_start": 319,
+      "line_end": 332,
+      "score": 11.01905423,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     },
+     {
+      "rank": 8,
+      "path": "docs/directory-conventions.md",
+      "heading": "9. 与 DSH 原仓库的关系",
+      "line_start": 379,
+      "line_end": 391,
+      "score": 11.52605026,
+      "matched_terms": [
+       "crates",
+       "workspace",
+       "crate"
+      ]
+     }
+    ],
+    "chunks": [
+     {
+      "rank": 1,
+      "path": "crates/tools/src/write_file.rs",
+      "qualified_name": "Err.crate::workspace::ResolveFailure",
+      "kind": "type",
+      "lineno": 195,
+      "end_lineno": 195,
+      "score": 17.0625,
+      "symbol": null
+     },
+     {
+      "rank": 2,
+      "path": "crates/tools/src/write_file.rs",
+      "qualified_name": "Err.crate::workspace::ResolveFailure.NotFound",
+      "kind": "type",
+      "lineno": 195,
+      "end_lineno": 195,
+      "score": 16.6125,
+      "symbol": null
+     },
+     {
+      "rank": 3,
+      "path": "crates/tools/src/workspace.rs",
+      "qualified_name": "WorkspaceError",
+      "kind": "type",
+      "lineno": 54,
+      "end_lineno": 98,
+      "score": 16.22725,
+      "symbol": null
+     },
+     {
+      "rank": 4,
+      "path": "crates/tools/src/write_file.rs",
+      "qualified_name": "Err.crate::workspace::ResolveFailure::Escape",
+      "kind": "type",
+      "lineno": 201,
+      "end_lineno": 201,
+      "score": 16.0625,
+      "symbol": null
+     },
+     {
+      "rank": 5,
+      "path": "crates/tools/src/workspace.rs",
+      "qualified_name": "WorkspaceBoundary",
+      "kind": "type",
+      "lineno": 126,
+      "end_lineno": 133,
+      "score": 15.82725,
+      "symbol": null
+     },
+     {
+      "rank": 6,
+      "path": "crates/tools/src/workspace.rs",
+      "qualified_name": "WorkspaceError::NotAFile",
+      "kind": "type",
+      "lineno": 153,
+      "end_lineno": 155,
+      "score": 15.52725,
+      "symbol": null
+     },
+     {
+      "rank": 7,
+      "path": "crates/tools/src/executor.rs",
+      "qualified_name": "for_workspace",
+      "kind": "function",
+      "lineno": 263,
+      "end_lineno": 279,
+      "score": 13.72875,
+      "symbol": null
+     },
+     {
+      "rank": 8,
+      "path": "crates/core/src/session/mod.rs",
+      "qualified_name": "SessionDeps.crate::prompt",
+      "kind": "type",
+      "lineno": 132,
+      "end_lineno": 132,
+      "score": 13.12875,
+      "symbol": null
+     },
+     {
+      "rank": 9,
+      "path": "crates/core/src/session/mod.rs",
+      "qualified_name": "tests.crate::ports",
+      "kind": "type",
+      "lineno": 649,
+      "end_lineno": 649,
+      "score": 12.82875,
+      "symbol": null
+     }
+    ]
+   }
+  }
+ },
+ "doc-dependency-direction": {
+  "query": "which dependency directions between crates are allowed",
+  "truth": {
+   "files": [
+    "docs/directory-conventions.md"
+   ],
+   "anchor": "3. 依赖方向",
+   "line_start": 90,
+   "line_end": 126
+  },
+  "terms": [
+   "dependency",
+   "directions",
+   "direction",
+   "crates",
+   "crate",
+   "allowed",
+   "allow"
+  ],
+  "expanded": [
+   "dependency",
+   "directions",
+   "direction",
+   "crates",
+   "crate",
+   "allowed",
+   "allow",
+   "依赖",
+   "方向",
+   "允许",
+   "可以"
+  ],
+  "applied": {
+   "dependency": [
+    "依赖"
+   ],
+   "direction": [
+    "方向"
+   ],
+   "allowed": [
+    "允许",
+    "可以"
+   ]
+  },
+  "tokens": [
+   "dependency",
+   "directions",
+   "crates",
+   "allowed",
+   "direction",
+   "crate",
+   "allow",
+   "依赖",
+   "方向",
+   "允许",
+   "可以"
+  ],
+  "direct_full_pool_rank": 1,
+  "direct_row": {
+   "score": 26.2081,
+   "matched_terms": [
+    "crate",
+    "依赖",
+    "方向",
+    "允许"
+   ],
+   "line_start": 92,
+   "line_end": 109,
+   "heading": "3.1 允许的边"
+  },
+  "modes": {
+   "refs": {
+    "policy_name": "doc_intent",
+    "docs_enabled": true,
+    "backend": "mirror_fts5_bm25+python_bm25",
+    "evidence_rank": 0,
+    "chunk_rank": 0,
+    "files_top8": [
+     "crates/tools/src/controlled_exec.rs",
+     "docs/directory-conventions.md",
+     "docs/development/ace-lite-usage.md",
+     "docs/dsh-reuse-policy.md",
+     "docs/h19-capability-inventory.md",
+     "crates/app-server-protocol/src/methods.rs",
+     "crates/tools/src/web.rs",
+     "crates/app-server/src/server.rs"
+    ],
+    "evidence": [
+     {
+      "rank": 1,
+      "path": "docs/directory-conventions.md",
+      "heading": "3.2 强制规则",
+      "line_start": 110,
+      "line_end": 122,
+      "score": 18.14707394,
+      "matched_terms": [
+       "crate",
+       "依赖",
+       "方向",
+       "允许"
+      ]
+     },
+     {
+      "rank": 2,
+      "path": "docs/development/ace-lite-usage.md",
+      "heading": "4.1 纯自然语言够不到文档和脚本",
+      "line_start": 68,
+      "line_end": 79,
+      "score": 19.32979953,
+      "matched_terms": [
+       "crates",
+       "allowed",
+       "crate"
+      ]
+     },
+     {
+      "rank": 3,
+      "path": "docs/directory-conventions.md",
+      "heading": "9. 与 DSH 原仓库的关系",
+      "line_start": 379,
+      "line_end": 391,
+      "score": 18.72936255,
+      "matched_terms": [
+       "crates",
+       "crate",
+       "依赖",
+       "允许"
+      ]
+     },
+     {
+      "rank": 4,
+      "path": "docs/directory-conventions.md",
+      "heading": "3.4 协议层为什么零 workspace 依赖（R-DEP-5 的由来）",
+      "line_start": 127,
+      "line_end": 156,
+      "score": 12.55881809,
+      "matched_terms": [
+       "crates",
+       "crate",
+       "依赖",
+       "方向",
+       "允许",
+       "可以"
+      ]
+     },
+     {
+      "rank": 5,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.2 阶段 1",
+      "line_start": 333,
+      "line_end": 336,
+      "score": 10.16947258,
+      "matched_terms": [
+       "crates",
+       "crate",
+       "依赖",
+       "允许"
+      ]
+     },
+     {
+      "rank": 6,
+      "path": "docs/dsh-reuse-policy.md",
+      "heading": "1.3 crate 数量对账（三个数都不一样）",
+      "line_start": 61,
+      "line_end": 76,
+      "score": 14.17025988,
+      "matched_terms": [
+       "dependency",
+       "crates",
+       "crate"
+      ]
+     },
+     {
+      "rank": 7,
+      "path": "docs/h19-capability-inventory.md",
+      "heading": "最重要的一条校验：关着必须说原因",
+      "line_start": 39,
+      "line_end": 48,
+      "score": 13.17231146,
+      "matched_terms": [
+       "crates",
+       "允许",
+       "可以"
+      ]
+     },
+     {
+      "rank": 8,
+      "path": "docs/archive/snapshots/HANDOFF.md",
+      "heading": "B. 松开一条约束",
+      "line_start": 263,
+      "line_end": 272,
+      "score": 18.46015795,
+      "matched_terms": [
+       "依赖",
+       "允许"
+      ]
+     }
+    ],
+    "chunks": [
+     {
+      "rank": 1,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "ControlledExecError.NotAllowed",
+      "kind": "type",
+      "lineno": 71,
+      "end_lineno": 88,
+      "score": 14.82075,
+      "symbol": null
+     },
+     {
+      "rank": 2,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "find_allowed",
+      "kind": "function",
+      "lineno": 230,
+      "end_lineno": 234,
+      "score": 14.62075,
+      "symbol": null
+     },
+     {
+      "rank": 3,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "AllowedCommand",
+      "kind": "type",
+      "lineno": 139,
+      "end_lineno": 170,
+      "score": 14.32075,
+      "symbol": null
+     },
+     {
+      "rank": 4,
+      "path": "crates/app-server-protocol/src/methods.rs",
+      "qualified_name": "tests.only_initialize_is_allowed_before_initialize",
+      "kind": "function",
+      "lineno": 508,
+      "end_lineno": 516,
+      "score": 13.949,
+      "symbol": null
+     },
+     {
+      "rank": 5,
+      "path": "crates/tools/src/web.rs",
+      "qualified_name": "address_allowed",
+      "kind": "function",
+      "lineno": 495,
+      "end_lineno": 503,
+      "score": 13.426375,
+      "symbol": null
+     },
+     {
+      "rank": 6,
+      "path": "docs/h19-capability-inventory.md",
+      "qualified_name": "docs/h19-capability-inventory.md#H19：能力清单与配置来源对齐/交付 1：`crates/tools/src/capability.rs`/最重要的一条校验：关着必须说原因",
+      "kind": "section",
+      "lineno": 39,
+      "end_lineno": 48,
+      "score": 12.540977,
+      "symbol": null
+     },
+     {
+      "rank": 7,
+      "path": "crates/app-server/src/server.rs",
+      "qualified_name": "ServerState.crate::subscription",
+      "kind": "type",
+      "lineno": 130,
+      "end_lineno": 130,
+      "score": 11.90125,
+      "symbol": null
+     },
+     {
+      "rank": 8,
+      "path": "crates/app-server/src/server.rs",
+      "qualified_name": "crate::session_query",
+      "kind": "type",
+      "lineno": 1420,
+      "end_lineno": 1420,
+      "score": 11.60125,
+      "symbol": null
+     },
+     {
+      "rank": 9,
+      "path": "crates/app-server/src/server.rs",
+      "qualified_name": "ServerState.crate::diagnostics",
+      "kind": "type",
+      "lineno": 132,
+      "end_lineno": 132,
+      "score": 11.15125,
+      "symbol": null
+     },
+     {
+      "rank": 10,
+      "path": "docs/dsh-reuse-policy.md",
+      "qualified_name": "docs/dsh-reuse-policy.md#`_dsh` 复用白名单规则/1. 实地核查数据（所有后续判据的事实基础）/1.3 crate 数量对账（三个数都不一样）",
+      "kind": "section",
+      "lineno": 61,
+      "end_lineno": 76,
+      "score": 10.977774,
+      "symbol": null
+     },
+     {
+      "rank": 11,
+      "path": "docs/h19-capability-inventory.md",
+      "qualified_name": "docs/h19-capability-inventory.md#H19：能力清单与配置来源对齐/交付 1：`crates/tools/src/capability.rs`",
+      "kind": "section",
+      "lineno": 23,
+      "end_lineno": 48,
+      "score": 10.637131,
+      "symbol": null
+     },
+     {
+      "rank": 12,
+      "path": "crates/tools/src/web.rs",
+      "qualified_name": "tests.an_unclosed_script_does_not_swallow_the_page",
+      "kind": "function",
+      "lineno": 1560,
+      "end_lineno": 1580,
+      "score": 10.501375,
+      "symbol": null
+     }
+    ]
+   },
+   "snippet": {
+    "policy_name": "doc_intent",
+    "docs_enabled": true,
+    "backend": "mirror_fts5_bm25+python_bm25",
+    "evidence_rank": 0,
+    "chunk_rank": 0,
+    "files_top8": [
+     "crates/tools/src/controlled_exec.rs",
+     "docs/directory-conventions.md",
+     "docs/development/ace-lite-usage.md",
+     "docs/dsh-reuse-policy.md",
+     "docs/h19-capability-inventory.md",
+     "crates/app-server-protocol/src/methods.rs",
+     "crates/tools/src/web.rs",
+     "crates/app-server/src/server.rs"
+    ],
+    "evidence": [
+     {
+      "rank": 1,
+      "path": "docs/directory-conventions.md",
+      "heading": "3.2 强制规则",
+      "line_start": 110,
+      "line_end": 122,
+      "score": 18.14707394,
+      "matched_terms": [
+       "crate",
+       "依赖",
+       "方向",
+       "允许"
+      ]
+     },
+     {
+      "rank": 2,
+      "path": "docs/development/ace-lite-usage.md",
+      "heading": "4.1 纯自然语言够不到文档和脚本",
+      "line_start": 68,
+      "line_end": 79,
+      "score": 19.32979953,
+      "matched_terms": [
+       "crates",
+       "allowed",
+       "crate"
+      ]
+     },
+     {
+      "rank": 3,
+      "path": "docs/directory-conventions.md",
+      "heading": "9. 与 DSH 原仓库的关系",
+      "line_start": 379,
+      "line_end": 391,
+      "score": 18.72936255,
+      "matched_terms": [
+       "crates",
+       "crate",
+       "依赖",
+       "允许"
+      ]
+     },
+     {
+      "rank": 4,
+      "path": "docs/directory-conventions.md",
+      "heading": "3.4 协议层为什么零 workspace 依赖（R-DEP-5 的由来）",
+      "line_start": 127,
+      "line_end": 156,
+      "score": 12.55881809,
+      "matched_terms": [
+       "crates",
+       "crate",
+       "依赖",
+       "方向",
+       "允许",
+       "可以"
+      ]
+     },
+     {
+      "rank": 5,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.2 阶段 1",
+      "line_start": 333,
+      "line_end": 336,
+      "score": 10.16947258,
+      "matched_terms": [
+       "crates",
+       "crate",
+       "依赖",
+       "允许"
+      ]
+     },
+     {
+      "rank": 6,
+      "path": "docs/dsh-reuse-policy.md",
+      "heading": "1.3 crate 数量对账（三个数都不一样）",
+      "line_start": 61,
+      "line_end": 76,
+      "score": 14.17025988,
+      "matched_terms": [
+       "dependency",
+       "crates",
+       "crate"
+      ]
+     },
+     {
+      "rank": 7,
+      "path": "docs/h19-capability-inventory.md",
+      "heading": "最重要的一条校验：关着必须说原因",
+      "line_start": 39,
+      "line_end": 48,
+      "score": 13.17231146,
+      "matched_terms": [
+       "crates",
+       "允许",
+       "可以"
+      ]
+     },
+     {
+      "rank": 8,
+      "path": "docs/archive/snapshots/HANDOFF.md",
+      "heading": "B. 松开一条约束",
+      "line_start": 263,
+      "line_end": 272,
+      "score": 18.46015795,
+      "matched_terms": [
+       "依赖",
+       "允许"
+      ]
+     }
+    ],
+    "chunks": [
+     {
+      "rank": 1,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "ControlledExecError.NotAllowed.NotAllowed.String",
+      "kind": "type",
+      "lineno": 73,
+      "end_lineno": 73,
+      "score": 15.87075,
+      "symbol": null
+     },
+     {
+      "rank": 2,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "AllowedCommand.AllowedCommand",
+      "kind": "type",
+      "lineno": 141,
+      "end_lineno": 141,
+      "score": 15.57075,
+      "symbol": null
+     },
+     {
+      "rank": 3,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "AllowedCommand",
+      "kind": "type",
+      "lineno": 187,
+      "end_lineno": 187,
+      "score": 14.97075,
+      "symbol": null
+     },
+     {
+      "rank": 4,
+      "path": "crates/app-server-protocol/src/methods.rs",
+      "qualified_name": "tests.only_initialize_is_allowed_before_initialize",
+      "kind": "function",
+      "lineno": 508,
+      "end_lineno": 516,
+      "score": 14.049,
+      "symbol": null
+     },
+     {
+      "rank": 5,
+      "path": "crates/tools/src/web.rs",
+      "qualified_name": "address_allowed",
+      "kind": "function",
+      "lineno": 495,
+      "end_lineno": 503,
+      "score": 13.526375,
+      "symbol": null
+     },
+     {
+      "rank": 6,
+      "path": "docs/h19-capability-inventory.md",
+      "qualified_name": "docs/h19-capability-inventory.md#H19：能力清单与配置来源对齐/交付 1：`crates/tools/src/capability.rs`/最重要的一条校验：关着必须说原因",
+      "kind": "section",
+      "lineno": 39,
+      "end_lineno": 48,
+      "score": 12.540977,
+      "symbol": null
+     },
+     {
+      "rank": 7,
+      "path": "crates/app-server/src/server.rs",
+      "qualified_name": "ServerState.crate::subscription",
+      "kind": "type",
+      "lineno": 130,
+      "end_lineno": 130,
+      "score": 12.32625,
+      "symbol": null
+     },
+     {
+      "rank": 8,
+      "path": "crates/app-server/src/server.rs",
+      "qualified_name": "crate::session_query",
+      "kind": "type",
+      "lineno": 1420,
+      "end_lineno": 1420,
+      "score": 12.02625,
+      "symbol": null
+     },
+     {
+      "rank": 9,
+      "path": "docs/h19-capability-inventory.md",
+      "qualified_name": "docs/h19-capability-inventory.md#H19：能力清单与配置来源对齐/交付 1：`crates/tools/src/capability.rs`",
+      "kind": "section",
+      "lineno": 23,
+      "end_lineno": 48,
+      "score": 11.787131,
+      "symbol": null
+     },
+     {
+      "rank": 10,
+      "path": "crates/app-server/src/server.rs",
+      "qualified_name": "ServerState.crate::diagnostics",
+      "kind": "type",
+      "lineno": 132,
+      "end_lineno": 132,
+      "score": 11.57625,
+      "symbol": null
+     }
+    ]
+   }
+  }
+ },
+ "doc-stage-gate": {
+  "query": "which directory is allowed to exist at each stage of the migration",
+  "truth": {
+   "files": [
+    "docs/directory-conventions.md"
+   ],
+   "anchor": "7. 阶段门",
+   "line_start": 317,
+   "line_end": 354
+  },
+  "terms": [
+   "directory",
+   "allowed",
+   "allow",
+   "exist",
+   "stage",
+   "migration"
+  ],
+  "expanded": [
+   "directory",
+   "allowed",
+   "allow",
+   "exist",
+   "stage",
+   "migration",
+   "目录",
+   "允许",
+   "可以",
+   "阶段",
+   "迁移"
+  ],
+  "applied": {
+   "directory": [
+    "目录"
+   ],
+   "allowed": [
+    "允许",
+    "可以"
+   ],
+   "stage": [
+    "阶段"
+   ],
+   "migration": [
+    "迁移"
+   ]
+  },
+  "tokens": [
+   "directory",
+   "allowed",
+   "exist",
+   "stage",
+   "migration",
+   "allow",
+   "目录",
+   "允许",
+   "可以",
+   "阶段",
+   "迁移"
+  ],
+  "direct_full_pool_rank": 3,
+  "direct_row": {
+   "score": 20.4741,
+   "matched_terms": [
+    "目录",
+    "允许",
+    "阶段"
+   ],
+   "line_start": 317,
+   "line_end": 318,
+   "heading": "7. 阶段门：目录何时允许存在"
+  },
+  "modes": {
+   "refs": {
+    "policy_name": "doc_intent",
+    "docs_enabled": true,
+    "backend": "mirror_fts5_bm25+python_bm25",
+    "evidence_rank": 0,
+    "chunk_rank": 0,
+    "files_top8": [
+     "docs/directory-conventions.md",
+     "docs/development/ace-lite-usage.md",
+     "crates/tools/src/controlled_exec.rs",
+     "docs/archive/snapshots/ci-stage0.md",
+     "crates/cli/src/web/auth.rs",
+     "crates/tools/src/platform.rs",
+     "crates/tools/src/web.rs",
+     "docs/archive/reviews/stage0-review.md"
+    ],
+    "evidence": [
+     {
+      "rank": 1,
+      "path": "docs/development/ace-lite-usage.md",
+      "heading": "4.1 纯自然语言够不到文档和脚本",
+      "line_start": 68,
+      "line_end": 79,
+      "score": 31.04844469,
+      "matched_terms": [
+       "directory",
+       "allowed",
+       "exist",
+       "stage",
+       "目录"
+      ]
+     },
+     {
+      "rank": 2,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.1 阶段 0（契约冻结）",
+      "line_start": 319,
+      "line_end": 332,
+      "score": 19.3631831,
+      "matched_terms": [
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 3,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "heading": "失败时该看什么",
+      "line_start": 40,
+      "line_end": 50,
+      "score": 15.79060337,
+      "matched_terms": [
+       "directory",
+       "stage",
+       "allow",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 4,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "heading": "4. 阶段推进时必须改哪一行",
+      "line_start": 101,
+      "line_end": 108,
+      "score": 13.58086161,
+      "matched_terms": [
+       "directory",
+       "stage",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 5,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.3 阶段 2",
+      "line_start": 337,
+      "line_end": 340,
+      "score": 14.93266787,
+      "matched_terms": [
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 6,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.4 禁止的\"顺手\"目录",
+      "line_start": 341,
+      "line_end": 354,
+      "score": 18.50895406,
+      "matched_terms": [
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 7,
+      "path": "docs/directory-conventions.md",
+      "heading": "10. 验收",
+      "line_start": 392,
+      "line_end": 412,
+      "score": 13.72538813,
+      "matched_terms": [
+       "stage",
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 8,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.2 阶段 1",
+      "line_start": 333,
+      "line_end": 336,
+      "score": 14.58583802,
+      "matched_terms": [
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     }
+    ],
+    "chunks": [
+     {
+      "rank": 1,
+      "path": "docs/directory-conventions.md",
+      "qualified_name": "docs/directory-conventions.md#DSH Rust 目录规范/7. 阶段门：目录何时允许存在/7.1 阶段 0（契约冻结）",
+      "kind": "section",
+      "lineno": 319,
+      "end_lineno": 332,
+      "score": 9.746875,
+      "symbol": null
+     },
+     {
+      "rank": 2,
+      "path": "docs/directory-conventions.md",
+      "qualified_name": "docs/directory-conventions.md#DSH Rust 目录规范/7. 阶段门：目录何时允许存在/7.3 阶段 2",
+      "kind": "section",
+      "lineno": 337,
+      "end_lineno": 340,
+      "score": 8.856875,
+      "symbol": null
+     },
+     {
+      "rank": 3,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "qualified_name": "docs/archive/snapshots/ci-stage0.md#CI 说明/2. job 一览/失败时该看什么",
+      "kind": "section",
+      "lineno": 40,
+      "end_lineno": 50,
+      "score": 8.153551,
+      "symbol": null
+     },
+     {
+      "rank": 4,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "ControlledExecError.NotAllowed",
+      "kind": "type",
+      "lineno": 71,
+      "end_lineno": 88,
+      "score": 7.035,
+      "symbol": null
+     },
+     {
+      "rank": 5,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "find_allowed",
+      "kind": "function",
+      "lineno": 230,
+      "end_lineno": 234,
+      "score": 6.835,
+      "symbol": null
+     },
+     {
+      "rank": 6,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "qualified_name": "docs/archive/snapshots/ci-stage0.md#CI 说明/4. 阶段推进时必须改哪一行",
+      "kind": "section",
+      "lineno": 101,
+      "end_lineno": 108,
+      "score": 6.753551,
+      "symbol": null
+     },
+     {
+      "rank": 7,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "AllowedCommand",
+      "kind": "type",
+      "lineno": 139,
+      "end_lineno": 170,
+      "score": 6.535,
+      "symbol": null
+     },
+     {
+      "rank": 8,
+      "path": "crates/cli/src/web/auth.rs",
+      "qualified_name": "is_allowed",
+      "kind": "function",
+      "lineno": 127,
+      "end_lineno": 131,
+      "score": 6.322348,
+      "symbol": null
+     },
+     {
+      "rank": 9,
+      "path": "crates/tools/src/platform.rs",
+      "qualified_name": "tests.file_write_is_allowed_on_every_platform",
+      "kind": "function",
+      "lineno": 189,
+      "end_lineno": 215,
+      "score": 6.222348,
+      "symbol": null
+     },
+     {
+      "rank": 10,
+      "path": "crates/tools/src/web.rs",
+      "qualified_name": "address_allowed",
+      "kind": "function",
+      "lineno": 495,
+      "end_lineno": 503,
+      "score": 5.865098,
+      "symbol": null
+     },
+     {
+      "rank": 11,
+      "path": "docs/archive/reviews/stage0-review.md",
+      "qualified_name": "docs/archive/reviews/stage0-review.md#阶段 0 基线评审报告",
+      "kind": "section",
+      "lineno": 1,
+      "end_lineno": 128,
+      "score": 4.98125,
+      "symbol": null
+     },
+     {
+      "rank": 12,
+      "path": "docs/development/ace-lite-usage.md",
+      "qualified_name": "docs/development/ace-lite-usage.md#ACE-Lite 作为开发期上下文工具（按需启用）/4. 已知短板/4.1 纯自然语言够不到文档和脚本",
+      "kind": "section",
+      "lineno": 68,
+      "end_lineno": 79,
+      "score": 4.712931,
+      "symbol": null
+     },
+     {
+      "rank": 13,
+      "path": "docs/archive/reviews/stage0-review.md",
+      "qualified_name": "docs/archive/reviews/stage0-review.md#阶段 0 基线评审报告/1. 必须修（阻塞阶段 1 开工）",
+      "kind": "section",
+      "lineno": 26,
+      "end_lineno": 62,
+      "score": 4.58125,
+      "symbol": null
+     },
+     {
+      "rank": 14,
+      "path": "crates/cli/src/web/auth.rs",
+      "qualified_name": "Decision.Allow",
+      "kind": "type",
+      "lineno": 117,
+      "end_lineno": 124,
+      "score": 4.402348,
+      "symbol": null
+     },
+     {
+      "rank": 15,
+      "path": "crates/cli/src/web/auth.rs",
+      "qualified_name": "Decision.Allow.Deny",
+      "kind": "type",
+      "lineno": 120,
+      "end_lineno": 121,
+      "score": 3.952348,
+      "symbol": null
+     },
+     {
+      "rank": 16,
+      "path": "crates/tools/src/platform.rs",
+      "qualified_name": "allows_file_write",
+      "kind": "function",
+      "lineno": 52,
+      "end_lineno": 74,
+      "score": 3.197348,
+      "symbol": null
+     },
+     {
+      "rank": 17,
+      "path": "docs/development/ace-lite-usage.md",
+      "qualified_name": "docs/development/ace-lite-usage.md#ACE-Lite 作为开发期上下文工具（按需启用）/4. 已知短板",
+      "kind": "section",
+      "lineno": 66,
+      "end_lineno": 91,
+      "score": 2.978316,
+      "symbol": null
+     },
+     {
+      "rank": 18,
+      "path": "crates/tools/src/web.rs",
+      "qualified_name": "tests.an_unclosed_script_does_not_swallow_the_page",
+      "kind": "function",
+      "lineno": 1560,
+      "end_lineno": 1580,
+      "score": 2.840098,
+      "symbol": null
+     },
+     {
+      "rank": 19,
+      "path": "crates/tools/src/platform.rs",
+      "qualified_name": "allows_execution",
+      "kind": "function",
+      "lineno": 76,
+      "end_lineno": 83,
+      "score": 2.647348,
+      "symbol": null
+     }
+    ]
+   },
+   "snippet": {
+    "policy_name": "doc_intent",
+    "docs_enabled": true,
+    "backend": "mirror_fts5_bm25+python_bm25",
+    "evidence_rank": 0,
+    "chunk_rank": 0,
+    "files_top8": [
+     "docs/directory-conventions.md",
+     "docs/development/ace-lite-usage.md",
+     "crates/tools/src/controlled_exec.rs",
+     "docs/archive/snapshots/ci-stage0.md",
+     "crates/cli/src/web/auth.rs",
+     "crates/tools/src/platform.rs",
+     "crates/tools/src/web.rs",
+     "docs/archive/reviews/stage0-review.md"
+    ],
+    "evidence": [
+     {
+      "rank": 1,
+      "path": "docs/development/ace-lite-usage.md",
+      "heading": "4.1 纯自然语言够不到文档和脚本",
+      "line_start": 68,
+      "line_end": 79,
+      "score": 31.04844469,
+      "matched_terms": [
+       "directory",
+       "allowed",
+       "exist",
+       "stage",
+       "目录"
+      ]
+     },
+     {
+      "rank": 2,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.1 阶段 0（契约冻结）",
+      "line_start": 319,
+      "line_end": 332,
+      "score": 19.3631831,
+      "matched_terms": [
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 3,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "heading": "失败时该看什么",
+      "line_start": 40,
+      "line_end": 50,
+      "score": 15.79060337,
+      "matched_terms": [
+       "directory",
+       "stage",
+       "allow",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 4,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "heading": "4. 阶段推进时必须改哪一行",
+      "line_start": 101,
+      "line_end": 108,
+      "score": 13.58086161,
+      "matched_terms": [
+       "directory",
+       "stage",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 5,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.3 阶段 2",
+      "line_start": 337,
+      "line_end": 340,
+      "score": 14.93266787,
+      "matched_terms": [
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 6,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.4 禁止的\"顺手\"目录",
+      "line_start": 341,
+      "line_end": 354,
+      "score": 18.50895406,
+      "matched_terms": [
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 7,
+      "path": "docs/directory-conventions.md",
+      "heading": "10. 验收",
+      "line_start": 392,
+      "line_end": 412,
+      "score": 13.72538813,
+      "matched_terms": [
+       "stage",
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 8,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.2 阶段 1",
+      "line_start": 333,
+      "line_end": 336,
+      "score": 14.58583802,
+      "matched_terms": [
+       "目录",
+       "允许",
+       "阶段"
+      ]
+     }
+    ],
+    "chunks": [
+     {
+      "rank": 1,
+      "path": "docs/directory-conventions.md",
+      "qualified_name": "docs/directory-conventions.md#DSH Rust 目录规范/7. 阶段门：目录何时允许存在/7.1 阶段 0（契约冻结）",
+      "kind": "section",
+      "lineno": 319,
+      "end_lineno": 332,
+      "score": 9.746875,
+      "symbol": null
+     },
+     {
+      "rank": 2,
+      "path": "docs/directory-conventions.md",
+      "qualified_name": "docs/directory-conventions.md#DSH Rust 目录规范/7. 阶段门：目录何时允许存在/7.3 阶段 2",
+      "kind": "section",
+      "lineno": 337,
+      "end_lineno": 340,
+      "score": 8.856875,
+      "symbol": null
+     },
+     {
+      "rank": 3,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "qualified_name": "docs/archive/snapshots/ci-stage0.md#CI 说明/2. job 一览/失败时该看什么",
+      "kind": "section",
+      "lineno": 40,
+      "end_lineno": 50,
+      "score": 8.153551,
+      "symbol": null
+     },
+     {
+      "rank": 4,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "ControlledExecError.NotAllowed.NotAllowed.String",
+      "kind": "type",
+      "lineno": 73,
+      "end_lineno": 73,
+      "score": 8.085,
+      "symbol": null
+     },
+     {
+      "rank": 5,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "AllowedCommand.AllowedCommand",
+      "kind": "type",
+      "lineno": 141,
+      "end_lineno": 141,
+      "score": 7.785,
+      "symbol": null
+     },
+     {
+      "rank": 6,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "AllowedCommand",
+      "kind": "type",
+      "lineno": 187,
+      "end_lineno": 187,
+      "score": 7.185,
+      "symbol": null
+     },
+     {
+      "rank": 7,
+      "path": "crates/cli/src/web/auth.rs",
+      "qualified_name": "is_allowed",
+      "kind": "function",
+      "lineno": 127,
+      "end_lineno": 131,
+      "score": 6.422348,
+      "symbol": null
+     },
+     {
+      "rank": 8,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "qualified_name": "docs/archive/snapshots/ci-stage0.md#CI 说明/3. 本地复现/对应 `fmt` job",
+      "kind": "section",
+      "lineno": 73,
+      "end_lineno": 78,
+      "score": 5.653551,
+      "symbol": null
+     }
+    ]
+   }
+  }
+ },
+ "mixed-layout-gate-and-script": {
+  "query": "which stage enforces the allowed crate layout and how is it checked",
+  "truth": {
+   "files": [
+    "docs/directory-conventions.md",
+    "scripts/check-layout.ps1"
+   ],
+   "anchor": "7. 阶段门",
+   "line_start": 317,
+   "line_end": 354
+  },
+  "terms": [
+   "stage",
+   "enforces",
+   "enforce",
+   "allowed",
+   "allow",
+   "crate",
+   "layout",
+   "checked",
+   "check"
+  ],
+  "expanded": [
+   "stage",
+   "enforces",
+   "enforce",
+   "allowed",
+   "allow",
+   "crate",
+   "layout",
+   "checked",
+   "check",
+   "阶段",
+   "允许",
+   "可以",
+   "布局",
+   "结构"
+  ],
+  "applied": {
+   "stage": [
+    "阶段"
+   ],
+   "allowed": [
+    "允许",
+    "可以"
+   ],
+   "layout": [
+    "布局",
+    "结构"
+   ]
+  },
+  "tokens": [
+   "stage",
+   "enforces",
+   "allowed",
+   "crate",
+   "layout",
+   "checked",
+   "enforce",
+   "allow",
+   "check",
+   "阶段",
+   "允许",
+   "可以",
+   "布局",
+   "结构"
+  ],
+  "direct_full_pool_rank": 3,
+  "direct_row": {
+   "score": 27.0837,
+   "matched_terms": [
+    "crate",
+    "layout",
+    "check",
+    "阶段",
+    "允许"
+   ],
+   "line_start": 319,
+   "line_end": 332,
+   "heading": "7.1 阶段 0（契约冻结）"
+  },
+  "modes": {
+   "refs": {
+    "policy_name": "doc_intent",
+    "docs_enabled": true,
+    "backend": "mirror_fts5_bm25+python_bm25",
+    "evidence_rank": 0,
+    "chunk_rank": 0,
+    "files_top8": [
+     "crates/tools/src/controlled_exec.rs",
+     "docs/development/ace-lite-usage.md",
+     "docs/directory-conventions.md",
+     "docs/archive/snapshots/ci-stage0.md",
+     "docs/c07-desktop.md",
+     "crates/app-server-protocol/src/methods.rs",
+     "crates/tools/src/executor.rs",
+     "crates/core/src/session/actor.rs"
+    ],
+    "evidence": [
+     {
+      "rank": 1,
+      "path": "docs/development/ace-lite-usage.md",
+      "heading": "4.1 纯自然语言够不到文档和脚本",
+      "line_start": 68,
+      "line_end": 79,
+      "score": 39.20622059,
+      "matched_terms": [
+       "stage",
+       "enforces",
+       "allowed",
+       "crate",
+       "layout",
+       "check"
+      ]
+     },
+     {
+      "rank": 2,
+      "path": "docs/directory-conventions.md",
+      "heading": "10. 验收",
+      "line_start": 392,
+      "line_end": 412,
+      "score": 25.27502019,
+      "matched_terms": [
+       "stage",
+       "crate",
+       "layout",
+       "check",
+       "阶段",
+       "允许"
+      ]
+     },
+     {
+      "rank": 3,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.1 阶段 0（契约冻结）",
+      "line_start": 319,
+      "line_end": 332,
+      "score": 20.00503501,
+      "matched_terms": [
+       "crate",
+       "layout",
+       "check",
+       "阶段",
+       "允许"
+      ]
+     },
+     {
+      "rank": 4,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "heading": "对应 `check` job",
+      "line_start": 79,
+      "line_end": 100,
+      "score": 18.85039829,
+      "matched_terms": [
+       "stage",
+       "layout",
+       "check",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 5,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "heading": "失败时该看什么",
+      "line_start": 40,
+      "line_end": 50,
+      "score": 18.70014658,
+      "matched_terms": [
+       "stage",
+       "layout",
+       "allow",
+       "check",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 6,
+      "path": "docs/c07-desktop.md",
+      "heading": "没有新 crate",
+      "line_start": 47,
+      "line_end": 54,
+      "score": 19.656905,
+      "matched_terms": [
+       "stage",
+       "crate",
+       "layout",
+       "check"
+      ]
+     },
+     {
+      "rank": 7,
+      "path": "docs/directory-conventions.md",
+      "heading": "9. 与 DSH 原仓库的关系",
+      "line_start": 379,
+      "line_end": 391,
+      "score": 24.86873922,
+      "matched_terms": [
+       "crate",
+       "允许",
+       "结构"
+      ]
+     },
+     {
+      "rank": 8,
+      "path": "docs/capability-matrix.md",
+      "heading": "五、平台与专门能力",
+      "line_start": 95,
+      "line_end": 105,
+      "score": 19.41767388,
+      "matched_terms": [
+       "stage",
+       "layout",
+       "check",
+       "布局"
+      ]
+     }
+    ],
+    "chunks": [
+     {
+      "rank": 1,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "qualified_name": "docs/archive/snapshots/ci-stage0.md#CI 说明/3. 本地复现/对应 `check` job",
+      "kind": "section",
+      "lineno": 79,
+      "end_lineno": 100,
+      "score": 12.946455,
+      "symbol": null
+     },
+     {
+      "rank": 2,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "ControlledExecError.NotAllowed",
+      "kind": "type",
+      "lineno": 71,
+      "end_lineno": 88,
+      "score": 11.277,
+      "symbol": null
+     },
+     {
+      "rank": 3,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "find_allowed",
+      "kind": "function",
+      "lineno": 230,
+      "end_lineno": 234,
+      "score": 11.077,
+      "symbol": null
+     },
+     {
+      "rank": 4,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "AllowedCommand",
+      "kind": "type",
+      "lineno": 139,
+      "end_lineno": 170,
+      "score": 10.777,
+      "symbol": null
+     },
+     {
+      "rank": 5,
+      "path": "crates/app-server-protocol/src/methods.rs",
+      "qualified_name": "tests.only_initialize_is_allowed_before_initialize",
+      "kind": "function",
+      "lineno": 508,
+      "end_lineno": 516,
+      "score": 10.40525,
+      "symbol": null
+     },
+     {
+      "rank": 6,
+      "path": "docs/c07-desktop.md",
+      "qualified_name": "docs/c07-desktop.md#C07 — Desktop 启动与打包/1. 交付了什么/没有新 crate",
+      "kind": "section",
+      "lineno": 47,
+      "end_lineno": 54,
+      "score": 9.354759,
+      "symbol": null
+     },
+     {
+      "rank": 7,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "qualified_name": "docs/archive/snapshots/ci-stage0.md#CI 说明/2. job 一览/失败时该看什么",
+      "kind": "section",
+      "lineno": 40,
+      "end_lineno": 50,
+      "score": 8.821455,
+      "symbol": null
+     },
+     {
+      "rank": 8,
+      "path": "crates/tools/src/executor.rs",
+      "qualified_name": "ToolExecutorImpl.crate::lsp_tool",
+      "kind": "type",
+      "lineno": 156,
+      "end_lineno": 156,
+      "score": 8.780125,
+      "symbol": null
+     },
+     {
+      "rank": 9,
+      "path": "crates/tools/src/executor.rs",
+      "qualified_name": "crate::web",
+      "kind": "type",
+      "lineno": 384,
+      "end_lineno": 384,
+      "score": 8.480125,
+      "symbol": null
+     },
+     {
+      "rank": 10,
+      "path": "crates/core/src/session/actor.rs",
+      "qualified_name": "crate::ports::StoreError::SequenceConflict",
+      "kind": "type",
+      "lineno": 779,
+      "end_lineno": 782,
+      "score": 8.212625,
+      "symbol": null
+     },
+     {
+      "rank": 11,
+      "path": "crates/core/src/session/actor.rs",
+      "qualified_name": "crate::ports",
+      "kind": "type",
+      "lineno": 1148,
+      "end_lineno": 1148,
+      "score": 7.912625,
+      "symbol": null
+     },
+     {
+      "rank": 12,
+      "path": "crates/core/src/session/actor.rs",
+      "qualified_name": "crate::ports::AssistantToolCall",
+      "kind": "type",
+      "lineno": 2140,
+      "end_lineno": 2145,
+      "score": 7.612625,
+      "symbol": null
+     },
+     {
+      "rank": 13,
+      "path": "crates/tools/src/executor.rs",
+      "qualified_name": "ToolExecutorImpl.crate::web",
+      "kind": "type",
+      "lineno": 176,
+      "end_lineno": 176,
+      "score": 7.430125,
+      "symbol": null
+     },
+     {
+      "rank": 14,
+      "path": "docs/directory-conventions.md",
+      "qualified_name": "docs/directory-conventions.md#DSH Rust 目录规范/1. 先把两处命名冲突钉死/1.1 `core` 不能作为 crate 名（MUST）",
+      "kind": "section",
+      "lineno": 26,
+      "end_lineno": 49,
+      "score": 7.345749,
+      "symbol": null
+     },
+     {
+      "rank": 15,
+      "path": "docs/directory-conventions.md",
+      "qualified_name": "docs/directory-conventions.md#DSH Rust 目录规范/2. Crate 清单与命名",
+      "kind": "section",
+      "lineno": 56,
+      "end_lineno": 89,
+      "score": 7.045749,
+      "symbol": null
+     },
+     {
+      "rank": 16,
+      "path": "docs/development/ace-lite-usage.md",
+      "qualified_name": "docs/development/ace-lite-usage.md#ACE-Lite 作为开发期上下文工具（按需启用）/4. 已知短板/4.1 纯自然语言够不到文档和脚本",
+      "kind": "section",
+      "lineno": 68,
+      "end_lineno": 79,
+      "score": 6.753125,
+      "symbol": null
+     }
+    ]
+   },
+   "snippet": {
+    "policy_name": "doc_intent",
+    "docs_enabled": true,
+    "backend": "mirror_fts5_bm25+python_bm25",
+    "evidence_rank": 0,
+    "chunk_rank": 0,
+    "files_top8": [
+     "crates/tools/src/controlled_exec.rs",
+     "docs/development/ace-lite-usage.md",
+     "docs/directory-conventions.md",
+     "docs/archive/snapshots/ci-stage0.md",
+     "docs/c07-desktop.md",
+     "crates/app-server-protocol/src/methods.rs",
+     "crates/tools/src/executor.rs",
+     "crates/core/src/session/actor.rs"
+    ],
+    "evidence": [
+     {
+      "rank": 1,
+      "path": "docs/development/ace-lite-usage.md",
+      "heading": "4.1 纯自然语言够不到文档和脚本",
+      "line_start": 68,
+      "line_end": 79,
+      "score": 39.20622059,
+      "matched_terms": [
+       "stage",
+       "enforces",
+       "allowed",
+       "crate",
+       "layout",
+       "check"
+      ]
+     },
+     {
+      "rank": 2,
+      "path": "docs/directory-conventions.md",
+      "heading": "10. 验收",
+      "line_start": 392,
+      "line_end": 412,
+      "score": 25.27502019,
+      "matched_terms": [
+       "stage",
+       "crate",
+       "layout",
+       "check",
+       "阶段",
+       "允许"
+      ]
+     },
+     {
+      "rank": 3,
+      "path": "docs/directory-conventions.md",
+      "heading": "7.1 阶段 0（契约冻结）",
+      "line_start": 319,
+      "line_end": 332,
+      "score": 20.00503501,
+      "matched_terms": [
+       "crate",
+       "layout",
+       "check",
+       "阶段",
+       "允许"
+      ]
+     },
+     {
+      "rank": 4,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "heading": "对应 `check` job",
+      "line_start": 79,
+      "line_end": 100,
+      "score": 18.85039829,
+      "matched_terms": [
+       "stage",
+       "layout",
+       "check",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 5,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "heading": "失败时该看什么",
+      "line_start": 40,
+      "line_end": 50,
+      "score": 18.70014658,
+      "matched_terms": [
+       "stage",
+       "layout",
+       "allow",
+       "check",
+       "阶段"
+      ]
+     },
+     {
+      "rank": 6,
+      "path": "docs/c07-desktop.md",
+      "heading": "没有新 crate",
+      "line_start": 47,
+      "line_end": 54,
+      "score": 19.656905,
+      "matched_terms": [
+       "stage",
+       "crate",
+       "layout",
+       "check"
+      ]
+     },
+     {
+      "rank": 7,
+      "path": "docs/directory-conventions.md",
+      "heading": "9. 与 DSH 原仓库的关系",
+      "line_start": 379,
+      "line_end": 391,
+      "score": 24.86873922,
+      "matched_terms": [
+       "crate",
+       "允许",
+       "结构"
+      ]
+     },
+     {
+      "rank": 8,
+      "path": "docs/capability-matrix.md",
+      "heading": "五、平台与专门能力",
+      "line_start": 95,
+      "line_end": 105,
+      "score": 19.41767388,
+      "matched_terms": [
+       "stage",
+       "layout",
+       "check",
+       "布局"
+      ]
+     }
+    ],
+    "chunks": [
+     {
+      "rank": 1,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "qualified_name": "docs/archive/snapshots/ci-stage0.md#CI 说明/3. 本地复现/对应 `check` job",
+      "kind": "section",
+      "lineno": 79,
+      "end_lineno": 100,
+      "score": 13.471455,
+      "symbol": null
+     },
+     {
+      "rank": 2,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "ControlledExecError.NotAllowed.NotAllowed.String",
+      "kind": "type",
+      "lineno": 73,
+      "end_lineno": 73,
+      "score": 12.327,
+      "symbol": null
+     },
+     {
+      "rank": 3,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "AllowedCommand.AllowedCommand",
+      "kind": "type",
+      "lineno": 141,
+      "end_lineno": 141,
+      "score": 12.027,
+      "symbol": null
+     },
+     {
+      "rank": 4,
+      "path": "crates/tools/src/controlled_exec.rs",
+      "qualified_name": "AllowedCommand",
+      "kind": "type",
+      "lineno": 187,
+      "end_lineno": 187,
+      "score": 11.427,
+      "symbol": null
+     },
+     {
+      "rank": 5,
+      "path": "crates/app-server-protocol/src/methods.rs",
+      "qualified_name": "tests.only_initialize_is_allowed_before_initialize",
+      "kind": "function",
+      "lineno": 508,
+      "end_lineno": 516,
+      "score": 10.50525,
+      "symbol": null
+     },
+     {
+      "rank": 6,
+      "path": "docs/c07-desktop.md",
+      "qualified_name": "docs/c07-desktop.md#C07 — Desktop 启动与打包/1. 交付了什么/没有新 crate",
+      "kind": "section",
+      "lineno": 47,
+      "end_lineno": 54,
+      "score": 9.879759,
+      "symbol": null
+     },
+     {
+      "rank": 7,
+      "path": "crates/tools/src/executor.rs",
+      "qualified_name": "ToolExecutorImpl.crate::lsp_tool",
+      "kind": "type",
+      "lineno": 156,
+      "end_lineno": 156,
+      "score": 9.205125,
+      "symbol": null
+     },
+     {
+      "rank": 8,
+      "path": "crates/tools/src/executor.rs",
+      "qualified_name": "crate::web",
+      "kind": "type",
+      "lineno": 384,
+      "end_lineno": 384,
+      "score": 8.905125,
+      "symbol": null
+     },
+     {
+      "rank": 9,
+      "path": "docs/archive/snapshots/ci-stage0.md",
+      "qualified_name": "docs/archive/snapshots/ci-stage0.md#CI 说明/3. 本地复现",
+      "kind": "section",
+      "lineno": 61,
+      "end_lineno": 100,
+      "score": 8.781455,
+      "symbol": null
+     },
+     {
+      "rank": 10,
+      "path": "crates/core/src/session/actor.rs",
+      "qualified_name": "crate::ports",
+      "kind": "type",
+      "lineno": 1148,
+      "end_lineno": 1148,
+      "score": 8.637625,
+      "symbol": null
+     }
+    ]
+   }
+  }
+ }
+}

@@ -265,6 +265,46 @@ def test_specific_section_wins_when_sections_nest() -> None:
     assert result["section_evidence_heading"] == "2.2 Package naming"
 
 
+def test_parent_chunk_is_credited_to_best_ranked_contained_row() -> None:
+    """A parent chunk containing several evidence rows uses the best-ranked one.
+
+    The stage-gate parent (317-354) contains both 7.1 and 7.3. Choosing the
+    tightest overlap credits it to the later, weaker 7.3 row and scales the
+    bonus by 4/38 lines; the parent must instead follow 7.1.
+    """
+    index = build_section_evidence_index(
+        {
+            "evidence": [
+                {
+                    "path": "docs/directory-conventions.md",
+                    "heading": "7.1 stage zero",
+                    "line_start": 319,
+                    "line_end": 332,
+                    "score": 19.0,
+                },
+                {
+                    "path": "docs/directory-conventions.md",
+                    "heading": "7.3 stage two",
+                    "line_start": 337,
+                    "line_end": 340,
+                    "score": 14.0,
+                },
+            ]
+        }
+    )
+    result = resolve_section_evidence_bonus(
+        path="docs/directory-conventions.md",
+        lineno=317,
+        end_lineno=354,
+        section_evidence=index,
+        weight=_WEIGHT,
+    )
+    assert result["section_evidence_heading"] == "7.1 stage zero"
+    assert result["section_evidence_rank_in_path"] == 0
+    assert result["section_evidence_coverage"] == pytest.approx(14 / 38, abs=1e-6)
+    assert result["section_evidence_bonus"] > 0.5
+
+
 def test_bonus_is_deterministic_for_identical_scores() -> None:
     payload = {
         "evidence": [

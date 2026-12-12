@@ -119,6 +119,24 @@ def _covering_section(
             ),
         )
 
+    # A parent chunk that fully contains evidence rows is credited to its
+    # best-ranked contained row. The alternative -- picking the tightest
+    # overlap -- credits the parent with a later, weaker sub-row and scales
+    # the bonus by that sub-row's tiny span, which is why parent sections
+    # lost to their own children on the stage-gate cases. Coverage is still
+    # overlap/chunk-span (see _coverage_ratio), so a whole-document chunk
+    # containing a small section stays heavily diluted.
+    contained = [
+        row
+        for row in rows
+        if lineno <= int(row["line_start"]) and int(row["line_end"]) <= effective_end
+    ]
+    if contained:
+        def _contained_key(row: Mapping[str, Any]) -> tuple[int, int]:
+            return (int(row.get("rank_in_path", 999999)), int(row["line_start"]))
+
+        return min(contained, key=_contained_key)
+
     # No section fully contains the chunk. Fall back to an overlap so a wide
     # chunk still lands on its best section, and pick the tightest one so the
     # choice stays meaningful.
