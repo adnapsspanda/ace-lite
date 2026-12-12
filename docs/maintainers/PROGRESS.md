@@ -1620,3 +1620,14 @@ pytest 3033 passed · 四模式 PASSED · ceilings 7/7
 无（jsonl-tail-policy 真实定义仍未入选，属排序残余）
 ```
 
+
+---
+
+## 2026-12-12 · 第 35 轮（manager2：三道符号未命中只读复核）
+
+```markdown
+## 一句话
+三题同型：文件层均进 top8（writer #1、approval #6、legacy #8），词元交集有效（文件 symbol 分 18.5/5.25/5.0），但目标符号在宽池与 top8 chunks 均被同文件兄弟符号压制（每文件仅 3 chunk 入选）。首次丢失层=文件内 chunk 竞争，非未入池、非交集失效。未试探配额/权重。
+## 门禁
+regression_gate PASSED (refs 19/20 mrr 0.582917) · ceilings 7/7（串行）
+```
