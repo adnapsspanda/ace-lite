@@ -1352,3 +1352,28 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7（三门串行）
 - 后端 mirror_fts5_bm25+python_bm25（融合）；直调单通道名次与真实管线不同口径，不可比，已标注。
 - A 臂 4 词元命中（session/storage/存储/能力），依赖概念桥 storage->存储、capabilities->能力。
 - B 臂缺桥：persistence<->storage 等价、product 无落点；plans 文档 persistence 高频共现压制。
+
+---
+
+## 2026-12-12 · 第 21 轮（manager2：zh-which-directory-each-stage 双层阻断诊断）
+
+```markdown
+## 一句话
+双层阻断，TOKEN_GAP 为主、ROUTING_GAP 为辅：路由层 policy=general，目录 单词触发 code_intent=True 一票否决（plan_quick_strategies_shared.py:168 的 QUERY_CODE_INTENT_MARKERS）；词元层 extract_terms=[]、query_tokens=[]，强开 doc_intent 后 ranked rows=0、目标 7.阶段门 不在任何行。任修一层都无效。
+
+## 指标
+不变（refs 18/20 · section 4/10 · symbol 2/9 · answer 4/10 · mrr 0.490060）
+
+## 提交
+docs + 探针，src/ 与 tests/ 零 diff
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7（三门串行）
+
+## 需要人类决定
+下一步授权：先独立验证词元层（产出非空 CJK 词元后目标能否进前八），再谈路由；两步不得同轮合并
+```
+
+### 两层证据（实跑）
+- 路由：QueryFlags.code_intent=True（逐词：仅 目录 为 True）；policy name=general, docs_enabled=False, reason=policy_disabled；强标记 哪些 与 doc_sync(阶段) 均在，但被 and not code_intent 否决。
+- 词元：extract_terms=[]；强开后 ranked=0；阶段门等中文词均不在 _STOPWORDS，零词元非停用词过滤，而是中文查询未切成可索引词元。
