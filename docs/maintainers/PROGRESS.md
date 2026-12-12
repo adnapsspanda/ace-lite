@@ -1104,3 +1104,43 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7 · 探针自检 OK
 
 ### 下一轮（单任务，先定否决条件）
 只做探针：`min_len=2` 四臂（现状 / 仅查询侧放宽 / 仅 `rs` 白名单 / 放宽+权重降）× regression_gate + known_ceilings，逐条查哪道题被含 `rs` 的 25 个文档抢走。**判据：`lib_rs_rules` 前移 且 零已命中项丢失 且 ceilings 不退化**，三者同时满足才允许改生产代码。
+
+---
+
+## 2026-12-12 · 第 15 轮（manager2：放宽 min_len 救 rs —— 已证伪）
+
+```markdown
+## 一句话
+改动已回滚。第 765 行不是拦 rs 的那一行——真正拦截在第 768 行 add_variants(min_len=3)，改 765 对 24 道查询词表零影响、对两道 lib-rs ceiling 零影响、对回归门零影响。且噪声面实为 194/300(65%)，我上轮的 25/120 错了 7 倍。
+
+## 指标
+不变（refs 18/20 · section 4/10 · symbol 2/9 · answer 4/10 · mrr 0.490060）
+
+## 提交
+docs + 探针，src/ 零改动
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+rs 这条路要推进须先授权「文件名形态识别」方案（见文档第 8 节）
+```
+
+### 四条否决条件逐项实测（改动已应用时）
+
+| 条件 | 实测 |
+| --- | --- |
+| 1 lib_rs 命中/前移 | under_general 0→0、under_doc_intent 1→1，**原地不动** |
+| 2 零已命中项丢失 | gate 逐列完全不变（因为什么都没做） |
+| 3 ceilings 7/7 | 全绿，七项数值逐一相等 |
+| 4 mrr 不下降 | 0.49006→0.49006，未降也未升 |
+
+条件 2/3/4「满足」的真实原因是**改动是 no-op**，不是收益。
+
+### 本轮最重要的两个事实
+
+1. **改错行了。** `rs` 从第 764 行 `re.findall` 就已进入循环，被第 768 行 `add_variants(raw, min_len=3)` → `add_token` 的 `len(token) < min_len` 丢掉。只改 765 是空转。要测 `rs` 必须同时改 768（两处改动 + 全局语义变更），超授权。
+2. **噪声面修正。** 上轮 25/120 的统计错了：只扫了 docs/+skills/、漏了 .agents/ 与 crates/，还混进了 artifacts/ 里我们自己的探针。冷语料实测 **169/300 独立词、194/300 按 token 语义**（token 更高，因为 code_tokens 会从 `crates/foo.rs` 路径里切出 rs）。
+
+### 附带发现
+`test_refs_lazy_materialization_beats_snippet_path_for_top_level_symbols` 是负载敏感 flaky：带改动跑全量失败 1 例，单独跑恒过，回滚后全量 3025 passed。与本次改动无因果（改动对词表零影响）。按「不得删测试」未动它。
