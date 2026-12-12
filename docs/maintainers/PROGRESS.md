@@ -1433,3 +1433,22 @@ RRF score 掩盖问题仍挂起：拆掉会使 mrr 0.490060 -> 0.456726，待决
 ## 门禁
 pytest 3025 passed · GATE PASSED (zh 4/5) · ceilings 7/7（三门串行）
 ```
+
+---
+
+## 2026-12-12 · 第 25 轮（lead 综合：脚手架词元掩盖中文内容词）
+
+```markdown
+## 一句话
+zh-how 诊断出第三种词元形态：脚手架词非空但中文内容词零交集。触发条件由 terms 为空改为 ASCII 无产出，内容词恢复。
+
+## 指标
+不变（refs 18/20 · mrr 0.490060；zh 4/5；para neither=2）
+
+## 门禁
+pytest 3026 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无（zh-how 目标投递仍未命中，属排序层问题，与配额无关）
+```
+

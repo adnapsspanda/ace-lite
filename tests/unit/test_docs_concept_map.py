@@ -74,6 +74,26 @@ def test_empty_input_is_safe() -> None:
     assert cjk_tokens("") == []
 
 
+def test_chinese_query_terms_include_content_words() -> None:
+    """Query-side CJK: the ASCII tokenizer alone yields nothing for Chinese.
+
+    Locks the narrow trigger (only when the ASCII pass found no tokens). The
+    counter-case matters as much as the positive: a query that already has
+    ASCII terms must not gain CJK bigrams, because appending them diluted a
+    working Chinese query on the frozen set (zh 3/5 -> 2/5).
+    """
+    from ace_lite.index_stage.terms import extract_terms
+
+    terms = [str(t) for t in extract_terms(query="文档通道如何加载章节", memory_stage={})]
+    for expected in ("文档", "通道", "加载", "章节"):
+        assert expected in terms, f"{expected!r} missing from {terms}"
+    assert "workflow" in terms  # scaffold expansion still present
+
+    mixed = [str(t) for t in extract_terms(query="工作区里有什么 crate", memory_stage={})]
+    assert "工作" not in mixed
+    assert "crate" in mixed
+
+
 # --- concept map shape -----------------------------------------------------
 
 def test_mapping_version_is_declared() -> None:

@@ -774,9 +774,12 @@ def extract_terms(
     # otherwise reaches the rankers with no terms at all (measured: the whole
     # Chinese query "每个阶段哪些目录被允许存在" extracted []). Reuse the
     # bigram helper the docs channel already uses for section headings.
-    # Only when nothing else was extracted: appending CJK bigrams to a query
-    # that already has ASCII terms dilutes its signal (measured: zh 3/5 -> 2/5).
-    if not terms:
+    # Trigger only when the ASCII tokenizer found nothing: if the question has
+    # real ASCII terms they carry the signal, and appending CJK bigrams dilutes
+    # it (measured: zh 3/5 -> 2/5). Compound expansions alone do not count --
+    # "文档通道如何加载章节" has no ASCII tokens, and its scaffold terms
+    # (workflow/mechanism/overview) share zero tokens with the target document.
+    if not terms or not query_tokens:
         for cjk_token in _cjk_tokens(query_lower):
             if len(terms) >= max_terms:
                 break

@@ -104,6 +104,25 @@ FAILED test_chinese_guard_contrast_pair
 2. **"无条件补信号"在 CJK 侧和英文侧是同一个错误**：低信息信号（停用词、bigram）会**拉平区分度**。注入前先问：这个查询现在靠什么工作，会不会被稀释。
 3. **删标记要验证守卫没被连带拆掉**：`文件/函数` 类定位问句仍须保持 `general`，已用对照问句锁定。
 
+## 5b. 第三题补记：脚手架词元不能冒充内容词元
+
+`zh-how-does-docs-channel-load`（「文档通道如何加载章节」）的诊断（第 24 轮）定位了同一词元层的一个更隐蔽形态：
+
+```text
+extract_terms = ['docs_channel','docs_channel.py','docs/','workflow','mechanism','overview']
+```
+
+非空，但全部是复合短语表的英文脚手架词；中文内容词（文档/通道/加载/章节）一个没进来，与目标文件**零交集**。目标不在 `doc_path_scores` 表内，**不是配额（4）截断**，与 `reuse-crate-count[B]` 不同型。
+
+此前 CJK 注入只在 `terms` 完全为空时触发，该查询有脚手架词元，故被跳过。收窄条件改为「ASCII tokenizer 未产出词元」（`not query_tokens`），脚手架词保留、内容词补入：
+
+```text
+文档通道如何加载章节 -> [...脚手架..., '文档','通道','加载','章节', 全串]
+工作区里有什么 crate  -> 词元不变（已有 ASCII）
+```
+
+真实管线四模式门复验全绿（`zh 4/5` 不变），`3026 passed`。新增回归断言同时锁住正例（内容词须在）与反例（已有 ASCII 时不注入）。**教训：以「terms 是否为空」判触发会漏掉被脚手架填满的查询；应以 tokenizer 是否产出为准。**
+
 ## 6. 交付物
 
 - 生产改动：`src/ace_lite/index_stage/terms.py`（CJK 词元，空时触发）、`src/ace_lite/plan_quick_strategies_shared.py`（移除 `目录` 代码标记）
