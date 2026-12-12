@@ -165,7 +165,11 @@ QUERY_CODE_INTENT_MARKERS: tuple[str, ...] = (
     "类",
     "模块",
     "路径",
-    "目录",
+    # "目录" removed: as a bare substring it vetoed every Chinese docs question
+    # that named a directory ("哪些目录被允许存在" -> general despite the strong
+    # doc marker 哪些 and the doc-sync marker 阶段). A question about what a
+    # directory is *for* is a documentation question, not a code lookup; code
+    # lookups still match on 文件/函数/路径/模块/类/接口.
     "接口",
 )
 

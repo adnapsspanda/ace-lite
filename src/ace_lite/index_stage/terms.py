@@ -6,6 +6,7 @@ import os
 import re
 from typing import Any
 
+from ace_lite.index_stage.docs_channel_loading import cjk_tokens as _cjk_tokens
 from ace_lite.scoring_config import EXTRACT_TERMS_MAX
 from ace_lite.text_tokens import code_tokens
 
@@ -768,6 +769,18 @@ def extract_terms(
         add_variants(raw, min_len=3)
         if len(terms) >= max_terms:
             break
+
+    # CJK text is invisible to the ASCII regex above, so a Chinese question
+    # otherwise reaches the rankers with no terms at all (measured: the whole
+    # Chinese query "每个阶段哪些目录被允许存在" extracted []). Reuse the
+    # bigram helper the docs channel already uses for section headings.
+    # Only when nothing else was extracted: appending CJK bigrams to a query
+    # that already has ASCII terms dilutes its signal (measured: zh 3/5 -> 2/5).
+    if not terms:
+        for cjk_token in _cjk_tokens(query_lower):
+            if len(terms) >= max_terms:
+                break
+            add_token(cjk_token, min_len=2)
 
     if expansion_enabled and len(terms) < max_terms:
         # Provide stable "directory-ish" hints for repo-internal keywords so

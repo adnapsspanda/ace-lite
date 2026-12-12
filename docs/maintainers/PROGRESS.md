@@ -1377,3 +1377,30 @@ pytest 3025 passed · 四模式 PASSED · ceilings 7/7（三门串行）
 ### 两层证据（实跑）
 - 路由：QueryFlags.code_intent=True（逐词：仅 目录 为 True）；policy name=general, docs_enabled=False, reason=policy_disabled；强标记 哪些 与 doc_sync(阶段) 均在，但被 and not code_intent 否决。
 - 词元：extract_terms=[]；强开后 ranked=0；阶段门等中文词均不在 _STOPWORDS，零词元非停用词过滤，而是中文查询未切成可索引词元。
+
+---
+
+## 2026-12-12 · 第 22 轮（lead 综合：zh 双层阻断双修复）
+
+```markdown
+## 一句话
+「每个阶段哪些目录被允许存在」两层分开修：词元层补 CJK（仅空时触发）、路由层删「目录」代码标记。文档通道由关变开。
+
+## 指标
+不变（refs 18/20 · mrr 0.490060；zh 3/5；para neither=2）
+
+## 门禁
+pytest 3024 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 词元层教训（本轮新增）
+第一版无条件追加 CJK bigram 被 zh 门否决（3/5->2/5，`zh-what-crates-exist` 丢命中），
+与停用词污染同构：低信息信号拉平区分度。收窄为「terms 为空才补」后全绿。
+强制 doc_intent 下目标文档排前 3，定位词元层缺口真实存在。
+
+### 路由层
+删 `目录` 后该查询 general->doc_intent；`在哪个文件里定义了这个函数` 仍 general（守卫完好）。
+

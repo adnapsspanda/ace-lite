@@ -15,9 +15,12 @@ therefore the only thing pinning the behaviour.
 
 Two guards must keep winning, and both are asserted below:
 
-  * `code_intent` outranks question words by design. `目录` and `文件` are code
-    words, so "哪些目录...被允许存在" correctly stays `general`. That is the same
-    designed behaviour as `lib.rs` pulling an English question to `general`.
+  * `code_intent` outranks question words by design. `文件` is a code word, so
+    "哪个文件定义了阶段门" correctly stays `general`. Note `目录` is deliberately
+    *not* in the code markers: as a bare substring it vetoed every Chinese docs
+    question that named a directory ("每个阶段哪些目录被允许存在" fell to `general`
+    despite the strong markers 哪些/阶段). That is the same probe/measure lesson
+    as the English `lib.rs` case, except there the marker was a filename.
   * bugfix and definition-lookup questions keep their routes.
 
 `什么` is a substring of `为什么`, so the why-family is asserted explicitly: if the
@@ -92,25 +95,31 @@ def test_chinese_how_and_why_still_route_to_docs(query: str) -> None:
 @pytest.mark.parametrize(
     "query",
     (
-        "哪些目录在每个阶段被允许存在",
         "哪个文件定义了阶段门",
     ),
 )
 def test_chinese_code_words_outrank_the_question_word(query: str) -> None:
-    """`目录` / `文件` are code-intent words and must keep winning.
+    """`文件` is a code-intent word and must keep winning.
 
     This is designed behaviour, not a miss: the same question with a neutral
     synonym routes to docs, which proves the guard -- not a missing marker --
-    is what decides.
+    is what decides. `目录` was removed from the code markers (see module
+    docstring); a question about what a directory is *for* is a docs question.
     """
     assert QueryFlags.from_query(query).code_intent is True
     assert _route(query) == "general"
 
 
-def test_chinese_guard_contrast_pair() -> None:
-    """Swapping the code word for a neutral one flips the route."""
-    assert _route("哪些目录在每个阶段被允许存在") == "general"
-    assert _route("哪些限制在每个阶段被允许存在") == "doc_intent"
+def test_chinese_directory_question_routes_to_docs() -> None:
+    """Named in the measured double-block case.
+
+    "每个阶段哪些目录被允许存在" carries both a strong marker (哪些) and a
+    doc-sync marker (阶段), yet fell to general because the substring 目录
+    tripped code_intent. With 目录 out of the code markers it routes to docs,
+    while a genuine locator question about a file stays general.
+    """
+    assert _route("每个阶段哪些目录被允许存在") == "doc_intent"
+    assert _route("哪个文件定义了阶段门") == "general"
 
 
 @pytest.mark.parametrize(
