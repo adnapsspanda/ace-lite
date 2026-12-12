@@ -1144,3 +1144,31 @@ rs 这条路要推进须先授权「文件名形态识别」方案（见文档�
 
 ### 附带发现
 `test_refs_lazy_materialization_beats_snippet_path_for_top_level_symbols` 是负载敏感 flaky：带改动跑全量失败 1 例，单独跑恒过，回滚后全量 3025 passed。与本次改动无因果（改动对词表零影响）。按「不得删测试」未动它。
+
+---
+
+## 2026-12-12 · 第 16 轮（lead：`rs` 两条修法均 no-op，封路）
+
+```markdown
+## 一句话
+验证 `rs` 的两条修法：放宽 min_len（真拦截点在第 768 行，改 765 无效）与文件名整段片段（lib.rs 进去了但指标零变化）。均回滚，记为不可推进。
+
+## 指标
+不变（refs 18/20 · mrr 0.490060 · ceilings 7/7）
+
+## 门禁
+pytest 3025 passed · 四模式 PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 关键事实
+- `rs` 在 ascii 分词阶段已存在，被第 768 行 `add_variants(min_len=3)` 丢弃（非第 765 行）
+- 方案 B（文件名整段）：`lib.rs` 成功进词元表，但 `doc-lib-rs-rules` 名次 0→0、1→1 原地不动
+- 该题真实缺口是**路由 + source 门控**，词元层补什么都到不了那里
+- 噪声面实测：md 300 份中 169 份（56%）含独立 `rs`；按 code_tokens 语义 194 份（65%）
+
+### 判据洞见（值得复用）
+**截断产物永远是前缀，前缀永远是子串。** `crat in crates`、`nam in named` 全 True —— 所以子串型检查对截断类缺陷结构性失效，必须用**边界对齐**。
+
