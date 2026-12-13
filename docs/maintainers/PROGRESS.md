@@ -1750,3 +1750,53 @@ benchmark 层：同一窗口 recall_at_k=1.0 而 ae_at_k=0.0（区分度恢复�
 ### 一处更正
 评审说「run_plan 显式指定 Python 根仍返回 repo_id=dsh-rust」——当前代码不复现（root/repo 均正确回显）。该读数应来自 MCP 服务端默认配置。
 
+---
+
+## 2026-12-13 · 每日检查（工作树干净，三门全绿，无进展）
+
+```markdown
+## 一句话
+每日检查：工作树干净、三门全绿、水位与 12-12 末节逐位一致。无未提交改动可判，无进展。
+
+## 指标
+refs 19/20 · section 5/10 · symbol 2/9 · answer 5/10 · mrr 0.582917
+snippet 19/20 · 5/10 · 2/9 · 4/10 · 0.582917
+zh 4/5 · para 2/11（neither=1）
+
+## 提交
+无（本轮只读检查，src/ 与 tests/ 零 diff）
+
+## 门禁
+pytest 3037 passed / 5 skipped（实跑）· gate PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 实测（不采信日志）
+
+```text
+HEAD 7edbf52 · 工作树干净
+pytest   3037 passed, 5 skipped (182.58s)
+gate     refs 19/20 5/10 2/9 5/10 mrr=0.582917 · snippet 4/10 · zh 4/5 · para neither=1
+ceilings 7/7 all recorded ceilings still hold
+```
+
+### 与 12-12 末节的差异
+
+无。file 19、section 5、answer 5、mrr 0.582917 均与第 34–36 轮记录逐位吻合；
+ceilings 七项全对（含 `symbol_cases_with_zero_token_overlap` 3 = 3）。
+
+**上一轮（12-12 第 10 轮）回滚的词干化补丁没有被重新引入**——工作树干净，符号层上限仍为 3。
+
+### 剩余缺口（沿用既有分层，未新增判断）
+
+`layout` / `inventory` / `dependency` / `stage-gate` 四道章节题与符号 6 项的语义鸿沟、
+`reuse-crate-count` 章节竞争，均已在第 34 轮归档为「纯词法不可推进」。
+`para neither=1` 亦为同一深层缺口。按 CHARTER 不再重复试探。
+
+### 结论
+
+**无进展，且这是正确结果。** 本轮唯一动作是确认「上次回滚没有回弹、水位没有漂移」。
+若要继续推进，需人类决定是否引入外部语义后端——这条已在第 9 轮前反复列为待批项。
+
