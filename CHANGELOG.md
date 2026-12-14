@@ -8,24 +8,36 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [0.4.0] - 2026-12-14
 
-First release since 0.3.92. The intervening 108 commits are dominated by
-Chinese/CJK retrieval support and a retrieval regression gate that can
-actually fail -- two areas 0.3.92 could not handle at all.
+First release since 0.3.91. (0.3.92 was bumped in the tree but never tagged
+or published, so PyPI users upgrade from 0.3.91.) The 108 commits since then
+are dominated by Chinese/CJK retrieval support.
+
+Two internal-only artifacts are called out below rather than presented as
+shipped features: the replay gate and the v2 case set live under
+`artifacts/doc_retrieval_replay/`, are not packaged (`packages.find.where =
+["src"]`), and are not wired into CI. They are described here because they
+are the evidence behind the ranking fixes, not because `pip install` delivers
+them.
 
 ### Added
 
 - **Chinese (CJK) retrieval.** CJK bigrams are indexed into FTS5, Chinese
   sections are indexed as first-class targets, and English query concepts
   bridge to Chinese document sections. Queries no longer arrive tokenless.
-- **Retrieval regression gate with four separated scoring columns**
-  (`file_hit` / `section_hit` / `symbol_hit` / `answer_visible`) instead of a
-  single saturating `recall_hit`, so a regression can be detected at all.
-- **`AE@k` (all-evidence-at-k)** metric, so a case set can report incomplete
+- **`AE@k` (all-evidence-at-k)** metric in the shipped benchmark
+  (`report_metrics.py`, `summaries.py`), so a case set can report incomplete
   evidence instead of scoring a partial hit as a full pass.
-- Symbol identity is now qualified name plus kind; added a multi-document v2
-  case set.
 - `indexer`: read `.gitignore` in addition to `.aceignore`.
 - `plugins`: isolate hook failures instead of aborting the whole run.
+
+### Changed
+
+- **`--memory-primary` now defaults to `none`** (was `mcp`). Callers relying
+  on the previous implicit mcp/rest attempt must pass the flag explicitly.
+- **MCP rejects undeclared tool arguments** instead of silently ignoring them.
+  Existing callers that pass extra keys will now get an error rather than a
+  successful no-op.
+- A filename the query names verbatim now matches.
 
 ### Fixed
 
@@ -48,9 +60,15 @@ actually fail -- two areas 0.3.92 could not handle at all.
 - A document section is scored on its own evidence, not its file's.
 - A paraphrase pair that fails both ways is no longer counted as a pass.
 
-### Changed
+### Internal (not part of the shipped package)
 
-- A filename the query names verbatim now matches.
+- Replay gate with four separated scoring columns (`file_hit` / `section_hit`
+  / `symbol_hit` / `answer_visible`) under `artifacts/doc_retrieval_replay/`.
+  It is the measurement instrument behind the fixes above; it is not packaged
+  and not run by CI. The shipped benchmark still uses `recall_hit`
+  (`benchmark/case_evaluation_row.py`).
+- Multi-document v2 case set and qualified-name-plus-kind symbol identity,
+  same location and same caveat.
 
 ## [0.3.92] - 2026-04-18
 
