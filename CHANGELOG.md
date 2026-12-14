@@ -6,6 +6,52 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
+First release since 0.3.92. The intervening 108 commits are dominated by
+Chinese/CJK retrieval support and a retrieval regression gate that can
+actually fail -- two areas 0.3.92 could not handle at all.
+
+### Added
+
+- **Chinese (CJK) retrieval.** CJK bigrams are indexed into FTS5, Chinese
+  sections are indexed as first-class targets, and English query concepts
+  bridge to Chinese document sections. Queries no longer arrive tokenless.
+- **Retrieval regression gate with four separated scoring columns**
+  (`file_hit` / `section_hit` / `symbol_hit` / `answer_visible`) instead of a
+  single saturating `recall_hit`, so a regression can be detected at all.
+- **`AE@k` (all-evidence-at-k)** metric, so a case set can report incomplete
+  evidence instead of scoring a partial hit as a full pass.
+- Symbol identity is now qualified name plus kind; added a multi-document v2
+  case set.
+- `indexer`: read `.gitignore` in addition to `.aceignore`.
+- `plugins`: isolate hook failures instead of aborting the whole run.
+
+### Fixed
+
+- **CJK/Chinese ranking defects** (largest cluster): Chinese content words no
+  longer dropped when scaffold expansions fill the term list; Chinese
+  what/which question words added; the docs channel no longer finds the answer
+  and then discards it on quota; docs injection no longer dropped when the
+  code pool is empty.
+- **Stemming defects**: `-ses` plurals and `-sis`/`-tus` singulars were both
+  stemmed wrong; silent-e and `-y` stems restored; the stemmer was truncating
+  real words into non-words.
+- **Stopword table** was missing 47 words that reached the code rankers; BM25
+  no longer ranks `in`/`the` above content words.
+- **Rank fusion**: the two BM25 backends are fused instead of one being picked
+  and the other case lost; backend scores stay intact through rank fusion;
+  fused evidence order is preserved in section bonuses.
+- Parent chunks are credited to their best-ranked contained evidence row.
+- Symbol names match on token boundaries; parsers no longer emit type
+  references as type symbols.
+- A document section is scored on its own evidence, not its file's.
+- A paraphrase pair that fails both ways is no longer counted as a pass.
+
+### Changed
+
+- A filename the query names verbatim now matches.
+
 ## [0.3.92] - 2026-04-18
 
 ### Added
