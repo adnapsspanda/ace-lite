@@ -18,10 +18,6 @@ Both are covered below, because fixing either alone changes nothing observable.
 
 from __future__ import annotations
 
-from pathlib import Path
-
-import pytest
-
 from ace_lite.index_stage.docs_channel_hints import extract_code_hints
 from ace_lite.plan_quick import (
     _best_doc_path_from_doc_pool,

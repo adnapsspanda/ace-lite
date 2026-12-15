@@ -58,6 +58,7 @@ def test_composite_name_from_query_words_scores_better_than_a_field() -> None:
     function_score = _symbol_score(
         qualified_name="reap_child", name="reap_child", terms=MCP_TERMS
     )
+    assert field_score > 0.0
     assert function_score > 0.0
     # Before the fix this was 1.4 vs 3.9, i.e. the field won.
     assert function_score >= 2.0, (

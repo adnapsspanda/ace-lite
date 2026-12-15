@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from time import perf_counter
 from typing import Any, cast
 
-from ace_lite.scoring_config import SCIP_BASE_WEIGHT, resolve_chunk_scoring_config
 from ace_lite.index_stage.policy import resolve_section_evidence_weight
+from ace_lite.scoring_config import SCIP_BASE_WEIGHT, resolve_chunk_scoring_config
 
 
 @dataclass(frozen=True, slots=True)

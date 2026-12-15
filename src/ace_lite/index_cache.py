@@ -669,7 +669,7 @@ def _aceignore_state_matches(*, cache: dict[str, Any], current: dict[str, Any]) 
 
     cached_state = _normalize_aceignore_state(cached_ignore)
     current_state = _normalize_aceignore_state(current.get("aceignore"))
-    return (
+    return bool(
         cached_state["present"] == current_state["present"]
         and cached_state["mtime_ns"] == current_state["mtime_ns"]
         and cached_state["size_bytes"] == current_state["size_bytes"]

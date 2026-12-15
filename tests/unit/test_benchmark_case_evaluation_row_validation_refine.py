@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from typing import Any, cast
 
-from tests.unit.test_benchmark_case_evaluation_row import _base_row_kwargs
-
 from ace_lite.benchmark.case_evaluation_row import build_case_evaluation_row
+from tests.unit.test_benchmark_case_evaluation_row import _base_row_kwargs
 
 
 def test_build_case_evaluation_row_tracks_validation_findings_refine_fields() -> None:

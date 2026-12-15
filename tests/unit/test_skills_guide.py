@@ -4,7 +4,6 @@ from pathlib import Path
 
 from ace_lite.skills import build_skill_manifest
 
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 

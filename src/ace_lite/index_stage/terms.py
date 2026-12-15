@@ -225,11 +225,11 @@ def extract_terms(
                             # missing letter is "e", not a CVC restoration.
                             if last == "u" and token.endswith(("gued", "qued")):
                                 restore_e = True
-                        elif last not in "aeiouwx" + "y":
-                            if second in "aeiou" and third_ok:
-                                restore_e = True
-                            elif token.endswith(("ced", "ged")) and len(stemmed) >= 4:
-                                restore_e = True
+                        elif last not in "aeiouwx" + "y" and (
+                            (second in "aeiou" and third_ok)
+                            or (token.endswith(("ced", "ged")) and len(stemmed) >= 4)
+                        ):
+                            restore_e = True
                 if restore_e:
                     stemmed += "e"
                 return stemmed

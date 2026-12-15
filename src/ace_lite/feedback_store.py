@@ -639,9 +639,9 @@ class SelectionFeedbackStore:
             position = int(event.get("position") or 0)
             if position > 0:
                 bucket["positions"].append(position)
-            event_terms = _normalize_terms(event.get("terms"))
+            event_term_list = _normalize_terms(event.get("terms"))
             matched_terms = (
-                sorted(term for term in query_terms_norm if term in event_terms)
+                sorted(term for term in query_terms_norm if term in event_term_list)
                 if query_terms_norm
                 else []
             )

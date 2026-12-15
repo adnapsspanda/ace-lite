@@ -6,9 +6,9 @@ outputs: memory, index, repomap, augment, and skills.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from pathlib import Path
-import re
 from typing import Any
 
 from ace_lite.chunking.skeleton import summarize_chunk_contract
@@ -170,9 +170,8 @@ def _expected_memory_scope(
     memory_stage: dict[str, Any],
 ) -> tuple[str | None, str | None]:
     expected_repo = _normalize_scope_token(repo) or None
-    namespace_payload = (
-        memory_stage.get("namespace") if isinstance(memory_stage.get("namespace"), dict) else {}
-    )
+    namespace_raw = memory_stage.get("namespace")
+    namespace_payload: dict[str, Any] = namespace_raw if isinstance(namespace_raw, dict) else {}
     expected_namespace = _normalize_namespace(
         namespace_payload.get("container_tag_effective")
         or namespace_payload.get("container_tag_requested")
@@ -223,10 +222,9 @@ def _build_constraints(
         repo_scope_match = hit.get("repo_scope_match")
         if not isinstance(repo_scope_match, bool):
             repo_hints = _collect_repo_hints(metadata=metadata, source_kind=source_kind)
-            if expected_repo and repo_hints:
-                repo_scope_match = expected_repo in repo_hints
-            else:
-                repo_scope_match = None
+            repo_scope_match = (
+                expected_repo in repo_hints if expected_repo and repo_hints else None
+            )
         exclusion_reason = str(hit.get("constraint_exclusion_reason") or "").strip()
         if not exclusion_reason:
             if namespace_scope_match is False:

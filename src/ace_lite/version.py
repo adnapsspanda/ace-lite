@@ -198,7 +198,7 @@ def _fetch_latest_pypi_release(
     payload: dict[str, object]
     url = f"https://pypi.org/pypi/{dist_name}/json"
     try:
-        with urlopen(url, timeout=max(0.1, float(timeout_seconds))) as response:
+        with urlopen(url, timeout=max(0.1, float(timeout_seconds))) as response:  # nosec B310
             data = json.loads(response.read().decode("utf-8"))
         info = data.get("info") if isinstance(data, dict) else None
         latest_version = str((info or {}).get("version") or "").strip()

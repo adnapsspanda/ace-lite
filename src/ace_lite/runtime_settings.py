@@ -20,11 +20,11 @@ from ace_lite.cli_app.config_resolve_defaults import (
 from ace_lite.config import DEFAULT_CONFIG_FILE, resolve_repo_identity
 from ace_lite.config_models import validate_cli_config
 from ace_lite.config_pack import load_config_pack
-from ace_lite.parsers.languages import DEFAULT_LANGUAGE_PROFILE as DEFAULT_LANGUAGE_PROFILE_TUPLE
 from ace_lite.config_runtime_projection import (
     dump_orchestrator_runtime_projection,
     dump_runtime_boundary_projection,
 )
+from ace_lite.parsers.languages import DEFAULT_LANGUAGE_PROFILE as DEFAULT_LANGUAGE_PROFILE_TUPLE
 from ace_lite.runtime_profiles import RUNTIME_PROFILE_NAMES, get_runtime_profile
 from ace_lite.runtime_settings_projection import (
     _MISSING,

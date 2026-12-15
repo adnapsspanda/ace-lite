@@ -303,7 +303,7 @@ class IssueReportStore:
                     resolution_note=excluded.resolution_note,
                     created_at=excluded.created_at,
                     updated_at=excluded.updated_at
-                """,
+                """,  # nosec B608
                 (
                     normalized.issue_id,
                     normalized.title,
@@ -340,7 +340,7 @@ class IssueReportStore:
         conn = self._connect()
         try:
             row = conn.execute(
-                f"SELECT * FROM {ISSUE_REPORTS_TABLE} WHERE issue_id = ?",
+                f"SELECT * FROM {ISSUE_REPORTS_TABLE} WHERE issue_id = ?",  # nosec B608
                 (normalized_issue_id,),
             ).fetchone()
             return self._row_to_report(row) if row is not None else None
@@ -420,7 +420,7 @@ class IssueReportStore:
         conn = self._connect()
         try:
             rows = conn.execute(
-                f"SELECT * FROM {ISSUE_REPORTS_TABLE} "
+                f"SELECT * FROM {ISSUE_REPORTS_TABLE} "  # nosec B608
                 f"{where_sql} "
                 "ORDER BY occurred_at DESC, issue_id DESC LIMIT ?",
                 tuple(params),
@@ -456,7 +456,7 @@ class IssueReportStore:
                 FROM {ISSUE_REPORTS_TABLE}
                 {where_sql}
                 GROUP BY status
-                """,
+                """,  # nosec B608
                 tuple(params),
             ).fetchall()
             category_rows = conn.execute(
@@ -466,7 +466,7 @@ class IssueReportStore:
                 {where_sql}
                 GROUP BY category
                 ORDER BY report_count DESC, category ASC
-                """,
+                """,  # nosec B608
                 tuple(params),
             ).fetchall()
         finally:

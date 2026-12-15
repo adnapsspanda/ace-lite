@@ -30,8 +30,6 @@ import json
 import sys
 from pathlib import Path
 
-import pytest
-
 ARTIFACTS = Path(__file__).resolve().parents[2] / "artifacts" / "doc_retrieval_replay"
 sys.path.insert(0, str(ARTIFACTS))
 
@@ -121,8 +119,8 @@ def test_neither_is_not_counted_as_success() -> None:
     and "both phrasings missed" both counted as passing -- 2 both + 4 neither
     added up to the reported 6/11. The judged column is now "both delivered".
     """
+    import run_paraphrase_cases as rpc
     from cases_v2 import PARAPHRASE_QUERIES  # noqa: F401
-    import run_paraphrase_cases as rpc  # noqa: F401
 
     # The four classes must exist as distinct labels in the runner's output.
     source = Path(rpc.__file__).read_text(encoding="utf-8")

@@ -3,8 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from ace_lite.dev_feedback_store import DevFeedbackStore
-from ace_lite.feedback_store import SelectionFeedbackStore
 from ace_lite.feedback_observation_summary import build_feedback_observation_overview
+from ace_lite.feedback_store import SelectionFeedbackStore
 from ace_lite.preference_capture_store import DurablePreferenceCaptureStore
 
 

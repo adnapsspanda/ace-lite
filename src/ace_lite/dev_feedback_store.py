@@ -322,7 +322,7 @@ class DevFeedbackStore:
                     created_at=excluded.created_at,
                     updated_at=excluded.updated_at,
                     resolved_at=excluded.resolved_at
-                """,
+                """,  # nosec B608
                 (
                     normalized.issue_id,
                     normalized.title,
@@ -366,7 +366,7 @@ class DevFeedbackStore:
                     related_invocation_id=excluded.related_invocation_id,
                     resolution_note=excluded.resolution_note,
                     created_at=excluded.created_at
-                """,
+                """,  # nosec B608
                 (
                     normalized.fix_id,
                     normalized.issue_id,
@@ -393,7 +393,7 @@ class DevFeedbackStore:
         conn = self._connect()
         try:
             row = conn.execute(
-                f"SELECT * FROM {DEV_ISSUES_TABLE} WHERE issue_id = ?",
+                f"SELECT * FROM {DEV_ISSUES_TABLE} WHERE issue_id = ?",  # nosec B608
                 (normalized_issue_id,),
             ).fetchone()
             return self._row_to_issue(row) if row is not None else None
@@ -407,7 +407,7 @@ class DevFeedbackStore:
         conn = self._connect()
         try:
             row = conn.execute(
-                f"SELECT * FROM {DEV_FIXES_TABLE} WHERE fix_id = ?",
+                f"SELECT * FROM {DEV_FIXES_TABLE} WHERE fix_id = ?",  # nosec B608
                 (normalized_fix_id,),
             ).fetchone()
             return self._row_to_fix(row) if row is not None else None
@@ -507,7 +507,7 @@ class DevFeedbackStore:
                 FROM {DEV_ISSUES_TABLE}
                 {issue_where_sql}
                 GROUP BY reason_code, status
-                """,
+                """,  # nosec B608
                 tuple(issue_params),
             ).fetchall()
             fix_rows = conn.execute(
@@ -516,7 +516,7 @@ class DevFeedbackStore:
                 FROM {DEV_FIXES_TABLE}
                 {fix_where_sql}
                 GROUP BY reason_code
-                """,
+                """,  # nosec B608
                 tuple(fix_params),
             ).fetchall()
             issue_detail_rows = conn.execute(
@@ -524,7 +524,7 @@ class DevFeedbackStore:
                 SELECT issue_id, reason_code, status, created_at, updated_at, resolved_at
                 FROM {DEV_ISSUES_TABLE}
                 {issue_where_sql}
-                """,
+                """,  # nosec B608
                 tuple(issue_params),
             ).fetchall()
             fix_detail_rows = conn.execute(
@@ -532,7 +532,7 @@ class DevFeedbackStore:
                 SELECT issue_id, reason_code, created_at
                 FROM {DEV_FIXES_TABLE}
                 {fix_where_sql}
-                """,
+                """,  # nosec B608
                 tuple(fix_params),
             ).fetchall()
         finally:

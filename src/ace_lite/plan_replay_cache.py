@@ -160,7 +160,7 @@ def store_cached_plan(
                 or "source_plan"
             ),
             trust_class=str(normalized_meta.get("trust_class") or "exact"),
-            write_token="plan_replay",
+            write_token="plan_replay",  # nosec B106
         )
         _write_cache_payload(
             cache_path=cache_path,
@@ -173,7 +173,7 @@ def store_cached_plan(
             },
         )
         return True
-    except Exception:
+    except Exception:  # nosec B110
         pass
 
     existing = _load_cache_payload(cache_path=cache_path, schema_version=_SCHEMA_VERSION)

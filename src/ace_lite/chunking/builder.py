@@ -284,7 +284,7 @@ def _build_symbol_label_lookup(
                 continue
             try:
                 lineno = int(symbol.get("lineno") or 0)
-            except Exception:
+            except Exception:  # nosec B112
                 continue
             if lineno <= 0:
                 continue

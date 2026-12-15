@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 from typing import Any
 
-from ace_lite.config import find_git_root
 from ace_lite.cli_app.runtime_stats_data_support import (
     load_runtime_dev_feedback_summary,
     load_runtime_feedback_observation_overview,
@@ -30,6 +29,7 @@ from ace_lite.cli_app.runtime_status_health_support import (
     build_runtime_degraded_services,
     build_runtime_service_health,
 )
+from ace_lite.config import find_git_root
 from ace_lite.runtime_paths import DEFAULT_USER_RUNTIME_DB_PATH, resolve_user_runtime_db_path
 from ace_lite.runtime_stats_schema import (
     RUNTIME_STATS_DOCTOR_EVENT_CLASS,
@@ -269,12 +269,12 @@ def build_runtime_status_snapshot(
     memory_channels_disabled_fn: Any,
     memory_config_recommendations_fn: Any,
 ) -> dict[str, Any]:
+    from ace_lite.cli_app.runtime_doctor_support import build_runtime_version_sync_payload
     from ace_lite.cli_app.runtime_settings_support import (
         build_runtime_settings_governance_payload,
         evaluate_runtime_memory_state,
         resolve_effective_runtime_skills_dir,
     )
-    from ace_lite.cli_app.runtime_doctor_support import build_runtime_version_sync_payload
 
     resolved = bundle["resolved"]
     stats_tags = (

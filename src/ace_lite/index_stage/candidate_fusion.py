@@ -76,7 +76,7 @@ def _candidate_granularity_score(entry: dict[str, Any]) -> float:
     try:
         if explicit_symbol_count is not None:
             return max(0.0, float(explicit_symbol_count or 0.0))
-    except Exception:
+    except Exception:  # nosec B110
         pass
 
     classes_raw = entry.get("classes")

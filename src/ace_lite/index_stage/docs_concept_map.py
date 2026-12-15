@@ -3,7 +3,7 @@
 Why this exists: the section index now carries CJK bigrams, so a Chinese section
 is matchable -- but only if the query brings Chinese tokens. An English question
 ("which directory is allowed at each stage") shares no token with
-"阶段门：目录何时允许存在" until the concepts are mapped.
+"阶段门:目录何时允许存在" until the concepts are mapped.
 
 Rules this data obeys (plan D4, and enforced by a guard test):
 

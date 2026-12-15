@@ -65,12 +65,6 @@ from ace_lite.index_stage.docs_channel_loading import (
 from ace_lite.index_stage.docs_channel_ranking import (
     build_fts5_query as _ranking_build_fts5_query,
 )
-from ace_lite.index_stage.docs_concept_map import (
-    MAPPING_VERSION as _CONCEPT_MAPPING_VERSION,
-)
-from ace_lite.index_stage.docs_concept_map import (
-    expand_query_terms as _concept_expand_query_terms,
-)
 from ace_lite.index_stage.docs_channel_ranking import (
     build_query_tokens as _ranking_build_query_tokens,
 )
@@ -91,6 +85,12 @@ from ace_lite.index_stage.docs_channel_ranking import (
 )
 from ace_lite.index_stage.docs_channel_ranking import (
     term_frequency as _ranking_term_frequency,
+)
+from ace_lite.index_stage.docs_concept_map import (
+    MAPPING_VERSION as _CONCEPT_MAPPING_VERSION,
+)
+from ace_lite.index_stage.docs_concept_map import (
+    expand_query_terms as _concept_expand_query_terms,
 )
 from ace_lite.sqlite_mirror import ensure_docs_fts_mirror, query_docs_fts, resolve_mirror_db_path
 
@@ -286,7 +286,6 @@ def collect_docs_signals(
 
     backend = "python_bm25"
     backend_fallback_reason = ""
-    fused = False
     if fts5_available:
         try:
             fts_scored: list[dict[str, Any]] = []
@@ -322,7 +321,6 @@ def collect_docs_signals(
                 )
                 scored = _fuse_ranked_sections(fts_scored, py_scored)
                 if scored:
-                    fused = True
                     backend = f"{backend}+python_bm25"
                 else:
                     scored = fts_scored

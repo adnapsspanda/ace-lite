@@ -437,7 +437,7 @@ class LongTermMemoryStore:
                     ]
                 )
                 sql = (
-                    f"SELECT e.* FROM {LONG_TERM_MEMORY_FTS_TABLE} f "
+                    f"SELECT e.* FROM {LONG_TERM_MEMORY_FTS_TABLE} f "  # nosec B608
                     f"JOIN {LONG_TERM_MEMORY_ENTRIES_TABLE} e ON e.handle = f.handle "
                     f"WHERE f.text MATCH ?{where_sql} "
                     f"ORDER BY {', '.join(order_terms)} "
@@ -451,7 +451,7 @@ class LongTermMemoryStore:
                     order_terms.append(_abstraction_rank_sql("e"))
                 order_terms.extend(["e.as_of DESC", "e.handle ASC"])
                 sql = (
-                    f"SELECT e.* FROM {LONG_TERM_MEMORY_ENTRIES_TABLE} e "
+                    f"SELECT e.* FROM {LONG_TERM_MEMORY_ENTRIES_TABLE} e "  # nosec B608
                     f"WHERE e.text LIKE ?{where_sql} "
                     f"ORDER BY {', '.join(order_terms)} LIMIT ?"
                 )
@@ -471,7 +471,7 @@ class LongTermMemoryStore:
             return []
         normalized_as_of = _normalize_iso_timestamp(as_of)
         placeholders = ",".join("?" for _ in normalized_handles)
-        sql = f"SELECT * FROM {LONG_TERM_MEMORY_ENTRIES_TABLE} WHERE handle IN ({placeholders})"
+        sql = f"SELECT * FROM {LONG_TERM_MEMORY_ENTRIES_TABLE} WHERE handle IN ({placeholders})"  # nosec B608
         params: list[Any] = list(normalized_handles)
         if normalized_as_of:
             sql += " AND as_of <= ? AND (valid_to = '' OR valid_to >= ?)"
@@ -581,7 +581,7 @@ class LongTermMemoryStore:
                     preview=excluded.preview,
                     metadata_json=excluded.metadata_json,
                     payload_json=excluded.payload_json
-                """,
+                """,  # nosec B608
                 (
                     entry.handle,
                     entry.entry_kind,
@@ -604,7 +604,7 @@ class LongTermMemoryStore:
                 ),
             )
             conn.execute(
-                f"DELETE FROM {LONG_TERM_MEMORY_FTS_TABLE} WHERE handle = ?",
+                f"DELETE FROM {LONG_TERM_MEMORY_FTS_TABLE} WHERE handle = ?",  # nosec B608
                 (entry.handle,),
             )
             conn.execute(
@@ -612,7 +612,7 @@ class LongTermMemoryStore:
                 INSERT INTO {LONG_TERM_MEMORY_FTS_TABLE} (
                     handle, text, repo, namespace, profile_key, user_id
                 ) VALUES (?, ?, ?, ?, ?, ?)
-                """,
+                """,  # nosec B608
                 (
                     entry.handle,
                     entry.text,
@@ -656,7 +656,7 @@ class LongTermMemoryStore:
                     subject=excluded.subject,
                     predicate=excluded.predicate,
                     object_value=excluded.object_value
-                """,
+                """,  # nosec B608
                 (
                     entry.handle,
                     entry.repo,
@@ -713,7 +713,7 @@ class LongTermMemoryStore:
         params.append(max(1, int(limit)))
 
         sql = (
-            f"SELECT * FROM {LONG_TERM_MEMORY_TRIPLES_TABLE} "
+            f"SELECT * FROM {LONG_TERM_MEMORY_TRIPLES_TABLE} "  # nosec B608
             f"WHERE {' AND '.join(clauses)} "
             f"AND (subject IN ({placeholders}) OR object_value IN ({placeholders})) "
             f"ORDER BY confidence DESC, as_of DESC, fact_handle ASC LIMIT ?"

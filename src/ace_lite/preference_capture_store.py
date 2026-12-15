@@ -383,7 +383,7 @@ class DurablePreferenceCaptureStore:
         try:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
-                f"INSERT INTO {PREFERENCE_CAPTURE_EVENTS_TABLE}("
+                f"INSERT INTO {PREFERENCE_CAPTURE_EVENTS_TABLE}("  # nosec B608
                 "event_id, user_id, repo_key, profile_key, preference_kind, signal_source, "
                 "signal_key, target_path, value_text, weight, payload_json, created_at"
                 ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
@@ -457,7 +457,7 @@ class DurablePreferenceCaptureStore:
         conn = self._connect()
         try:
             rows = conn.execute(
-                f"SELECT * FROM {PREFERENCE_CAPTURE_EVENTS_TABLE} "
+                f"SELECT * FROM {PREFERENCE_CAPTURE_EVENTS_TABLE} "  # nosec B608
                 f"{where_sql} "
                 "ORDER BY created_at DESC, event_id DESC LIMIT ?",
                 tuple(params),
@@ -550,7 +550,7 @@ class DurablePreferenceCaptureStore:
             conn.execute("BEGIN IMMEDIATE")
             before = conn.total_changes
             conn.execute(
-                f"DELETE FROM {PREFERENCE_CAPTURE_EVENTS_TABLE} {where_sql}",
+                f"DELETE FROM {PREFERENCE_CAPTURE_EVENTS_TABLE} {where_sql}",  # nosec B608
                 tuple(params),
             )
             deleted = conn.total_changes - before
@@ -594,7 +594,7 @@ class DurablePreferenceCaptureStore:
 
         where_sql = f"WHERE {' AND '.join(predicates)}" if predicates else ""
         deletion_sql = (
-            f"DELETE FROM {PREFERENCE_CAPTURE_EVENTS_TABLE} "
+            f"DELETE FROM {PREFERENCE_CAPTURE_EVENTS_TABLE} "  # nosec B608
             "WHERE event_id IN ("
             f"SELECT event_id FROM {PREFERENCE_CAPTURE_EVENTS_TABLE} "
             f"{where_sql} "

@@ -19,13 +19,13 @@ file 16/section 4/answer 3/mrr 0.400476 with no case losing a hit.
 
 from __future__ import annotations
 
+import re
+
 from ace_lite.index_stage.docs_channel_ranking import (
     ENGLISH_STOPWORDS,
     _drop_stopwords,
     build_query_tokens,
 )
-
-import re
 
 _TOKEN_RE = re.compile(r"[a-z0-9_]+")
 

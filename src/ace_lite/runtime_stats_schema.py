@@ -406,7 +406,7 @@ def _apply_runtime_stats_schema_v2(conn: Any) -> None:
         f"ON {RUNTIME_STATS_INVOCATIONS_TABLE}(event_class)"
     )
     conn.execute(
-        f"UPDATE {RUNTIME_STATS_INVOCATIONS_TABLE} "
+        f"UPDATE {RUNTIME_STATS_INVOCATIONS_TABLE} "  # nosec B608
         "SET event_class = ? "
         "WHERE session_id LIKE ?",
         (RUNTIME_STATS_DOCTOR_EVENT_CLASS, "runtime-doctor::%"),

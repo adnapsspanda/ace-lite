@@ -195,7 +195,7 @@ def read_benchmark_comparison_lane_metrics(
                 continue
             try:
                 metrics[key] = float(value or 0.0)
-            except Exception:
+            except Exception:  # nosec B112
                 continue
         return metrics
     return {}
@@ -279,7 +279,7 @@ def read_benchmark_repomap_seed_summary(results_path: Path) -> dict[str, float]:
             continue
         try:
             normalized[key] = float(raw_value or 0.0)
-        except Exception:
+        except Exception:  # nosec B112
             continue
     return normalized
 
@@ -322,7 +322,7 @@ def read_benchmark_validation_probe_summary(results_path: Path) -> dict[str, flo
             continue
         try:
             normalized[key] = float(raw_value or 0.0)
-        except Exception:
+        except Exception:  # nosec B112
             continue
     return normalized
 
@@ -358,7 +358,7 @@ def read_benchmark_context_refine_summary(results_path: Path) -> dict[str, float
             continue
         try:
             normalized[key] = float(raw_value or 0.0)
-        except Exception:
+        except Exception:  # nosec B112
             continue
     return {
         "present_case_rate": float(normalized.get("present_case_rate", 0.0)),
@@ -429,7 +429,7 @@ def read_benchmark_source_plan_validation_feedback_summary(
             continue
         try:
             normalized[key] = float(raw_value or 0.0)
-        except Exception:
+        except Exception:  # nosec B112
             continue
     return normalized
 
@@ -509,7 +509,7 @@ def read_benchmark_source_plan_failure_signal_summary(
             continue
         try:
             normalized[key] = float(raw_value or 0.0)
-        except Exception:
+        except Exception:  # nosec B112
             continue
     return normalized
 
@@ -541,7 +541,7 @@ def read_benchmark_deep_symbol_summary(results_path: Path) -> dict[str, float]:
             continue
         try:
             normalized[key] = float(raw_value or 0.0)
-        except Exception:
+        except Exception:  # nosec B112
             continue
     return normalized
 
@@ -588,7 +588,7 @@ def read_benchmark_native_scip_summary(results_path: Path) -> dict[str, float]:
             continue
         try:
             normalized[key] = float(raw_value or 0.0)
-        except Exception:
+        except Exception:  # nosec B112
             continue
     return normalized
 

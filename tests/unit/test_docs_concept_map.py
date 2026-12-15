@@ -17,8 +17,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pytest
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ace_lite.index_stage.docs_channel_loading import cjk_tokens, token_counts
@@ -29,12 +27,11 @@ from ace_lite.index_stage.docs_concept_map import (
     expansion_terms,
 )
 
-
 # --- CJK tokenisation ------------------------------------------------------
 
 def test_chinese_text_produces_tokens() -> None:
     """The regression that started M3: this used to return an empty Counter."""
-    counts = token_counts("7. 阶段门：目录何时允许存在")
+    counts = token_counts("7. 阶段门:目录何时允许存在")
     assert counts, "Chinese text must yield tokens"
     assert counts["阶段"] >= 1
     assert counts["目录"] >= 1
@@ -140,9 +137,9 @@ FORBIDDEN_FRAGMENTS: tuple[str, ...] = (
     "what counts as grade b reuse",
     "how is the web api authenticated",
     # test section titles copied verbatim
-    "7. 阶段门：目录何时允许存在",
-    "2.2 B 档（语义样本）的判定标准",
-    "2. 认证方式（决策 D1）",
+    "7. 阶段门:目录何时允许存在",
+    "2.2 B 档(语义样本)的判定标准",
+    "2. 认证方式(决策 D1)",
     "1.1 `core` 不能作为 crate 名",
     # case identifiers
     "doc-stage-gate",

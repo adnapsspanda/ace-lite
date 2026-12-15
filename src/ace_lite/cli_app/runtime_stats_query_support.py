@@ -52,7 +52,7 @@ def load_latest_runtime_stats_match(
             clauses.append("profile_key = ?")
             params.append(normalized_profile)
         sql = (
-            f"SELECT invocation_id, session_id, repo_key, profile_key, event_class, finished_at "
+            f"SELECT invocation_id, session_id, repo_key, profile_key, event_class, finished_at "  # nosec B608
             f"FROM {RUNTIME_STATS_INVOCATIONS_TABLE}"
         )
         if clauses:

@@ -15,13 +15,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from ace_lite import index_cache
 from ace_lite.indexer import (
     IGNORE_FILENAMES,
-    _load_ignore_patterns,
     _load_aceignore_patterns,
+    _load_ignore_patterns,
     build_index,
 )
 

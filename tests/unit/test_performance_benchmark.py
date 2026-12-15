@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import copy
 import json
+import sys
 import time
+
+import pytest
 
 from ace_lite.chunking import builder as chunk_builder
 from ace_lite.performance_benchmark import (
@@ -491,6 +494,11 @@ class TestStageArtifactHotTierCopyBenchmark:
     def test_selective_copy_beats_json_roundtrip_for_stage_artifact_payload(
         self,
     ) -> None:
+        if sys.gettrace() is not None:
+            pytest.skip(
+                "coverage tracing distorts micro-benchmark wall-clock ratios; "
+                "run without coverage to assert the speedup"
+            )
         payload = {
             "source_plan": {
                 "steps": [

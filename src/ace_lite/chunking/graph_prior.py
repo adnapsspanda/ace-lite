@@ -48,7 +48,7 @@ def _seed_strength(
     for key in ("path", "module", "symbol", "signature"):
         try:
             lexical_signal += max(0.0, float(breakdown.get(key, 0.0) or 0.0))
-        except Exception:
+        except Exception:  # nosec B112
             continue
 
     try:

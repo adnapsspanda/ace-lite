@@ -10,19 +10,12 @@ from typing import Any
 
 from ace_lite.text_tokens import expand_cjk_for_fts
 
-
 # English function words carry no retrieval signal, and BM25's IDF actively
 # rewards them when they are rare in the corpus: a section matching only
 # "in" and "the" outscored the section matching the question's two content
 # words by 4x. Kept as a module constant so the set is auditable.
 ENGLISH_STOPWORDS: frozenset[str] = frozenset(
-    """a an the and or of in on at to for with by is are was were be been being
-    what which who whom whose how why when where that this these those it its
-    as from into onto than then there here do does did done can could should
-    would may might must not no yes if so such we you they he she i me my our
-    your their also just very much many more most some any all both each few
-    other another same own only own about above below over under again further
-    once during before after between out up down off then once""".split()
+    ["a", "an", "the", "and", "or", "of", "in", "on", "at", "to", "for", "with", "by", "is", "are", "was", "were", "be", "been", "being", "what", "which", "who", "whom", "whose", "how", "why", "when", "where", "that", "this", "these", "those", "it", "its", "as", "from", "into", "onto", "than", "then", "there", "here", "do", "does", "did", "done", "can", "could", "should", "would", "may", "might", "must", "not", "no", "yes", "if", "so", "such", "we", "you", "they", "he", "she", "i", "me", "my", "our", "your", "their", "also", "just", "very", "much", "many", "more", "most", "some", "any", "all", "both", "each", "few", "other", "another", "same", "own", "only", "own", "about", "above", "below", "over", "under", "again", "further", "once", "during", "before", "after", "between", "out", "up", "down", "off", "then", "once"]
 )
 
 

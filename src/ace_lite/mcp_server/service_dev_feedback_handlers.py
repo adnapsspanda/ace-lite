@@ -177,7 +177,7 @@ def _build_dev_summary_workflow_hints(
             "recommended_next_steps": [
                 {
                     "tool": "ace_issue_report_list",
-                    "reason": "先看用户侧 open issues，再决定哪些需要镜像到开发侧 triage。",
+                    "reason": "先看用户侧 open issues, 再决定哪些需要镜像到开发侧 triage。",
                     "suggested_args": {
                         "repo": normalized_repo or None,
                         "status": "open",
@@ -251,7 +251,7 @@ def _build_dev_summary_workflow_hints(
             "recommended_next_steps": [
                 {
                     "tool": "ace_issue_report_list",
-                    "reason": "对照 issue_report 和 dev_feedback 的落差，确认是否还有未镜像的问题。",
+                    "reason": "对照 issue_report 和 dev_feedback 的落差, 确认是否还有未镜像的问题。",
                     "suggested_args": {
                         "repo": normalized_repo or None,
                         "limit": 20,

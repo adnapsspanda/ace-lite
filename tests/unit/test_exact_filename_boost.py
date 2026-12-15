@@ -14,9 +14,9 @@ Two traps this pins down, both of which silently produced a no-op first version:
 
 from __future__ import annotations
 
-import pytest
-
 import re
+
+import pytest
 
 from ace_lite.plan_quick import _exact_filename_boost, score_plan_quick_rows
 

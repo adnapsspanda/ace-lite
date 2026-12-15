@@ -345,7 +345,7 @@ class LocalNotesProvider:
 
         for row in rows:
             namespace = str(row.get("namespace") or "").strip() or None
-            repo_hint = _normalize_repo_token(str(row.get("repo") or ""))
+            repo_hint: str | None = _normalize_repo_token(str(row.get("repo") or ""))
             if not repo_hint:
                 repo_hint = _namespace_repo_hint(namespace)
             if container_tag and namespace != container_tag:
@@ -354,14 +354,14 @@ class LocalNotesProvider:
                 else:
                     namespace_filtered += 1
                     continue
-            if not container_tag:
-                if (
-                    repo_hint
-                    and active_repo_boundary_tokens
-                    and repo_hint not in active_repo_boundary_tokens
-                ):
-                    repo_boundary_filtered += 1
-                    continue
+            if (
+                not container_tag
+                and repo_hint
+                and active_repo_boundary_tokens
+                and repo_hint not in active_repo_boundary_tokens
+            ):
+                repo_boundary_filtered += 1
+                continue
 
             text = str(row.get("text") or row.get("query") or "").strip()
             if not text:

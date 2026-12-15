@@ -63,7 +63,7 @@ def test_docs_mirror_matches_chinese_bigrams(tmp_path: Path) -> None:
             "path": "docs/directory-conventions.md",
             "heading": "0. 本文档的地位",
             "heading_path": "0. 本文档的地位",
-            "body": "本文档通道如何加载章节，说明文档如何被加载。",
+            "body": "本文档通道如何加载章节, 说明文档如何被加载。",
             "line_start": 10,
             "line_end": 21,
         }

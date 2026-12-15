@@ -10,7 +10,6 @@ from typing import Any
 from ace_lite.index_stage.policy import resolve_retrieval_policy
 from ace_lite.index_stage.priors import _is_implementation_path, _is_test_path
 from ace_lite.parsers.languages import parse_language_csv
-from ace_lite.rankers import rank_candidates_hybrid_re2
 from ace_lite.plan_quick_ranking import (
     build_candidate_details,
     build_history_summary,
@@ -25,6 +24,7 @@ from ace_lite.plan_quick_strategies import (
     NormalizationUtils,
     QueryFlags,
 )
+from ace_lite.rankers import rank_candidates_hybrid_re2
 from ace_lite.repomap.builder import build_repo_map, build_stage_repo_map
 from ace_lite.retrieval_shared import (
     CandidateSelectionResult,
