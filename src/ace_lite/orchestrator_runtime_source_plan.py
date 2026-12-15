@@ -12,7 +12,15 @@ from ace_lite.orchestrator_runtime_support_types import (
 )
 from ace_lite.pipeline.hooks import HookBus
 from ace_lite.pipeline.registry import StageRegistry
-from ace_lite.pipeline.types import StageContext, StageMetric
+from ace_lite.pipeline.types import (
+    STATE_AUGMENT,
+    STATE_INDEX,
+    STATE_MEMORY,
+    STATE_REPOMAP,
+    STATE_SKILLS,
+    StageContext,
+    StageMetric,
+)
 
 
 def execute_source_plan_stage_with_replay(
@@ -115,11 +123,11 @@ def execute_prepare_source_plan_replay(
         temporal_input=temporal_input,
         plugins_loaded=plugins_loaded,
         conventions_hashes=orchestrator._conventions_hashes,
-        memory_stage=ctx.state.get("memory", {}),
-        index_stage=ctx.state.get("index", {}),
-        repomap_stage=ctx.state.get("repomap", {}),
-        augment_stage=ctx.state.get("augment", {}),
-        skills_stage=ctx.state.get("skills", {}),
+        memory_stage=ctx.state.get(STATE_MEMORY, {}),
+        index_stage=ctx.state.get(STATE_INDEX, {}),
+        repomap_stage=ctx.state.get(STATE_REPOMAP, {}),
+        augment_stage=ctx.state.get(STATE_AUGMENT, {}),
+        skills_stage=ctx.state.get(STATE_SKILLS, {}),
     )
     replay_cache_path = orchestrator._resolve_plan_replay_cache_path(root=root_path)
     cached_source_plan, replay_cache_info = orchestrator._load_replayed_source_plan(

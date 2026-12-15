@@ -9,19 +9,10 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from ace_lite.indexer import discover_source_files, finalize_index_payload
+from ace_lite.indexer import classify_tier, discover_source_files, finalize_index_payload
 from ace_lite.parsers.treesitter_engine import TreeSitterEngine
 
 RESUME_STATE_SCHEMA_VERSION = 1
-
-
-def _classify_tier(*, path: str, language: str) -> str:
-    normalized = str(path or "").strip().replace("\\", "/").lstrip("./")
-    if normalized.startswith("node_modules/"):
-        return "dependency"
-    if str(language or "").strip().lower() == "solidity" and normalized.startswith("lib/"):
-        return "dependency"
-    return "first_party"
 
 
 @dataclass(frozen=True, slots=True)
@@ -499,7 +490,7 @@ def _process_batch_in_process(
             )
             continue
 
-        entry["tier"] = _classify_tier(
+        entry["tier"] = classify_tier(
             path=str(entry.get("path", relative) or relative),
             language=str(entry.get("language") or ""),
         )

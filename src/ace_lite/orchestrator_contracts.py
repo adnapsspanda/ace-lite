@@ -37,6 +37,24 @@ from ace_lite.orchestrator_contracts_coercion import (
     get_str,
     get_typed,
 )
+from ace_lite.pipeline.types import (
+    STATE_AGENT_LOOP,
+    STATE_AUGMENT,
+    STATE_CONTEXT_REFINE,
+    STATE_CONTRACT_ERRORS,
+    STATE_HISTORY_CHANNEL,
+    STATE_INDEX,
+    STATE_LONG_TERM_CAPTURE,
+    STATE_MEMORY,
+    STATE_PLUGIN_ACTION_LOG,
+    STATE_PLUGIN_CONFLICTS,
+    STATE_PLUGIN_FAILURES,
+    STATE_PLUGIN_POLICY_STAGE,
+    STATE_REPOMAP,
+    STATE_SKILLS,
+    STATE_SOURCE_PLAN,
+    STATE_VALIDATION,
+)
 
 # =============================================================================
 # Core Payload TypedDicts
@@ -292,26 +310,26 @@ def project_orchestrator_state(
     default_validation_payload: Mapping[str, Any],
 ) -> OrchestratorStateProjection:
     """Project raw ``ctx.state`` into a stable typed view."""
-    validation = coerce_mapping(state.get("validation"))
+    validation = coerce_mapping(state.get(STATE_VALIDATION))
     if not validation:
         validation = coerce_mapping(default_validation_payload)
     return {
-        "memory": coerce_mapping(state.get("memory")),
-        "index": coerce_mapping(state.get("index")),
-        "repomap": coerce_mapping(state.get("repomap")),
-        "augment": coerce_mapping(state.get("augment")),
-        "skills": coerce_mapping(state.get("skills")),
-        "history_channel": coerce_mapping(state.get("history_channel")),
-        "context_refine": coerce_mapping(state.get("context_refine")),
-        "source_plan": coerce_mapping(state.get("source_plan")),
+        "memory": coerce_mapping(state.get(STATE_MEMORY)),
+        "index": coerce_mapping(state.get(STATE_INDEX)),
+        "repomap": coerce_mapping(state.get(STATE_REPOMAP)),
+        "augment": coerce_mapping(state.get(STATE_AUGMENT)),
+        "skills": coerce_mapping(state.get(STATE_SKILLS)),
+        "history_channel": coerce_mapping(state.get(STATE_HISTORY_CHANNEL)),
+        "context_refine": coerce_mapping(state.get(STATE_CONTEXT_REFINE)),
+        "source_plan": coerce_mapping(state.get(STATE_SOURCE_PLAN)),
         "validation": validation,
-        "plugin_action_log": coerce_mapping_list(state.get("_plugin_action_log")),
-        "plugin_conflicts": coerce_mapping_list(state.get("_plugin_conflicts")),
-        "plugin_failures": coerce_mapping_list(state.get("_plugin_failures")),
-        "plugin_policy_stage": coerce_mapping(state.get("_plugin_policy_stage")),
-        "contract_errors": coerce_mapping_list(state.get("_contract_errors")),
-        "agent_loop": coerce_mapping(state.get("_agent_loop")),
-        "long_term_capture": coerce_mapping_list(state.get("_long_term_capture")),
+        "plugin_action_log": coerce_mapping_list(state.get(STATE_PLUGIN_ACTION_LOG)),
+        "plugin_conflicts": coerce_mapping_list(state.get(STATE_PLUGIN_CONFLICTS)),
+        "plugin_failures": coerce_mapping_list(state.get(STATE_PLUGIN_FAILURES)),
+        "plugin_policy_stage": coerce_mapping(state.get(STATE_PLUGIN_POLICY_STAGE)),
+        "contract_errors": coerce_mapping_list(state.get(STATE_CONTRACT_ERRORS)),
+        "agent_loop": coerce_mapping(state.get(STATE_AGENT_LOOP)),
+        "long_term_capture": coerce_mapping_list(state.get(STATE_LONG_TERM_CAPTURE)),
     }
 
 

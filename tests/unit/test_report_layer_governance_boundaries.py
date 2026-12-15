@@ -171,7 +171,7 @@ def test_source_plan_consumes_context_refine_only_through_candidate_review() -> 
 
     assert "from ace_lite.source_plan.context_refine_support import (" in text
     assert "resolve_source_plan_candidate_review" in text
-    assert 'context_refine_state=ctx.state.get("context_refine")' in text
+    assert 'context_refine_state=ctx.state.get(STATE_CONTEXT_REFINE)' in text
 
     forbidden_markers = (
         'context_refine_stage = _coerce_mapping(ctx.state.get("context_refine"))',

@@ -3,6 +3,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+from ace_lite.pipeline.types import (
+    STATE_SKILLS_ROUTE,
+    STATE_VALIDATION_PATCH_ARTIFACT,
+    STATE_VALIDATION_PATCH_ARTIFACTS,
+)
+
 
 def apply_post_stage_state_updates(
     *,
@@ -32,7 +38,7 @@ def _sync_validation_patch_state(*, ctx_state: dict[str, Any], stage_payload: An
         else {}
     )
     if isinstance(selected_patch_artifact, dict) and selected_patch_artifact:
-        ctx_state["_validation_patch_artifact"] = dict(selected_patch_artifact)
+        ctx_state[STATE_VALIDATION_PATCH_ARTIFACT] = dict(selected_patch_artifact)
     else:
         ctx_state.pop("_validation_patch_artifact", None)
 
@@ -42,7 +48,7 @@ def _sync_validation_patch_state(*, ctx_state: dict[str, Any], stage_payload: An
         else []
     )
     if isinstance(selected_patch_artifacts, list) and selected_patch_artifacts:
-        ctx_state["_validation_patch_artifacts"] = [
+        ctx_state[STATE_VALIDATION_PATCH_ARTIFACTS] = [
             dict(item) for item in selected_patch_artifacts if isinstance(item, dict)
         ]
     else:
@@ -56,7 +62,7 @@ def _sync_precomputed_skills_route(
     precompute_skills_route_fn: Callable[[], dict[str, Any]],
 ) -> None:
     if enabled:
-        ctx_state["_skills_route"] = precompute_skills_route_fn()
+        ctx_state[STATE_SKILLS_ROUTE] = precompute_skills_route_fn()
     else:
         ctx_state.pop("_skills_route", None)
 

@@ -3,6 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ace_lite.pipeline.types import (
+    STATE_TEMPORAL,
+)
 from ace_lite.signal_extractor import SignalExtraction
 
 
@@ -38,8 +41,8 @@ def build_orchestrator_memory_runtime(
         root=root,
     )
     temporal_input = (
-        ctx_state.get("temporal", {})
-        if isinstance(ctx_state.get("temporal"), dict)
+        ctx_state.get(STATE_TEMPORAL, {})
+        if isinstance(ctx_state.get(STATE_TEMPORAL), dict)
         else {}
     )
     extraction = extract_signal_fn(query)

@@ -12,7 +12,13 @@ from ace_lite.orchestrator_runtime_support_types import (
 )
 from ace_lite.pipeline.hooks import HookBus
 from ace_lite.pipeline.registry import StageRegistry
-from ace_lite.pipeline.types import StageContext, StageMetric
+from ace_lite.pipeline.types import (
+    STATE_AGENT_LOOP,
+    STATE_AGENT_LOOP_RETRIEVAL_REFINEMENT,
+    STATE_BRANCH_VALIDATION_ARCHIVE,
+    StageContext,
+    StageMetric,
+)
 from ace_lite.runtime_stats import build_branch_validation_archive_payload
 
 
@@ -65,8 +71,8 @@ def execute_post_source_plan_runtime(
         agent_loop_result.summary["branch_validation_archive"] = (
             branch_validation_archive
         )
-        ctx.state["_branch_validation_archive"] = branch_validation_archive
-    ctx.state["_agent_loop"] = agent_loop_result.summary
+        ctx.state[STATE_BRANCH_VALIDATION_ARCHIVE] = branch_validation_archive
+    ctx.state[STATE_AGENT_LOOP] = agent_loop_result.summary
     return agent_loop_result.contract_error
 
 
@@ -118,7 +124,7 @@ def execute_post_source_plan_agent_loop(
             iteration_index=controller.iteration_count + 1,
         )
         if retrieval_refinement:
-            ctx.state["_agent_loop_retrieval_refinement"] = dict(retrieval_refinement)
+            ctx.state[STATE_AGENT_LOOP_RETRIEVAL_REFINEMENT] = dict(retrieval_refinement)
         else:
             ctx.state.pop("_agent_loop_retrieval_refinement", None)
         current_query = controller.build_incremental_query(

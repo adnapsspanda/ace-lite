@@ -5,7 +5,7 @@ from typing import Any, cast
 from ace_lite.exceptions import StageContractError
 from ace_lite.pipeline.hooks import HookBus
 from ace_lite.pipeline.registry import StageRegistry
-from ace_lite.pipeline.types import StageContext, StageMetric
+from ace_lite.pipeline.types import STATE_CONTRACT_ERRORS, StageContext, StageMetric
 
 
 def run_stage_sequence(
@@ -56,7 +56,7 @@ def apply_contract_error_to_payload(
         "message": contract_error.message,
         "context": contract_error.context,
     }
-    payload["observability"]["contract_errors"] = ctx.state.get("_contract_errors", [])
+    payload["observability"]["contract_errors"] = ctx.state.get(STATE_CONTRACT_ERRORS, [])
 
 
 def resolve_agent_loop_rerun_stages(

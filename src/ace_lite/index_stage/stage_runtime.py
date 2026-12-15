@@ -6,6 +6,9 @@ from time import perf_counter
 from typing import Any, cast
 
 from ace_lite.index_stage.policy import resolve_section_evidence_weight
+from ace_lite.pipeline.types import (
+    STATE_AGENT_LOOP_RETRIEVAL_REFINEMENT,
+)
 from ace_lite.scoring_config import SCIP_BASE_WEIGHT, resolve_chunk_scoring_config
 
 
@@ -76,7 +79,7 @@ def execute_index_stage_runtime(
         return cast(dict[str, Any], bootstrap.cache_hit_payload)
 
     state = deps.build_index_stage_execution_state_fn(bootstrap=bootstrap)
-    retrieval_refinement = ctx.state.get("_agent_loop_retrieval_refinement")
+    retrieval_refinement = ctx.state.get(STATE_AGENT_LOOP_RETRIEVAL_REFINEMENT)
     if isinstance(retrieval_refinement, dict) and retrieval_refinement:
         state.retrieval_refinement_payload = dict(retrieval_refinement)
 

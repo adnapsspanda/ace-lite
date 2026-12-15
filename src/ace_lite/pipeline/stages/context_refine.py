@@ -10,7 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ace_lite.pipeline.types import StageContext
+from ace_lite.pipeline.types import (
+    STATE_AUGMENT,
+    STATE_INDEX,
+    STATE_REPOMAP,
+    StageContext,
+)
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -277,9 +282,9 @@ def _build_candidate_review(
 
 
 def run_context_refine(*, ctx: StageContext) -> dict[str, Any]:
-    index_stage = _dict(ctx.state.get("index"))
-    repomap_stage = _dict(ctx.state.get("repomap"))
-    augment_stage = _dict(ctx.state.get("augment"))
+    index_stage = _dict(ctx.state.get(STATE_INDEX))
+    repomap_stage = _dict(ctx.state.get(STATE_REPOMAP))
+    augment_stage = _dict(ctx.state.get(STATE_AUGMENT))
 
     focused_files = _resolve_focused_files(
         repomap_stage=repomap_stage,

@@ -3,7 +3,7 @@ from __future__ import annotations
 from fnmatch import fnmatchcase
 from typing import Any
 
-from ace_lite.pipeline.types import StageContext
+from ace_lite.pipeline.types import STATE_BENCHMARK_FILTERS, StageContext
 
 
 def _normalize_candidate_filter_path(value: Any) -> str:
@@ -69,7 +69,7 @@ def _candidate_path_matches_filters(
 
 
 def resolve_benchmark_candidate_filters(ctx: StageContext) -> dict[str, Any]:
-    raw = ctx.state.get("benchmark_filters")
+    raw = ctx.state.get(STATE_BENCHMARK_FILTERS)
     filters = raw if isinstance(raw, dict) else {}
     include_paths = _coerce_candidate_filter_list(filters.get("include_paths"))
     include_globs = _coerce_candidate_filter_list(filters.get("include_globs"))

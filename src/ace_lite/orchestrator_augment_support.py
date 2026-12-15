@@ -3,6 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ace_lite.pipeline.types import (
+    STATE_INDEX,
+    STATE_INDEX_FILES,
+    STATE_POLICY,
+    STATE_REPOMAP,
+    STATE_VCS_WORKTREE,
+)
+
 
 @dataclass(slots=True)
 class OrchestratorAugmentRuntime:
@@ -17,18 +25,18 @@ class OrchestratorAugmentRuntime:
 
 def build_orchestrator_augment_runtime(*, ctx_state: dict[str, Any]) -> OrchestratorAugmentRuntime:
     index_stage = (
-        ctx_state.get("index", {})
-        if isinstance(ctx_state.get("index"), dict)
+        ctx_state.get(STATE_INDEX, {})
+        if isinstance(ctx_state.get(STATE_INDEX), dict)
         else {}
     )
     repomap_stage = (
-        ctx_state.get("repomap", {})
-        if isinstance(ctx_state.get("repomap"), dict)
+        ctx_state.get(STATE_REPOMAP, {})
+        if isinstance(ctx_state.get(STATE_REPOMAP), dict)
         else {}
     )
     index_files = (
-        ctx_state.get("__index_files", {})
-        if isinstance(ctx_state.get("__index_files"), dict)
+        ctx_state.get(STATE_INDEX_FILES, {})
+        if isinstance(ctx_state.get(STATE_INDEX_FILES), dict)
         else {}
     )
     raw_candidate_chunks = (
@@ -37,12 +45,12 @@ def build_orchestrator_augment_runtime(*, ctx_state: dict[str, Any]) -> Orchestr
     candidate_chunks = [
         item for item in raw_candidate_chunks if isinstance(item, dict)
     ] if isinstance(raw_candidate_chunks, list) else []
-    vcs_worktree_override = ctx_state.get("__vcs_worktree")
+    vcs_worktree_override = ctx_state.get(STATE_VCS_WORKTREE)
     if not isinstance(vcs_worktree_override, dict):
         vcs_worktree_override = None
     policy = (
-        ctx_state.get("__policy", {})
-        if isinstance(ctx_state.get("__policy"), dict)
+        ctx_state.get(STATE_POLICY, {})
+        if isinstance(ctx_state.get(STATE_POLICY), dict)
         else {}
     )
     return OrchestratorAugmentRuntime(

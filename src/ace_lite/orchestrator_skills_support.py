@@ -3,6 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ace_lite.pipeline.types import (
+    STATE_INDEX,
+    STATE_SKILLS_ROUTE,
+)
+
 
 @dataclass(slots=True)
 class OrchestratorSkillsRuntime:
@@ -20,11 +25,11 @@ def build_orchestrator_skills_runtime(
     precomputed_routing_enabled: bool,
 ) -> OrchestratorSkillsRuntime:
     index_stage = (
-        ctx_state.get("index", {})
-        if isinstance(ctx_state.get("index"), dict)
+        ctx_state.get(STATE_INDEX, {})
+        if isinstance(ctx_state.get(STATE_INDEX), dict)
         else {}
     )
-    routed_payload = ctx_state.get("_skills_route")
+    routed_payload = ctx_state.get(STATE_SKILLS_ROUTE)
     if not precomputed_routing_enabled or not isinstance(routed_payload, dict):
         routed_payload = None
     return OrchestratorSkillsRuntime(

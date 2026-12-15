@@ -7,7 +7,13 @@ from time import perf_counter
 from typing import Any
 
 from ace_lite.index_stage.embedding_runtime import EmbeddingRuntimeConfig
-from ace_lite.pipeline.types import StageContext
+from ace_lite.pipeline.types import (
+    STATE_INDEX_FILES,
+    STATE_MEMORY,
+    STATE_POLICY,
+    STATE_VCS_WORKTREE,
+    StageContext,
+)
 
 
 @dataclass(slots=True)
@@ -258,7 +264,7 @@ def bootstrap_index_runtime(
 
     timing_started = perf_counter()
     memory_stage = (
-        ctx.state.get("memory", {}) if isinstance(ctx.state.get("memory"), dict) else {}
+        ctx.state.get(STATE_MEMORY, {}) if isinstance(ctx.state.get(STATE_MEMORY), dict) else {}
     )
     terms = extract_retrieval_terms_fn(query=ctx.query, memory_stage=memory_stage)
     memory_paths = extract_memory_paths_fn(memory_stage=memory_stage, root=ctx.root)
@@ -302,7 +308,7 @@ def bootstrap_index_runtime(
         shadow=shadow_router,
         online_bandit=online_bandit_gate,
     )
-    ctx.state["__policy"] = policy
+    ctx.state[STATE_POLICY] = policy
     mark_timing("policy_resolution", timing_started)
 
     timing_started = perf_counter()
@@ -349,7 +355,7 @@ def bootstrap_index_runtime(
         benchmark_filter_payload["dropped_files_map_count"] = 0
         benchmark_filter_payload["files_map_applied"] = False
         benchmark_filter_payload["files_map_fallback_to_unfiltered"] = False
-    ctx.state["__index_files"] = effective_files_map
+    ctx.state[STATE_INDEX_FILES] = effective_files_map
 
     docs_policy_enabled, docs_policy_reason = resolve_docs_policy_for_benchmark_fn(
         policy_docs_enabled=bool(policy.get("docs_enabled", True)),
@@ -445,7 +451,7 @@ def bootstrap_index_runtime(
     if cached_index_payload is not None:
         index_candidate_cache["hit"] = True
         if bool(config.cochange_enabled) and not worktree_prior_enabled:
-            ctx.state["__vcs_worktree"] = build_disabled_worktree_prior_fn(
+            ctx.state[STATE_VCS_WORKTREE] = build_disabled_worktree_prior_fn(
                 reason=worktree_policy_reason
             )
         else:

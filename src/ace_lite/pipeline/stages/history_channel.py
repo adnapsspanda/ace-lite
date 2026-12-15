@@ -10,7 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ace_lite.pipeline.types import StageContext
+from ace_lite.pipeline.types import (
+    STATE_AUGMENT,
+    STATE_INDEX,
+    STATE_REPOMAP,
+    StageContext,
+)
 from ace_lite.source_plan.report_only import build_history_hits
 
 
@@ -85,9 +90,9 @@ def _build_recommendations(
 
 
 def run_history_channel(*, ctx: StageContext) -> dict[str, Any]:
-    index_stage = _dict(ctx.state.get("index"))
-    repomap_stage = _dict(ctx.state.get("repomap"))
-    augment_stage = _dict(ctx.state.get("augment"))
+    index_stage = _dict(ctx.state.get(STATE_INDEX))
+    repomap_stage = _dict(ctx.state.get(STATE_REPOMAP))
+    augment_stage = _dict(ctx.state.get(STATE_AUGMENT))
 
     vcs_history = _dict(augment_stage.get("vcs_history"))
     focused_files = _resolve_focused_files(

@@ -3,6 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ace_lite.pipeline.types import (
+    STATE_INDEX,
+    STATE_POLICY,
+    STATE_SOURCE_PLAN,
+    STATE_VALIDATION_PATCH_ARTIFACT,
+)
+
 
 @dataclass(slots=True)
 class OrchestratorValidationRuntime:
@@ -17,21 +24,21 @@ def build_orchestrator_validation_runtime(
     *, ctx_state: dict[str, Any]
 ) -> OrchestratorValidationRuntime:
     source_plan_stage = (
-        ctx_state.get("source_plan", {})
-        if isinstance(ctx_state.get("source_plan"), dict)
+        ctx_state.get(STATE_SOURCE_PLAN, {})
+        if isinstance(ctx_state.get(STATE_SOURCE_PLAN), dict)
         else {}
     )
     index_stage = (
-        ctx_state.get("index", {})
-        if isinstance(ctx_state.get("index"), dict)
+        ctx_state.get(STATE_INDEX, {})
+        if isinstance(ctx_state.get(STATE_INDEX), dict)
         else {}
     )
     policy = (
-        ctx_state.get("__policy", {})
-        if isinstance(ctx_state.get("__policy"), dict)
+        ctx_state.get(STATE_POLICY, {})
+        if isinstance(ctx_state.get(STATE_POLICY), dict)
         else {}
     )
-    patch_artifact = ctx_state.get("_validation_patch_artifact")
+    patch_artifact = ctx_state.get(STATE_VALIDATION_PATCH_ARTIFACT)
     if not isinstance(patch_artifact, dict):
         patch_artifact = None
     return OrchestratorValidationRuntime(

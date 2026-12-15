@@ -6,7 +6,7 @@ import re
 from time import perf_counter
 from typing import Any
 
-from ace_lite.pipeline.types import StageContext
+from ace_lite.pipeline.types import STATE_INDEX, StageContext
 from ace_lite.skills import load_sections, select_skills
 from ace_lite.token_estimator import estimate_tokens
 
@@ -284,7 +284,7 @@ def run_skills(
 ) -> dict[str, Any]:
     """Run the skills stage and hydrate the selected sections."""
 
-    index_stage = ctx.state.get("index", {})
+    index_stage = ctx.state.get(STATE_INDEX, {})
     routed = (
         routed_payload
         if isinstance(routed_payload, dict)

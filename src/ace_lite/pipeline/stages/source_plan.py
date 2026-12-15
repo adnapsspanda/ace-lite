@@ -13,7 +13,18 @@ from typing import Any
 
 from ace_lite.chunking.skeleton import summarize_chunk_contract
 from ace_lite.explainability import attach_selection_why
-from ace_lite.pipeline.types import StageContext
+from ace_lite.pipeline.types import (
+    STATE_AUGMENT,
+    STATE_CONTEXT_REFINE,
+    STATE_HISTORY_CHANNEL,
+    STATE_INDEX,
+    STATE_MEMORY,
+    STATE_POLICY,
+    STATE_REPOMAP,
+    STATE_SKILLS,
+    STATE_VALIDATION,
+    StageContext,
+)
 from ace_lite.prompt_rendering.renderer import build_prompt_rendering_boundary
 from ace_lite.scip.subgraph import build_subgraph_payload
 from ace_lite.source_plan import (
@@ -441,24 +452,24 @@ def run_source_plan(
     Returns:
         Source plan payload dict.
     """
-    memory_stage = ctx.state.get("memory", {}) if isinstance(ctx.state.get("memory"), dict) else {}
-    index_stage = ctx.state.get("index", {}) if isinstance(ctx.state.get("index"), dict) else {}
+    memory_stage = ctx.state.get(STATE_MEMORY, {}) if isinstance(ctx.state.get(STATE_MEMORY), dict) else {}
+    index_stage = ctx.state.get(STATE_INDEX, {}) if isinstance(ctx.state.get(STATE_INDEX), dict) else {}
     repomap_stage = (
-        ctx.state.get("repomap", {}) if isinstance(ctx.state.get("repomap"), dict) else {}
+        ctx.state.get(STATE_REPOMAP, {}) if isinstance(ctx.state.get(STATE_REPOMAP), dict) else {}
     )
-    skills_stage = ctx.state.get("skills", {}) if isinstance(ctx.state.get("skills"), dict) else {}
+    skills_stage = ctx.state.get(STATE_SKILLS, {}) if isinstance(ctx.state.get(STATE_SKILLS), dict) else {}
     augment_stage = (
-        ctx.state.get("augment", {}) if isinstance(ctx.state.get("augment"), dict) else {}
+        ctx.state.get(STATE_AUGMENT, {}) if isinstance(ctx.state.get(STATE_AUGMENT), dict) else {}
     )
     validation_stage = (
-        ctx.state.get("validation", {}) if isinstance(ctx.state.get("validation"), dict) else {}
+        ctx.state.get(STATE_VALIDATION, {}) if isinstance(ctx.state.get(STATE_VALIDATION), dict) else {}
     )
     history_channel_stage = (
-        ctx.state.get("history_channel", {})
-        if isinstance(ctx.state.get("history_channel"), dict)
+        ctx.state.get(STATE_HISTORY_CHANNEL, {})
+        if isinstance(ctx.state.get(STATE_HISTORY_CHANNEL), dict)
         else {}
     )
-    policy = ctx.state.get("__policy", {}) if isinstance(ctx.state.get("__policy"), dict) else {}
+    policy = ctx.state.get(STATE_POLICY, {}) if isinstance(ctx.state.get(STATE_POLICY), dict) else {}
     vcs_history = (
         augment_stage.get("vcs_history", {})
         if isinstance(augment_stage.get("vcs_history"), dict)
@@ -599,7 +610,7 @@ def run_source_plan(
             focused_files=focused_files,
         )
     candidate_review = resolve_source_plan_candidate_review(
-        context_refine_state=ctx.state.get("context_refine"),
+        context_refine_state=ctx.state.get(STATE_CONTEXT_REFINE),
         focused_files=focused_files,
         candidate_chunks=grounded_chunks[: max(1, int(chunk_top_k))],
         evidence_summary=evidence_summary,

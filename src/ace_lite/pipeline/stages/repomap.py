@@ -7,7 +7,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from ace_lite.pipeline.types import StageContext
+from ace_lite.pipeline.types import (
+    STATE_INDEX,
+    STATE_INDEX_FILES,
+    STATE_POLICY,
+    StageContext,
+)
 from ace_lite.repomap.builder import build_stage_precompute_payload, build_stage_repo_map
 from ace_lite.repomap.cache import (
     build_repomap_cache_key,
@@ -70,8 +75,8 @@ def run_repomap(
         Dict with repomap data or disabled reason.
     """
     policy = (
-        ctx.state.get("__policy", {})
-        if isinstance(ctx.state.get("__policy"), dict)
+        ctx.state.get(STATE_POLICY, {})
+        if isinstance(ctx.state.get(STATE_POLICY), dict)
         else {}
     )
     policy_runtime = resolve_repomap_stage_policy_runtime(
@@ -94,10 +99,10 @@ def run_repomap(
             runtime=policy_runtime,
         )
 
-    index_stage = ctx.state.get("index", {})
+    index_stage = ctx.state.get(STATE_INDEX, {})
     if not isinstance(index_stage, dict):
         index_stage = {}
-    index_files = ctx.state.get("__index_files", {})
+    index_files = ctx.state.get(STATE_INDEX_FILES, {})
     if not isinstance(index_files, dict):
         index_files = {}
     seed_runtime = prepare_repomap_seed_runtime(

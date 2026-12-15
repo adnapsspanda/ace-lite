@@ -14,6 +14,11 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   queries PyPI by default (opt-in only), and upgrade docs now point at
   tagged checkouts / Git URLs. The last PyPI release remains 0.3.91.
 
+- **Indexer tier classification deduplicated.** `indexing_resilience` now
+  imports `classify_tier()` from `indexer.py` instead of carrying a copy.
+- **`StageContext.state` keys centralized.** Cross-stage state keys are now
+  `STATE_*` constants in `pipeline/types.py`; wire values are unchanged.
+
 ## [0.4.0] - 2026-12-14
 
 First release since 0.3.91. (0.3.92 was bumped in the tree but never tagged

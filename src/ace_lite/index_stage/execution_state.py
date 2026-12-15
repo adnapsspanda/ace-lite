@@ -3,6 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from ace_lite.pipeline.types import (
+    STATE_VCS_WORKTREE,
+)
+
 
 @dataclass(slots=True)
 class IndexStageExecutionState:
@@ -111,7 +115,7 @@ def apply_candidate_generation_runtime_to_state(
         3,
     )
     if cochange_enabled and isinstance(candidate_generation_runtime.raw_worktree, dict):
-        ctx_state["__vcs_worktree"] = candidate_generation_runtime.raw_worktree
+        ctx_state[STATE_VCS_WORKTREE] = candidate_generation_runtime.raw_worktree
 
 
 def apply_post_generation_runtime_to_state(
