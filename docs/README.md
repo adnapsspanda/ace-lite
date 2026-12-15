@@ -7,6 +7,7 @@ runbooks.
 ## Start here
 
 - `docs/guides/GETTING_STARTED.md`
+- `docs/guides/LOCAL_DEVELOPMENT.md`
 - `docs/guides/MCP_SETUP.md`
 - `docs/design/ARCHITECTURE_OVERVIEW.md`
 - `docs/design/ORCHESTRATOR_SEAM_DESIGN.md`

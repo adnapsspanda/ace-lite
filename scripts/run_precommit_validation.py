@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import subprocess
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -89,7 +90,7 @@ def _build_validation_plan(*, changed_files: Sequence[str]) -> ValidationPlan:
     ):
         return ValidationPlan(
             changed_files=normalized,
-            commands=(("python", "-m", "pytest", "-q"),),
+            commands=((sys.executable, "-m", "pytest", "-q"),),
             requires_version_sync=pyproject_changed,
             reason="full_pytest_required",
         )
@@ -102,7 +103,7 @@ def _build_validation_plan(*, changed_files: Sequence[str]) -> ValidationPlan:
     if unit_tests:
         return ValidationPlan(
             changed_files=normalized,
-            commands=(("python", "-m", "pytest", "-q", *unit_tests),),
+            commands=((sys.executable, "-m", "pytest", "-q", *unit_tests),),
             requires_version_sync=pyproject_changed,
             reason="unit_tests_only",
         )
@@ -111,7 +112,7 @@ def _build_validation_plan(*, changed_files: Sequence[str]) -> ValidationPlan:
         return ValidationPlan(
             changed_files=normalized,
             commands=(
-                ("python", "-m", "pytest", "-q", "tests/unit/test_skills.py", "-k", "lint"),
+                (sys.executable, "-m", "pytest", "-q", "tests/unit/test_skills.py", "-k", "lint"),
             ),
             requires_version_sync=pyproject_changed,
             reason="skills_metadata_validation",
@@ -120,7 +121,7 @@ def _build_validation_plan(*, changed_files: Sequence[str]) -> ValidationPlan:
     if any(path.startswith(prefix) for prefix in _DOC_PREFIXES for path in normalized):
         return ValidationPlan(
             changed_files=normalized,
-            commands=(("python", "scripts/validate_docs_cli_snippets.py"),),
+            commands=((sys.executable, "scripts/validate_docs_cli_snippets.py"),),
             requires_version_sync=pyproject_changed,
             reason="docs_validation",
         )

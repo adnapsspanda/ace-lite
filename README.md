@@ -77,6 +77,7 @@ Requirements:
 ## Quickstart
 
 See `docs/README.md` and `docs/guides/GETTING_STARTED.md` for the fastest path.
+For developing ACE-Lite itself from a local checkout, see `docs/guides/LOCAL_DEVELOPMENT.md`.
 
 One-command demo (after install):
 

@@ -35,6 +35,7 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   that root. The pip-audit baseline was refreshed to empty after verifying
   the four recorded CVEs are already resolved (current audit: 0 findings).
 - **Chunk-materialization micro-benchmark skips under coverage.** `test_refs_lazy_materialization_beats_snippet_path_for_top_level_symbols` now uses the same `sys.gettrace()` guard as the stage-artifact benchmark, so `pytest_cov` no longer fails on tracing-distorted wall-clock ratios; the assertion still runs uncovered.
+- **Precommit validation reuses the launching interpreter.** `scripts/run_precommit_validation.py` now builds pytest/docs-validator commands with `sys.executable` instead of a literal `python`, so running it with the project venv no longer falls back to a system Python without ACE-Lite dependencies. Exit-code behavior is unchanged.
 
 ## [0.4.0] - 2026-12-14
 

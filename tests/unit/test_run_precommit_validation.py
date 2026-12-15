@@ -33,7 +33,7 @@ def test_precommit_validation_uses_full_pytest_for_runtime_code_changes() -> Non
     )
 
     assert plan.reason == "full_pytest_required"
-    assert plan.commands == (("python", "-m", "pytest", "-q"),)
+    assert plan.commands == ((sys.executable, "-m", "pytest", "-q"),)
 
 
 def test_precommit_validation_uses_changed_unit_tests_when_only_unit_tests_change() -> None:
@@ -47,7 +47,7 @@ def test_precommit_validation_uses_changed_unit_tests_when_only_unit_tests_chang
     assert plan.reason == "unit_tests_only"
     assert plan.commands == (
         (
-            "python",
+            sys.executable,
             "-m",
             "pytest",
             "-q",
@@ -70,7 +70,7 @@ def test_precommit_validation_uses_docs_validator_for_docs_only_changes() -> Non
     )
 
     assert plan.reason == "docs_validation"
-    assert plan.commands == (("python", "scripts/validate_docs_cli_snippets.py"),)
+    assert plan.commands == ((sys.executable, "scripts/validate_docs_cli_snippets.py"),)
 
 
 def test_precommit_validation_uses_skills_lint_for_skills_only_changes() -> None:
@@ -80,5 +80,5 @@ def test_precommit_validation_uses_skills_lint_for_skills_only_changes() -> None
 
     assert plan.reason == "skills_metadata_validation"
     assert plan.commands == (
-        ("python", "-m", "pytest", "-q", "tests/unit/test_skills.py", "-k", "lint"),
+        (sys.executable, "-m", "pytest", "-q", "tests/unit/test_skills.py", "-k", "lint"),
     )
