@@ -409,6 +409,11 @@ class TestChunkMaterializationBenchmark:
         self,
         monkeypatch,
     ) -> None:
+        if sys.gettrace() is not None:
+            pytest.skip(
+                "coverage tracing distorts micro-benchmark wall-clock ratios; "
+                "run without coverage to assert the speedup"
+            )
         files_map: dict[str, dict[str, object]] = {}
         candidates: list[dict[str, object]] = []
         for idx in range(12):

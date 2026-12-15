@@ -34,6 +34,7 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   root, so e2e tests with a temporary root write friction events under
   that root. The pip-audit baseline was refreshed to empty after verifying
   the four recorded CVEs are already resolved (current audit: 0 findings).
+- **Chunk-materialization micro-benchmark skips under coverage.** `test_refs_lazy_materialization_beats_snippet_path_for_top_level_symbols` now uses the same `sys.gettrace()` guard as the stage-artifact benchmark, so `pytest_cov` no longer fails on tracing-distorted wall-clock ratios; the assertion still runs uncovered.
 
 ## [0.4.0] - 2026-12-14
 
