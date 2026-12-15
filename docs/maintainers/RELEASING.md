@@ -38,79 +38,28 @@ python scripts/run_quality_gate.py --root . --output-dir artifacts/quality/lates
 - move `CHANGELOG.md` `[Unreleased]` entries into a dated version section
 - record which benchmark and freeze artifact directories will be treated as the release evidence set
 
-### 2.1 Python package publish flow
+### 2.1 Independent GitHub-tag releases (no PyPI)
 
-ACE-Lite now carries a dedicated GitHub Actions workflow at
-`.github/workflows/publish-pypi.yml`.
+Since 2026-12-15 ACE-Lite is distributed as an independent version stream:
+releases are Git tags plus source checkouts. There is no PyPI publishing.
 
-Recommended setup:
-
-- Use **PyPI Trusted Publisher** for the `ace-lite-engine` project rather than long-lived API tokens.
-- Register the GitHub repository and workflow file with both:
-  - PyPI production project: `ace-lite-engine`
-  - TestPyPI project: `ace-lite-engine`
-- GitHub `environment` protection is optional.
-  If you later add workflow environments such as `pypi` or `testpypi`, the
-  Trusted Publisher entry on PyPI/TestPyPI must include the exact same
-  environment claim or the publish job will fail with an invalid-publisher
-  style error.
-
-Recommended release flow:
-
-1. Land the release commit on `main` with the bumped `pyproject.toml` version and updated `CHANGELOG.md`.
-2. Create and push a tag that matches the package version exactly, for example `v0.3.85`.
-3. Let `publish-pypi.yml` build `sdist` + `wheel`, run `twine check`, emit a publish metadata summary, publish to PyPI, and verify the published version is visible via the PyPI JSON API.
-4. After the publish succeeds, verify the install path you expect users to run:
-   - `pip install -U ace-lite-engine`
-   - `pipx upgrade ace-lite-engine`
-   - `uv tool upgrade ace-lite-engine`
-
-Recommended dry run:
-
-- Use `workflow_dispatch` on `publish-pypi.yml` to publish the current tree to **TestPyPI** before the first real release or when changing packaging metadata.
-- The same workflow now verifies TestPyPI visibility after `workflow_dispatch` by polling the TestPyPI JSON API for the expected version.
-
-Important guardrails:
-
-- The tag-triggered publish job refuses to run if `refs/tags/vX.Y.Z` does not match `pyproject.toml` `version`.
-- `workflow_dispatch` publishes only to TestPyPI; production PyPI is intentionally tag-driven.
-- Do not treat a local editable reinstall as proof that package publishing works; only `python -m build`, `twine check`, and the publish workflow validate the distributable artifacts.
-- The build job writes a publish metadata summary to the GitHub Actions step summary so maintainers can copy the exact package/version/ref/workflow tuple into PyPI Trusted Publisher setup when diagnosing first-release failures.
-
-### 2.2 Manual PyPI fallback
-
-If GitHub Actions publishing is blocked by Trusted Publisher or environment
-misconfiguration, you can still publish the exact tagged tree manually.
-
-Recommended fallback flow:
-
-1. build from a clean tag/archive rather than the current working tree so local
-   uncommitted files are never bundled into the release
-2. run:
-
-```powershell
-python -m build
-python -m twine check dist/*
-```
-
-3. upload with a short-lived PyPI token:
-
-```powershell
-$env:TWINE_USERNAME="__token__"
-$env:TWINE_PASSWORD="pypi-..."
-python -m twine upload --non-interactive dist/*
-```
-
-Windows note:
-
-- on Windows PowerShell, prefer `python -m twine upload --non-interactive --disable-progress-bar dist/*`
-- reason: some local terminals still use `gbk` and `twine`/`rich` progress rendering can fail with a Unicode encode error near the end of an otherwise valid upload
-- if you must keep the progress bar enabled, set `PYTHONUTF8=1` first, but `--disable-progress-bar` is the safer default
-
-After a manual publish succeeds, verify both:
-
-- the project page for the exact version, for example `https://pypi.org/project/ace-lite-engine/0.3.85/`
-- the JSON API, for example `https://pypi.org/pypi/ace-lite-engine/json`
+- The `publish-pypi.yml` workflow was deleted; do not re-add tag-driven
+  PyPI/TestPyPI publishing or Trusted Publisher configuration.
+- The last version ever published to PyPI is `ace-lite-engine` 0.3.91.
+  Users/upgraders must not expect newer versions there.
+- A release is a Git tag matching `pyproject.toml` `version` exactly
+  (for example `v0.4.0`), cut only after the required evidence in section 3
+  is green on that commit.
+- Install/upgrade from a checkout of the tag instead of an index:
+  - source checkout: `git checkout v0.4.0`, then `python scripts/update.py`
+    (or `python -m pip install -e ".[dev]"` to resync editable metadata)
+  - direct Git install: `python -m pip install "git+https://github.com/adnapsspanda/ace-lite.git@v0.4.0"`
+- Packaging sanity may still be checked locally without uploading, for
+  example `python -m build` and `python -m twine check dist/*` from a clean
+  tagged tree. Building distributions is validation only, not a publish step.
+- `ace-lite self-update` / `get_update_status()` no longer query PyPI by
+  default. The PyPI lookup remains available only as an explicit opt-in
+  (`include_latest_release=True`) for historical diagnostics.
 
 Recommended artifact convention:
 

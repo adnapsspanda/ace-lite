@@ -15,16 +15,15 @@ ace-lite runtime doctor-mcp --root . --probe-endpoints
 
 Use `--no-probe-endpoints` if you only want local checks.
 
-If you installed ACE-Lite as a package rather than a source checkout, upgrade it
-with one of these flows:
+ACE-Lite is distributed by Git tag/source checkout, not PyPI. Upgrade a
+package-style install by reinstalling from the checkout or a tagged Git URL:
 
 - `ace-lite self-update`
-- `pipx upgrade ace-lite-engine`
-- `uv tool upgrade ace-lite-engine`
+- `python -m pip install "git+https://github.com/adnapsspanda/ace-lite.git@vX.Y.Z"`
 
-`ace_health` now includes `version_info.update_status`, which reports install
-mode, latest published version when the PyPI lookup succeeds, and the
-recommended upgrade command.
+`ace_health` includes `version_info.update_status` with install mode and the
+recommended upgrade command. It does not query PyPI by default.
+Pin the checkout, `--root`, and `--skills-dir` to the same tree.
 
 ## Generic MCP registration template
 

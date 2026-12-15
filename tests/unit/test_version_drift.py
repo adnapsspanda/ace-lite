@@ -142,6 +142,7 @@ def test_get_update_status_detects_newer_published_release(monkeypatch) -> None:
 
     status = version_module.get_update_status(
         version_info=version_module.get_version_info(),
+        include_latest_release=True,
         pypi_lookup_fn=lambda *_args, **_kwargs: {
             "ok": True,
             "source": "pypi",
@@ -155,6 +156,33 @@ def test_get_update_status_detects_newer_published_release(monkeypatch) -> None:
     assert status["release_update_available"] is True
     assert status["update_available"] is True
     assert status["recommended_update_command"] == "python -m pip install -U ace-lite-engine"
+
+
+def test_get_update_status_skips_pypi_lookup_by_default(monkeypatch) -> None:
+    """PyPI publishing is retired; the default status path must not query PyPI."""
+
+    monkeypatch.setattr(version_module, "_find_pyproject_path", lambda: None)
+    monkeypatch.setattr(version_module, "_read_pyproject_version", lambda: None)
+    monkeypatch.setattr(version_module, "dist_version", lambda _name: "1.2.3")
+
+    def _raise_package_not_found(_name: str):
+        raise version_module.PackageNotFoundError
+
+    monkeypatch.setattr(version_module, "distribution", _raise_package_not_found)
+
+    def _must_not_be_called(*_args, **_kwargs):
+        raise AssertionError("PyPI lookup must be opt-in only")
+
+    status = version_module.get_update_status(
+        version_info=version_module.get_version_info(),
+        pypi_lookup_fn=_must_not_be_called,
+    )
+
+    assert status["latest_release_checked"] is False
+    assert status["latest_release_source"] == ""
+    assert status["latest_published_version"] is None
+    assert status["release_update_available"] is False
+    assert status["update_available"] is False
 
 
 def test_build_repair_steps_prefers_update_script_for_editable_repo(tmp_path) -> None:

@@ -24,16 +24,19 @@ launch fails, rerun it with `--skip-git-pull`.
 
 ## Recommended install and upgrade paths
 
-Use the channel that matches how you run ACE-Lite:
+ACE-Lite is an independent version stream distributed by Git tag and source
+checkout. It is no longer published to PyPI (the last PyPI release is
+0.3.91), so index-based upgrades such as `pip install -U ace-lite-engine`,
+`pipx upgrade ace-lite-engine`, and `uv tool upgrade ace-lite-engine` will
+not see current versions.
 
-- Source checkout / editable install: `ace-lite self-update` or `python scripts/update.py`
-- Plain `pip` install: `ace-lite self-update` or `python -m pip install -U ace-lite-engine`
-- `pipx` install: `pipx upgrade ace-lite-engine`
-- `uv tool` install: `uv tool upgrade ace-lite-engine`
+Upgrade from a checkout instead:
 
-The `pip` / `pipx` / `uv tool` upgrade paths only see versions that have already
-been published to PyPI. Internal source-checkout updates do not require a PyPI
-release.
+- Source checkout / editable install: `git pull` (or `git checkout vX.Y.Z`),
+  then `ace-lite self-update` or `python scripts/update.py`
+- Direct Git install: `python -m pip install "git+https://github.com/adnapsspanda/ace-lite.git@vX.Y.Z"`
+- `pipx` / `uv tool` installs, if used, must likewise install from the Git
+  URL above rather than from an index.
 
 `ace-lite self-update --check` prints the resolved plan first, including the
 detected install mode and recommended command.

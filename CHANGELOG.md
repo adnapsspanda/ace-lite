@@ -6,6 +6,14 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Changed
+
+- **Distribution channel retired PyPI publishing.** ACE-Lite now iterates
+  as an independent Git-tag/source-checkout version stream. The
+  `publish-pypi.yml` workflow was deleted, `get_update_status()` no longer
+  queries PyPI by default (opt-in only), and upgrade docs now point at
+  tagged checkouts / Git URLs. The last PyPI release remains 0.3.91.
+
 ## [0.4.0] - 2026-12-14
 
 First release since 0.3.91. (0.3.92 was bumped in the tree but never tagged

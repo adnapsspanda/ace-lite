@@ -268,7 +268,7 @@ def get_update_status(
     *,
     dist_name: str = _DIST_NAME,
     version_info: dict[str, object] | None = None,
-    include_latest_release: bool = True,
+    include_latest_release: bool = False,
     timeout_seconds: float = 0.75,
     pypi_lookup_fn: Any = _fetch_latest_pypi_release,
 ) -> dict[str, object]:
