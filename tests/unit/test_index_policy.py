@@ -110,6 +110,22 @@ def test_resolve_retrieval_policy_keeps_general_for_code_queries_with_weak_doc_t
     assert payload["docs_enabled"] is False
 
 
+def test_resolve_retrieval_policy_keeps_general_for_where_plan_lookup() -> None:
+    # "plan" is a weak doc-sync secondary marker; a leading "where" makes this
+    # a code lookup, so the doc-sync signal must not route it to doc_intent
+    # (which would let docs-self injection outrank the actual source file).
+    payload = resolve_retrieval_policy(
+        query="where source plan builder stages are assembled",
+        retrieval_policy="auto",
+        policy_version="v1",
+        cochange_enabled=True,
+        embedding_enabled=True,
+    )
+
+    assert payload["name"] == "general"
+    assert payload["docs_enabled"] is False
+
+
 def test_resolve_retrieval_policy_selects_doc_intent_for_lowercase_requirement_ids() -> None:
     payload = resolve_retrieval_policy(
         query="explain expl-01 trace contract behavior",

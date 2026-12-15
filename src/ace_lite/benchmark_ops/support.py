@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,7 +31,7 @@ def run_command(
         check=False,
         capture_output=True,
         text=True,
-        env=env,
+        env={**os.environ, **env} if env is not None else None,
     )
     return CommandResult(
         cmd=cmd,

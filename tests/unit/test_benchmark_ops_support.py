@@ -82,6 +82,23 @@ def test_run_command_and_require_success_support_env_and_cwd(tmp_path: Path) -> 
     assert lines == [tmp_path.name, "ok"]
 
 
+def test_run_command_merges_env_with_process_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ACE_LITE_PARENT_MARKER", "present")
+    script = (
+        "import os; print(os.environ.get('ACE_LITE_PARENT_MARKER', '')); "
+        "print(os.environ['ACE_LITE_SAMPLE'])"
+    )
+    result = run_command(
+        cmd=[sys.executable, "-c", script],
+        cwd=tmp_path,
+        env={"ACE_LITE_SAMPLE": "ok"},
+    )
+    require_success(result, label="merged env")
+    assert result.stdout.strip().splitlines() == ["present", "ok"]
+
+
 def test_require_success_raises_runtime_error_with_details() -> None:
     result = CommandResult(
         cmd=["python", "-c", "raise SystemExit(2)"],

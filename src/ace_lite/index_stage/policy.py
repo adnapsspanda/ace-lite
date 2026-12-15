@@ -673,7 +673,11 @@ def resolve_retrieval_policy(
         )
         if (
             (
-                (strong_doc_markers or query_flags.doc_sync or has_req_id)
+                (
+                    strong_doc_markers
+                    or (query_flags.doc_sync and not where_lookup)
+                    or has_req_id
+                )
                 and not query_flags.code_intent
             )
             or normative_named_file
