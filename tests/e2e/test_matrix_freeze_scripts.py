@@ -4498,3 +4498,72 @@ def test_release_freeze_load_benchmark_summary(tmp_path: Path) -> None:
             "cache_origin_ratio": 0.5,
         },
     }
+
+
+
+def test_release_freeze_main_continues_after_functional_pytest_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script("run_release_freeze_regression.py")
+
+    matrix_config = tmp_path / "matrix.yaml"
+    matrix_config.write_text("freeze:\n  runtime_gate: true\n", encoding="utf-8")
+    output_dir = tmp_path / "freeze-output"
+
+    def fake_run_step(*, name: str, command: list[str], cwd: Path, logs_dir: Path):
+        _ = command
+        _ = cwd
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        stdout_path = logs_dir / f"{name}.stdout.log"
+        stderr_path = logs_dir / f"{name}.stderr.log"
+        stdout_path.write_text("", encoding="utf-8")
+        stderr_path.write_text("", encoding="utf-8")
+        return module.StepResult(
+            name=name,
+            command=["step"],
+            returncode=1 if name == "functional_pytest" else 0,
+            elapsed_seconds=0.01,
+            stdout_path=str(stdout_path),
+            stderr_path=str(stderr_path),
+        )
+
+    def fake_load_matrix_summary(*, summary_path: Path):
+        _ = summary_path
+        return {
+            "passed": True,
+            "benchmark_regression_detected": False,
+            "repo_count": 1,
+            "plugin_policy_summary": {"totals": {}},
+            "retrieval_metrics_mean": {},
+            "memory_metrics_mean": {},
+            "embedding_metrics_mean": {},
+        }
+
+    monkeypatch.setattr(module, "_run_step", fake_run_step)
+    monkeypatch.setattr(module, "_load_matrix_summary", fake_load_matrix_summary)
+    monkeypatch.setattr(
+        module.sys,
+        "argv",
+        [
+            "run_release_freeze_regression.py",
+            "--matrix-config",
+            str(matrix_config),
+            "--output-dir",
+            str(output_dir),
+            "--skip-skill-validation",
+        ],
+    )
+
+    exit_code = module.main()
+
+    assert exit_code == 1
+    payload = json.loads((output_dir / "freeze_regression.json").read_text(encoding="utf-8"))
+    assert [step["name"] for step in payload["steps"]] == [
+        "functional_pytest",
+        "config_compatibility",
+        "runtime_regression",
+        "e2e_success_slice",
+        "benchmark_matrix",
+    ]
+    assert payload["passed"] is False

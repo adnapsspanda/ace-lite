@@ -3960,8 +3960,9 @@ def main() -> int:
                     ),
                     concept_gate_config=concept_gate_config,
                 )
-        if result.returncode != 0:
-            break
+        # Continue independent lanes after a failed step. The failed
+        # result remains in step_results, so base_passed stays false
+        # without suppressing evidence from later steps.
 
     elapsed = perf_counter() - started
     required_step_names = [item[0] for item in steps_spec]
