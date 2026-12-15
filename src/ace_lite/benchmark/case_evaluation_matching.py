@@ -10,7 +10,61 @@ def tokenize(text: str) -> set[str]:
         item.strip().lower()
         for item in text.replace("/", " ").replace(".", " ").split()
     ]
-    return {token for token in tokens if token}
+    result = {token for token in tokens if token}
+    # '_' and '-' are word boundaries in file names just like '/' and '.':
+    # an expectation declared as a word root ("cache", "index") must be able
+    # to match "docs_channel_cache" / "index_stage". Keep the raw compound
+    # token too, so compound expectations ("docs_channel") still match.
+    for token in list(result):
+        for part in token.replace("-", "_").split("_"):
+            if part:
+                result.add(part)
+    return result
+
+
+def _expected_parts(value: str) -> set[str]:
+    """Constituent word parts an expected key requires a candidate to contain.
+
+    ``tokenize`` keeps a raw compound (``validate_token``) alongside its
+    parts (``validate``, ``token``) so a word-root expectation ("cache") can
+    match ``docs_channel_cache``. Matching must then require *every* part of
+    a compound expectation: ``token.py`` alone satisfies "token" but not
+    "validate_token". Single-word expectations are unaffected.
+    """
+    parts: set[str] = set()
+    for token in str(value or "").lower().replace("/", " ").replace(".", " ").split():
+        for part in token.replace("-", "_").split("_"):
+            if part:
+                parts.add(part)
+    return parts
+
+
+def _raw_tokens(text: str) -> set[str]:
+    """Legacy tokenization: split on '/' and '.' only, keep '_' compounds intact."""
+    return {
+        item.strip().lower()
+        for item in text.replace("/", " ").replace(".", " ").split()
+        if item.strip()
+    }
+
+
+def _expected_matches(key: str, *, raw_tokens: set[str], split_tokens: set[str]) -> bool:
+    """Whether one expected key is satisfied by a candidate's tokens.
+
+    Path-like expectations (containing '/' or '.') keep the legacy
+    any-token-overlap semantics that existing matrix thresholds and
+    baselines were calibrated against. Word expectations (concept roots
+    and symbol names) require every constituent part to be present in the
+    split token set, so "cache" matches ``docs_channel_cache`` while
+    "validate_token" is not satisfied by ``token.py`` alone.
+    """
+    normalized = str(key or "").strip().lower()
+    if not normalized:
+        return False
+    if "/" in normalized or "." in normalized:
+        return bool(_raw_tokens(normalized) & raw_tokens)
+    parts = _expected_parts(normalized)
+    return bool(parts) and parts.issubset(split_tokens)
 
 
 def collect_candidate_match_details(
@@ -25,12 +79,14 @@ def collect_candidate_match_details(
         if isinstance(item, dict)
     )
     candidate_tokens = tokenize(candidate_text)
+    candidate_raw_tokens = _raw_tokens(candidate_text)
 
-    expected_token_sets = [tokenize(key) for key in expected]
     expected_hits = [
         key
-        for key, token_set in zip(expected, expected_token_sets, strict=True)
-        if token_set and candidate_tokens.intersection(token_set)
+        for key in expected
+        if _expected_matches(
+            key, raw_tokens=candidate_raw_tokens, split_tokens=candidate_tokens
+        )
     ]
     recall_hit = 1.0 if expected and expected_hits else 0.0
     # AE@k ("all evidence at k"): recall_hit above is 1.0 as soon as ANY expected
@@ -58,10 +114,13 @@ def collect_candidate_match_details(
         path = str(item.get("path", "") or "")
         text = f"{path} {item.get('module', '')}"
         token_set = tokenize(text)
+        raw_token_set = _raw_tokens(text)
         matched = [
             key
-            for key, expected_tokens in zip(expected, expected_token_sets, strict=True)
-            if expected_tokens and token_set.intersection(expected_tokens)
+            for key in expected
+            if _expected_matches(
+                key, raw_tokens=raw_token_set, split_tokens=token_set
+            )
         ]
         if matched:
             relevant_candidates += 1
@@ -106,8 +165,13 @@ def collect_chunk_match_details(
         if isinstance(item, dict)
     )
     chunk_tokens = tokenize(chunk_text)
+    chunk_raw_tokens = _raw_tokens(chunk_text)
     chunk_hits = [
-        key for key in expected if any(tok in chunk_tokens for tok in tokenize(key))
+        key
+        for key in expected
+        if _expected_matches(
+            key, raw_tokens=chunk_raw_tokens, split_tokens=chunk_tokens
+        )
     ]
     return {
         "chunk_hits": chunk_hits,

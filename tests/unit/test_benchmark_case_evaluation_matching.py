@@ -47,6 +47,37 @@ def test_tokenize_splits_path_and_module_boundaries() -> None:
     assert tokenize("src/ace.validation.py") == {"src", "ace", "validation", "py"}
 
 
+def test_tokenize_splits_underscore_and_hyphen_compounds() -> None:
+    """Underscore/hyphen are path word boundaries just like '/' and '.'.
+
+    Concept cases declare expectations as word roots ("cache", "index",
+    "embeddings"); a candidate file named ``docs_channel_cache.py`` must be
+    able to satisfy the "cache" expectation. The raw compound token is kept
+    as well so compound expectations ("docs_channel") still match exactly.
+    """
+    tokens = tokenize("src/ace_lite/index_stage/docs_channel_cache.py")
+    assert "cache" in tokens
+    assert "docs_channel_cache" in tokens
+    assert "index" in tokens
+    assert tokenize("my-file_name.py") == {"my-file_name", "my", "file", "name", "py"}
+
+
+def test_candidate_matches_word_root_inside_compound_filename() -> None:
+    details = collect_candidate_match_details(
+        top_candidates=[
+            {"path": "src/ace_lite/index_stage/docs_channel_cache.py"},
+            {"path": "src/ace_lite/index_stage/priors.py"},
+        ],
+        expected=["cache"],
+        top_k=2,
+    )
+    assert details["relevant_candidate_paths"] == [
+        "src/ace_lite/index_stage/docs_channel_cache.py"
+    ]
+    assert details["noise_candidate_paths"] == ["src/ace_lite/index_stage/priors.py"]
+    assert details["precision"] == 0.5
+
+
 # --- AE@k: the margin recall_hit never had -----------------------------------
 #
 # recall_hit is 1.0 as soon as ANY expected key appears, so it saturates and
