@@ -1833,3 +1833,42 @@ ceilings 7/7 all hold（symbol 零交集 3 = 3）
 连续两日零变动，说明当前没有在途工作。剩余缺口分层未变（第 34 轮归档），
 纯词法内已无可推进项；下一步仍是「人类决定是否引入外部语义后端」这一个岔口。
 
+---
+
+## 2026-12-15 · 每日检查（在途修复已落盘，指标不变）
+
+```markdown
+## 一句话
+工作树曾有两处真实缺陷修复（子进程 env 覆盖、where 定位类误路由），三门全绿，
+已被并发提交为 3c4a43a；冻结集指标逐位不变。无冻结集层面的进展。
+
+## 指标
+refs 19/20 · section 5/10 · symbol 2/9 · answer 5/10 · mrr 0.582917（不变）
+snippet 19/20 · 5/10 · 2/9 · 4/10 · 0.582917 · zh 4/5 · para 2/11（neither=1）
+
+## 提交
+3c4a43a fix(feature-slices): merge subprocess env and keep where lookups on general policy
+
+## 门禁
+pytest 3040 passed / 5 skipped（224.33s）· gate PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 本轮做了什么
+
+- 工作树未提交改动 4 个文件，三门实测全绿：pytest 3040、三模式 gate PASSED、
+  ceilings 7/7。补丁由本会话外的并发提交 3c4a43a 落盘，内容与工作树 diff 逐行一致。
+- 两处修复均是真实缺陷非凑数：`run_command` 稀疏 env 整表替换导致子进程缺
+  HOME/USERPROFILE 而空转（feature-slice 三条通道确定性失败）；`plan` 弱同步标记
+  把 where 定位类查询误路由到 doc_intent，文档注入压过真实源文件。
+- 新增 3 项测试双向锁定：env 合并（父标记 + 覆盖变量同现）、where-plan 路由 general
+  且 docs 禁用。仅新增标准库 `os` 导入，无新依赖。
+
+### 结论
+
+**冻结集四列与 mrr 零变化（19/5/2/5 · 0.582917）。** 修复修的是评测基础设施与
+路由谓词的正确性，不是冻结集得分——其中 where-plan 一路有扰动通道用例为证。
+本轮无指标进展但有真实缺陷闭环；纯词法剩余缺口分层未变，仍指向语义后端岔口。
+
