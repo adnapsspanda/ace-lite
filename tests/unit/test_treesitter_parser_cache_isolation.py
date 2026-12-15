@@ -117,3 +117,31 @@ def test_index_reports_parse_errors(tmp_path: Path) -> None:
     assert "parse_errors" in index
     assert isinstance(index["parse_errors"], dict)
     assert index["parse_error_count"] == sum(index["parse_errors"].values())
+
+
+def test_installed_language_pack_exposes_get_parser() -> None:
+    """The runtime dependency must stay on the 1.x API surface.
+
+    ``tree-sitter-language-pack`` 2.x removed ``get_parser`` (it now exposes a
+    ``Pack`` interface). The engine imports ``get_parser`` and falls back to
+    ``None`` when the import fails, which silently degrades every index to zero
+    symbols instead of raising. An unbounded ``>=0.13.0`` requirement let CI
+    install 2.2.0 while local dev stayed on 1.27.4, so the suite passed locally
+    and failed 28 tests on the runner.
+
+    This guard fails loudly if a future dependency range lets 2.x back in.
+    """
+
+    import importlib.metadata as metadata
+
+    version = metadata.version("tree-sitter-language-pack")
+    major = int(version.split(".")[0])
+    assert major < 2, (
+        f"tree-sitter-language-pack {version} is a 2.x release without get_parser; "
+        "pin the dependency below 2.0 or port the engine to the new Pack API"
+    )
+
+    assert treesitter_engine.get_parser is not None, (
+        "tree_sitter_language_pack.get_parser failed to import; the index would "
+        "silently produce zero symbols for every file"
+    )
