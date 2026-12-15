@@ -16,7 +16,7 @@ This document captures the optimization opportunities identified during code rev
 | 4 | Extract `classify_tier()` into a module-level function | **P1** | Done | Single `classify_tier()` in `indexer.py`; the duplicate in `indexing_resilience.py` was removed and both indexing paths share it |
 | 5 | Replace raw `StageContext.state` keys with constants | **P1** | Done | Cross-stage keys are `STATE_*` constants in `pipeline/types.py`; stage/orchestrator readers and writers use them (wire values unchanged) |
 | 6 | Add persistent caching for skill manifests | **P2** | Deferred | Only 9 skills exist today, so this is not a current bottleneck |
-| 7 | Refactor MCP provenance handling in `runtime_settings.py` into an iteration-based pattern | **P2** | Deferred | Primarily a DRY improvement |
+| 7 | Refactor MCP provenance handling in `runtime_settings.py` into an iteration-based pattern | **P2** | Done | `_build_mcp_snapshot` now iterates `_MCP_ENV_FIELDS` specs for conversion and presence-based provenance; snapshot/provenance verified field-for-field against a pre-refactor golden capture (including fingerprint) |
 | 8 | Expand protocol shims only when concrete integrations require it | **P2** | Deferred | Should be driven by real integration demand |
 
 ## Explicit Non-Goals
@@ -36,3 +36,4 @@ This document captures the optimization opportunities identified during code rev
 - Incremental indexing fingerprint support is already working.
 - `classify_tier()` deduplicated: resilient indexing now imports the helper from `indexer.py`.
 - Cross-stage `StageContext.state` keys centralized as `STATE_*` constants in `pipeline/types.py`.
+- MCP snapshot construction in `runtime_settings.py` is now spec-driven (`_MCP_ENV_FIELDS` iteration) for both value conversion and provenance.

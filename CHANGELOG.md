@@ -18,6 +18,10 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   imports `classify_tier()` from `indexer.py` instead of carrying a copy.
 - **`StageContext.state` keys centralized.** Cross-stage state keys are now
   `STATE_*` constants in `pipeline/types.py`; wire values are unchanged.
+- **MCP snapshot construction is now spec-driven.** `_build_mcp_snapshot` in
+  `runtime_settings.py` iterates `_MCP_ENV_FIELDS` for env conversion and
+  presence-based provenance instead of parallel hand-written dicts; output
+  (including settings fingerprint) is unchanged.
 
 ## [0.4.0] - 2026-12-14
 

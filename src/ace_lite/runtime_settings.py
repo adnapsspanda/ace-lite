@@ -1189,6 +1189,49 @@ def _env_source(
     return None
 
 
+# MCP env-backed fields: (output_key, env_key, kind, default[, minimum]).
+# kind is one of: str, lower, bool, int, float. Provenance for these keys
+# is presence-based via _env_source (see _build_mcp_snapshot).
+@dataclass(frozen=True)
+class _McpEnvField:
+    output_key: str
+    env_key: str
+    kind: str
+    default: Any
+    minimum: Any = None
+
+
+_MCP_ENV_FIELDS: tuple[_McpEnvField, ...] = (
+    _McpEnvField("default_languages", "ACE_LITE_DEFAULT_LANGUAGES", "str", _DEFAULT_LANGUAGE_PROFILE),
+    _McpEnvField("config_pack", "ACE_LITE_CONFIG_PACK", "str", ""),
+    _McpEnvField("tokenizer_model", "ACE_LITE_TOKENIZER_MODEL", "str", "gpt-4o-mini"),
+    _McpEnvField("memory_primary", "ACE_LITE_MEMORY_PRIMARY", "lower", "none"),
+    _McpEnvField("memory_secondary", "ACE_LITE_MEMORY_SECONDARY", "lower", "none"),
+    _McpEnvField("memory_timeout", "ACE_LITE_MEMORY_TIMEOUT", "float", 3.0, 0.1),
+    _McpEnvField("memory_limit", "ACE_LITE_MEMORY_LIMIT", "int", 8, 1),
+    _McpEnvField("plan_timeout_seconds", "ACE_LITE_PLAN_TIMEOUT_SECONDS", "float", 25.0, 1.0),
+    _McpEnvField("mcp_base_url", "ACE_LITE_MCP_BASE_URL", "str", "http://localhost:8765"),
+    _McpEnvField("rest_base_url", "ACE_LITE_REST_BASE_URL", "str", "http://localhost:8765"),
+    _McpEnvField("embedding_enabled", "ACE_LITE_EMBEDDING_ENABLED", "bool", False),
+    _McpEnvField("embedding_provider", "ACE_LITE_EMBEDDING_PROVIDER", "lower", "hash"),
+    _McpEnvField("embedding_model", "ACE_LITE_EMBEDDING_MODEL", "str", "hash-v1"),
+    _McpEnvField("embedding_dimension", "ACE_LITE_EMBEDDING_DIMENSION", "int", 256, 8),
+    _McpEnvField("embedding_index_path", "ACE_LITE_EMBEDDING_INDEX_PATH", "str", "context-map/embeddings/index.json"),
+    _McpEnvField("embedding_rerank_pool", "ACE_LITE_EMBEDDING_RERANK_POOL", "int", 24, 1),
+    _McpEnvField("embedding_lexical_weight", "ACE_LITE_EMBEDDING_LEXICAL_WEIGHT", "float", 0.7, 0.0),
+    _McpEnvField("embedding_semantic_weight", "ACE_LITE_EMBEDDING_SEMANTIC_WEIGHT", "float", 0.3, 0.0),
+    _McpEnvField("embedding_min_similarity", "ACE_LITE_EMBEDDING_MIN_SIMILARITY", "float", 0.0),
+    _McpEnvField("embedding_fail_open", "ACE_LITE_EMBEDDING_FAIL_OPEN", "bool", True),
+    _McpEnvField("ollama_base_url", "ACE_LITE_OLLAMA_BASE_URL", "str", "http://localhost:11434"),
+)
+
+# Tail fields resolved after user_id so snapshot/provenance key order is preserved.
+_MCP_ENV_FIELDS_TAIL: tuple[_McpEnvField, ...] = (
+    _McpEnvField("app", "ACE_LITE_APP", "str", "codex"),
+    _McpEnvField("notes_path", "ACE_LITE_NOTES_PATH", "str", "context-map/memory_notes.jsonl"),
+)
+
+
 def _build_mcp_snapshot(
     *,
     root: str | Path,
@@ -1274,41 +1317,34 @@ def _build_mcp_snapshot(
         repo=default_repo_env or None,
     )
 
-    snapshot = {
+    def _convert_mcp_field(field: _McpEnvField) -> Any:
+        if field.kind == "bool":
+            return _get_bool(field.env_key, bool(field.default))
+        if field.kind == "int":
+            int_value = _get_int(field.env_key, int(field.default))
+            if field.minimum is not None:
+                int_value = max(int(field.minimum), int_value)
+            return int_value
+        if field.kind == "float":
+            float_value = _get_float(field.env_key, float(field.default))
+            if field.minimum is not None:
+                float_value = max(float(field.minimum), float_value)
+            return float_value
+        text_value = _get_str(field.env_key, str(field.default))
+        return text_value.lower() if field.kind == "lower" else text_value
+
+    snapshot: dict[str, Any] = {
         "default_root": str(resolved_root),
         "default_repo": str(default_repo_identity.get("repo_id") or resolved_root.name or "repo"),
         "default_skills_dir": str(resolved_skills),
-        "default_languages": _get_str("ACE_LITE_DEFAULT_LANGUAGES", _DEFAULT_LANGUAGE_PROFILE),
-        "config_pack": _get_str("ACE_LITE_CONFIG_PACK"),
-        "tokenizer_model": _get_str("ACE_LITE_TOKENIZER_MODEL", "gpt-4o-mini"),
-        "memory_primary": _get_str("ACE_LITE_MEMORY_PRIMARY", "none").lower(),
-        "memory_secondary": _get_str("ACE_LITE_MEMORY_SECONDARY", "none").lower(),
-        "memory_timeout": max(0.1, _get_float("ACE_LITE_MEMORY_TIMEOUT", 3.0)),
-        "memory_limit": max(1, _get_int("ACE_LITE_MEMORY_LIMIT", 8)),
-        "plan_timeout_seconds": max(1.0, _get_float("ACE_LITE_PLAN_TIMEOUT_SECONDS", 25.0)),
-        "mcp_base_url": _get_str("ACE_LITE_MCP_BASE_URL", "http://localhost:8765"),
-        "rest_base_url": _get_str("ACE_LITE_REST_BASE_URL", "http://localhost:8765"),
-        "embedding_enabled": _get_bool("ACE_LITE_EMBEDDING_ENABLED", False),
-        "embedding_provider": _get_str("ACE_LITE_EMBEDDING_PROVIDER", "hash").lower(),
-        "embedding_model": _get_str("ACE_LITE_EMBEDDING_MODEL", "hash-v1"),
-        "embedding_dimension": max(8, _get_int("ACE_LITE_EMBEDDING_DIMENSION", 256)),
-        "embedding_index_path": _get_str(
-            "ACE_LITE_EMBEDDING_INDEX_PATH", "context-map/embeddings/index.json"
-        ),
-        "embedding_rerank_pool": max(1, _get_int("ACE_LITE_EMBEDDING_RERANK_POOL", 24)),
-        "embedding_lexical_weight": max(0.0, _get_float("ACE_LITE_EMBEDDING_LEXICAL_WEIGHT", 0.7)),
-        "embedding_semantic_weight": max(
-            0.0, _get_float("ACE_LITE_EMBEDDING_SEMANTIC_WEIGHT", 0.3)
-        ),
-        "embedding_min_similarity": _get_float("ACE_LITE_EMBEDDING_MIN_SIMILARITY", 0.0),
-        "embedding_fail_open": _get_bool("ACE_LITE_EMBEDDING_FAIL_OPEN", True),
-        "ollama_base_url": _get_str("ACE_LITE_OLLAMA_BASE_URL", "http://localhost:11434"),
-        "user_id": resolved_user_id,
-        "app": _get_str("ACE_LITE_APP", "codex"),
-        "notes_path": _get_str("ACE_LITE_NOTES_PATH", "context-map/memory_notes.jsonl"),
-        "server_name": "ACE-Lite MCP Server",
     }
-    provenance = {
+    for _field in _MCP_ENV_FIELDS:
+        snapshot[_field.output_key] = _convert_mcp_field(_field)
+    snapshot["user_id"] = resolved_user_id
+    for _field in _MCP_ENV_FIELDS_TAIL:
+        snapshot[_field.output_key] = _convert_mcp_field(_field)
+    snapshot["server_name"] = "ACE-Lite MCP Server"
+    provenance: dict[str, Any] = {
         "default_root": "explicit_override"
         if override_root is not None
         else (
@@ -1338,167 +1374,25 @@ def _build_mcp_snapshot(
             )
             or "default"
         ),
-        "default_languages": _env_source(
-            key="ACE_LITE_DEFAULT_LANGUAGES",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "config_pack": _env_source(
-            key="ACE_LITE_CONFIG_PACK",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "tokenizer_model": _env_source(
-            key="ACE_LITE_TOKENIZER_MODEL",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "memory_primary": _env_source(
-            key="ACE_LITE_MEMORY_PRIMARY",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "memory_secondary": _env_source(
-            key="ACE_LITE_MEMORY_SECONDARY",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "memory_timeout": _env_source(
-            key="ACE_LITE_MEMORY_TIMEOUT",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "memory_limit": _env_source(
-            key="ACE_LITE_MEMORY_LIMIT",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "plan_timeout_seconds": _env_source(
-            key="ACE_LITE_PLAN_TIMEOUT_SECONDS",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "mcp_base_url": _env_source(
-            key="ACE_LITE_MCP_BASE_URL",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "rest_base_url": _env_source(
-            key="ACE_LITE_REST_BASE_URL",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_enabled": _env_source(
-            key="ACE_LITE_EMBEDDING_ENABLED",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_provider": _env_source(
-            key="ACE_LITE_EMBEDDING_PROVIDER",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_model": _env_source(
-            key="ACE_LITE_EMBEDDING_MODEL",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_dimension": _env_source(
-            key="ACE_LITE_EMBEDDING_DIMENSION",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_index_path": _env_source(
-            key="ACE_LITE_EMBEDDING_INDEX_PATH",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_rerank_pool": _env_source(
-            key="ACE_LITE_EMBEDDING_RERANK_POOL",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_lexical_weight": _env_source(
-            key="ACE_LITE_EMBEDDING_LEXICAL_WEIGHT",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_semantic_weight": _env_source(
-            key="ACE_LITE_EMBEDDING_SEMANTIC_WEIGHT",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_min_similarity": _env_source(
-            key="ACE_LITE_EMBEDDING_MIN_SIMILARITY",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "embedding_fail_open": _env_source(
-            key="ACE_LITE_EMBEDDING_FAIL_OPEN",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "ollama_base_url": _env_source(
-            key="ACE_LITE_OLLAMA_BASE_URL",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "user_id": user_id_source,
-        "app": _env_source(
-            key="ACE_LITE_APP", explicit_overrides=overrides, env=live_env, snapshot_env=saved_env
-        )
-        or "default",
-        "notes_path": _env_source(
-            key="ACE_LITE_NOTES_PATH",
-            explicit_overrides=overrides,
-            env=live_env,
-            snapshot_env=saved_env,
-        )
-        or "default",
-        "server_name": "default",
     }
+
+    def _mcp_provenance_for(field: _McpEnvField) -> str:
+        return (
+            _env_source(
+                key=field.env_key,
+                explicit_overrides=overrides,
+                env=live_env,
+                snapshot_env=saved_env,
+            )
+            or "default"
+        )
+
+    for _field in _MCP_ENV_FIELDS:
+        provenance[_field.output_key] = _mcp_provenance_for(_field)
+    provenance["user_id"] = user_id_source
+    for _field in _MCP_ENV_FIELDS_TAIL:
+        provenance[_field.output_key] = _mcp_provenance_for(_field)
+    provenance["server_name"] = "default"
     return snapshot, provenance
 
 
