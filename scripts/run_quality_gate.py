@@ -1086,10 +1086,10 @@ def main() -> int:
 
     project_root = Path(__file__).resolve().parents[1]
     root = _resolve_path(root=project_root, value=str(args.root))
-    output_dir = _resolve_path(root=project_root, value=str(args.output_dir))
-    baseline_path = _resolve_path(root=project_root, value=str(args.pip_audit_baseline))
-    hotspot_baseline_path = _resolve_path(root=project_root, value=str(args.hotspot_baseline))
-    friction_log_path = _resolve_path(root=project_root, value=str(args.friction_log))
+    output_dir = _resolve_path(root=root, value=str(args.output_dir))
+    baseline_path = _resolve_path(root=root, value=str(args.pip_audit_baseline))
+    hotspot_baseline_path = _resolve_path(root=root, value=str(args.hotspot_baseline))
+    friction_log_path = _resolve_path(root=root, value=str(args.friction_log))
 
     summary = run_quality_gate(
         root=root,

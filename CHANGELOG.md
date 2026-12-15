@@ -28,6 +28,12 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   runtime construction in long-lived processes (e.g. MCP server) skips
   file reads and frontmatter parsing. `clear_skill_manifest_cache()`
   drops the cache explicitly.
+- **Quality-gate friction log no longer polluted by tests.** `main()` in
+  `scripts/run_quality_gate.py` now resolves `--output-dir`, baselines and
+  `--friction-log` relative to `--root` instead of the script's project
+  root, so e2e tests with a temporary root write friction events under
+  that root. The pip-audit baseline was refreshed to empty after verifying
+  the four recorded CVEs are already resolved (current audit: 0 findings).
 
 ## [0.4.0] - 2026-12-14
 

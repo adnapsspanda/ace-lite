@@ -154,6 +154,18 @@ def test_main_fails_on_new_vulnerability(
     summary = json.loads((output_dir / "summary.json").read_text(encoding="utf-8"))
     assert summary["passed"] is False
     assert summary["pip_audit"]["new_count"] == 1
+    friction_path = tmp_path / "artifacts" / "friction" / "events.jsonl"
+    assert summary["friction"]["log_path"] == str(friction_path)
+    friction_rows = [
+        json.loads(line)
+        for line in friction_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert any(
+        item.get("id") == "CVE-2099-0001"
+        for row in friction_rows
+        for item in row.get("context", {}).get("new_findings", [])
+    )
 
 
 def test_run_quality_gate_captures_friction_on_failure(
