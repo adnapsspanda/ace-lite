@@ -41,9 +41,41 @@ def _base_config(
     )
 
 
+def _widen_semantic_time_budgets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give success-path rerank tests a budget load cannot exhaust.
+
+    The default semantic budgets are 40-120ms; under CI load the hash
+    rerank in a worker thread can exceed them and the stage fails open
+    (fallback=True), which these tests assert against. Widening the
+    resolved policy budget keeps the assertion about provider behaviour
+    instead of wall-clock scheduling. Timeout-path tests patch the
+    rerank function to raise directly and are unaffected.
+    """
+
+    from ace_lite.index_stage.policy import (
+        resolve_retrieval_policy as _resolve_retrieval_policy,
+    )
+
+    def _wrapped(**kwargs):
+        policy = _resolve_retrieval_policy(**kwargs)
+        policy["semantic_rerank_time_budget_ms"] = max(
+            int(policy.get("semantic_rerank_time_budget_ms", 0) or 0), 5000
+        )
+        policy["chunk_semantic_rerank_time_budget_ms"] = max(
+            int(policy.get("chunk_semantic_rerank_time_budget_ms", 0) or 0), 5000
+        )
+        return policy
+
+    monkeypatch.setattr(
+        "ace_lite.pipeline.stages.index.resolve_retrieval_policy", _wrapped
+    )
+
+
 def test_orchestrator_emits_embedding_payload_when_enabled(
-    tmp_path: Path, fake_skill_manifest
+    tmp_path: Path, fake_skill_manifest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _widen_semantic_time_budgets(monkeypatch)
+
     _seed_repo(tmp_path)
 
     config = _base_config(
@@ -144,8 +176,10 @@ def test_orchestrator_embedding_fail_open_on_unsupported_provider(
 
 
 def test_orchestrator_emits_hash_cross_embedding_payload(
-    tmp_path: Path, fake_skill_manifest
+    tmp_path: Path, fake_skill_manifest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _widen_semantic_time_budgets(monkeypatch)
+
     _seed_repo(tmp_path)
 
     config = _base_config(
@@ -299,9 +333,10 @@ def test_orchestrator_cross_encoder_time_budget_fail_open(
 
 
 def test_orchestrator_chunk_semantic_rerank_applies_for_doc_intent(
-    tmp_path: Path,
-    fake_skill_manifest,
+    tmp_path: Path, fake_skill_manifest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _widen_semantic_time_budgets(monkeypatch)
+
     _seed_repo(tmp_path)
 
     config = _base_config(
@@ -419,9 +454,10 @@ def test_orchestrator_chunk_semantic_rerank_fail_open_on_timeout(
 
 
 def test_orchestrator_chunk_semantic_rerank_uses_cross_encoder_provider_when_configured(
-    tmp_path: Path,
-    fake_skill_manifest,
+    tmp_path: Path, fake_skill_manifest, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _widen_semantic_time_budgets(monkeypatch)
+
     _seed_repo(tmp_path)
 
     config = _base_config(
