@@ -5,7 +5,7 @@ intents: [release, review]
 modules: [benchmark, ci, docs, release, changelog, tests, scip, trace_export, validation, agent_loop, mcp, version]
 error_keywords: [release blocker, compatibility regression, incompatible, version drift, install drift]
 default_sections: [Workflow, Prompt Template, Evidence Artifacts, Command Template, Scenario Templates, Go-NoGo Contract]
-topics: [release, rc, freeze, gate, compatibility, changelog, go-no-go, failed_test_report, junit_xml, sbfl_metric, scip_provider, trace_export_path, embedding_index_path, validation_result_v1, validation_tests, agent_loop_summary_v1, runtime_doctor, mcp_self_test, install_sync, 发布, 发版, 冻结, 兼容性, 候选版本]
+topics: [release, rc, freeze, gate, compatibility, changelog, go-no-go, git tag, independent version, failed_test_report, junit_xml, sbfl_metric, scip_provider, trace_export_path, embedding_index_path, validation_result_v1, validation_tests, agent_loop_summary_v1, runtime_doctor, mcp_self_test, install_sync, 发布, 发版, 冻结, 兼容性, 候选版本]
 priority: 4
 token_estimate: 420
 ---
@@ -13,6 +13,7 @@ token_estimate: 420
 # Workflow
 
 1. Confirm target version/tag and release scope.
+   ACE-Lite is no longer published to PyPI; releases are Git tags matching `pyproject.toml` version, cut only after freeze evidence is green on that commit. Verify checkout/Git-URL install paths, not index upgrades.
 2. Run full test suite and smoke commands, capturing machine-readable artifacts when available.
 3. Run benchmark matrix and threshold gates.
 4. Verify diagnostics and structure artifacts: `failed_test_report` or `junit_xml`, `sbfl_metric`, trace export settings, and SCIP provider/index assumptions.

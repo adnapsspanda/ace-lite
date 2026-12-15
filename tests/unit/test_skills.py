@@ -1313,7 +1313,7 @@ def test_skill_routing_boundary_matrix_top1(query: str, expected_top1: str) -> N
     [
         (
             "Check install drift with verify_version_install_sync and doctor-mcp for ace-lite after reinstall",
-            ["ace-dev", "cross-agent-refactor-safeguards"],
+            ["ace-dev", "ace-local-development"],
         ),
         (
             "Fix failing test regression after install drift with failed_test_report and doctor-mcp",

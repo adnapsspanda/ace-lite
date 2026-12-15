@@ -3,10 +3,10 @@ name: ace-dev
 description: ACE-Lite MCP operations workflow for repository indexing, retrieval config, validation diagnostics, upgrade drift recovery, and feedback-driven planning loops.
 argument-hint: "<your ACE-Lite task>"
 intents: [implement, troubleshoot]
-modules: [ace-lite, ace_plan, ace_plan_quick, ace_index, ace_repomap_build, feedback, memory, repomap, embeddings, scip, adaptive_router, plan_replay_cache, trace_export, chunk_guard, validation, agent_loop, doctor, version, mcp, skills, source_plan, prompt_rendering]
+modules: [ace-lite, ace_plan, ace_plan_quick, ace_index, ace_repomap_build, feedback, memory, repomap, embeddings, scip, lsp, adaptive_router, plan_replay_cache, trace_export, chunk_guard, validation, agent_loop, doctor, version, mcp, skills, source_plan, prompt_rendering, workspace, plugins, profile, chunking]
 error_keywords: [timeout, 404, 405, 429, 500, 503, version drift, install drift, editable install]
-default_sections: [Workflow, Context Recovery, Planning, Config Surfaces, Command Templates, Scenario Templates, Upgrade and Drift Recovery, Execution and Feedback, Memory Notes]
-topics: [ace-lite, ace_plan, ace_plan_quick, ace_index, ace_repomap_build, ace_feedback_record, ace_feedback_stats, ace_memory_search, ace_memory_store, context-map, embedding_rerank_pool, scip_provider, adaptive_router_mode, adaptive_router_arm_set, plan_replay_cache_enabled, plan_replay_cache_path, trace_export_enabled, trace_export_path, trace_otlp_endpoint, junit_xml, failed_test_report, sbfl_metric, chunk_guard_mode, chunk_diversity_path_penalty, topological_shield, validation, validation_result_v1, validation_tests, agent_loop_action_v1, agent_loop_summary_v1, runtime_doctor, mcp_self_test, verify_version_install_sync, install_sync, metadata_only_routing, precomputed_skills_routing_enabled, skills_token_budget, selected_manifest_token_estimate_total, hydrated_skill_count, prompt_rendering_boundary_v1, chunk_contract, subgraph_payload, final_query, replay_fingerprint, doctor_mcp]
+default_sections: [Workflow, Context Recovery, Planning, Config Surfaces, Provider and Extension Surfaces, Command Templates, Scenario Templates, Upgrade and Drift Recovery, Execution and Feedback, Memory Notes]
+topics: [ace-lite, ace_plan, ace_plan_quick, ace_index, ace_repomap_build, ace_feedback_record, ace_feedback_stats, ace_memory_search, ace_memory_store, context-map, embedding_rerank_pool, scip_provider, adaptive_router_mode, adaptive_router_arm_set, plan_replay_cache_enabled, plan_replay_cache_path, trace_export_enabled, trace_export_path, trace_otlp_endpoint, junit_xml, failed_test_report, sbfl_metric, chunk_guard_mode, chunk_diversity_path_penalty, topological_shield, validation, validation_result_v1, validation_tests, agent_loop_action_v1, agent_loop_summary_v1, runtime_doctor, mcp_self_test, verify_version_install_sync, install_sync, metadata_only_routing, precomputed_skills_routing_enabled, skills_token_budget, selected_manifest_token_estimate_total, hydrated_skill_count, prompt_rendering_boundary_v1, chunk_contract, subgraph_payload, final_query, replay_fingerprint, doctor_mcp, workspace_plan, workspace_summarize, plugins, remote_slot_policy, lsp_xref, ace_memory_graph_view, ace_retrieval_graph_view, ace_skills_catalog, embedding_provider, ollama, sentence_transformers, CJK, Chinese retrieval, docs_channel, profile_facts, chunk_disclosure, api]
 priority: 5
 token_estimate: 900
 ---
@@ -75,6 +75,19 @@ When the task is about ACE-Lite behavior rather than one bug, state which config
 - Chunking: `chunk_guard_mode`, `chunk_guard_lambda_penalty`, `chunk_diversity_*`, `topological_shield`.
 
 Use exact config keys or exact CLI flags in notes and handoffs so future runs stay reproducible.
+
+# Provider and Extension Surfaces
+
+Keep these surfaces explicit when comparing runs or diagnosing why a capability did not engage:
+
+- Workspace: `ace-lite workspace validate|summarize|plan|benchmark` routes multi-repo work; pin manifest path, per-repo roots, and summary artifact before comparing routing outcomes.
+- Plugins: stage hooks fail open per-hook and are skipped after repeated failures; record `observability.plugin_failures`, remote slot policy mode, and allowlist scope before blaming ranking.
+- LSP/SCIP structure: declare `scip_provider`, `lsp.xref_enabled`, command availability, and fallback behavior when symbol edges matter.
+- Embedding providers: `hash` is the offline default; `ollama` and `sentence_transformers` require their runtimes and dimension alignment. Always record provider, model, dimension, index path, rerank pool, and fail-open setting.
+- Memory graph views: `ace_memory_graph_view` and `ace_retrieval_graph_view` are read-only inspection surfaces; use them to explain contamination or route shape instead of changing prompts blindly.
+- Profile facts: `ace-lite profile` stores durable user preferences separately from session memory notes; state which store a rule lives in.
+- Chinese/CJK retrieval: CJK bigrams, docs-channel section indexing, and Chinese question routing are first-class surfaces. For Chinese or mixed-language misses, pin language profile, docs routing, and chunk disclosure before retuning generic weights.
+- Chunk disclosure: `refs` versus `snippet` changes materialization cost and evidence shape; record the mode when comparing latency or precision.
 
 # Command Templates
 

@@ -25,6 +25,7 @@ Start with the narrowest skill that matches the task shape. If more than one fit
 | Task shape | Start here | Why |
 |---|---|---|
 | ACE-Lite internals, retrieval/index/runtime behavior, MCP drift, config surfaces | `ace-dev` | Umbrella skill for ACE-Lite operations, planning loops, doctor flows, and retrieval-sensitive changes. |
+| Local checkout development: editable install, focused tests, precommit validation, quality gate, coverage, lint/type/security checks | `ace-local-development` | Local development loop with environment contract, validation ladder, and gate-failure attribution. |
 | Before editing, need scope, constraints, config surfaces, or artifact expectations | `cross-agent-intake-and-scope` | Pre-change scoping contract that keeps tasks bounded before code edits start. |
 | Reproducible bug, failing test, timeout, regression, or install-drift incident | `cross-agent-bugfix-and-regression` | Diagnostics-first bugfix loop with explicit regression and rollback evidence. |
 | Refactor that must preserve behavior and contract payloads | `cross-agent-refactor-safeguards` | Protects pipeline, validation, agent-loop, skills-routing, and prompt-boundary contracts during structural cleanup. |
@@ -39,6 +40,7 @@ Start with the narrowest skill that matches the task shape. If more than one fit
 ## Fast Routing Heuristics
 
 - Use `ace-dev` when the task is specifically about ACE-Lite behavior and you still need to locate the right internal surface.
+- Use `ace-local-development` when the task is developing ACE-Lite itself in a local checkout (install sync, focused tests, precommit/quality gates); use `ace-dev` for target-repository planning and runtime behavior.
 - Use `cross-agent-*` skills when the task shape is procedural: intake, bugfix, refactor, benchmark, release, handoff, or real-repo validation.
 - Use `mem0-*` skills only for memory-specific wiring or retrieval-quality work; do not route generic planning tasks there.
 - Use `cross-project-borrowing-and-adaptation` only when there is a real source project or reference implementation to inspect.
@@ -47,6 +49,7 @@ Start with the narrowest skill that matches the task shape. If more than one fit
 ## Typical Combinations
 
 - `ace-dev` + `cross-agent-bugfix-and-regression`: ACE-Lite runtime bug with explicit diagnostics.
+- `ace-local-development` + `ace-dev`: local gate failure that must be attributed to source defect vs runtime wiring vs environment drift.
 - `ace-dev` + `cross-agent-refactor-safeguards`: ACE-Lite internal refactor that must preserve contract payloads.
 - `cross-agent-intake-and-scope` + `ace-dev`: define boundaries first, then inspect ACE-Lite config and retrieval surfaces.
 - `cross-agent-repo-validation-and-feedback-loop` + `ace-dev`: validate behavior on a real repository and then patch the smallest ACE-Lite source area.
