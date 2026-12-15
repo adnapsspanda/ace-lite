@@ -7,7 +7,9 @@ by heading.
 
 from __future__ import annotations
 
+import copy
 import re
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -53,10 +55,46 @@ _SUSPICIOUS_METADATA_CODEPOINTS = {
 _HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.+?)\s*$", flags=re.MULTILINE)
 
 
+_MANIFEST_CACHE_LOCK = threading.Lock()
+_MANIFEST_CACHE: dict[tuple[str, tuple[tuple[str, int, int], ...]], list[dict[str, Any]]] = {}
+_MANIFEST_CACHE_MAX_ENTRIES = 8
+
+
+def _manifest_cache_key(root: Path) -> tuple[str, tuple[tuple[str, int, int], ...]] | None:
+    """Fingerprint (resolved path, ((relpath, size, mtime_ns), ...)) or None.
+
+    Returns None when the tree cannot be fingerprinted cheaply (missing
+    root or stat failure); callers then build uncached.
+    """
+    try:
+        resolved = root.resolve()
+        entries: list[tuple[str, int, int]] = []
+        for skill_file in sorted(resolved.rglob("*.md")):
+            stat = skill_file.stat()
+            entries.append(
+                (str(skill_file.relative_to(resolved)), stat.st_size, stat.st_mtime_ns)
+            )
+    except OSError:
+        return None
+    return (str(resolved), tuple(entries))
+
+
+def clear_skill_manifest_cache() -> None:
+    """Drop all cached manifests (tests / long-lived embedders)."""
+    with _MANIFEST_CACHE_LOCK:
+        _MANIFEST_CACHE.clear()
+
+
 def build_skill_manifest(skills_dir: str | Path) -> list[dict[str, Any]]:
     root = Path(skills_dir)
     if not root.exists() or not root.is_dir():
         return []
+    cache_key = _manifest_cache_key(root)
+    if cache_key is not None:
+        with _MANIFEST_CACHE_LOCK:
+            cached = _MANIFEST_CACHE.get(cache_key)
+        if cached is not None:
+            return copy.deepcopy(cached)
 
     manifest: list[dict[str, Any]] = []
     for skill_file in sorted(root.rglob("*.md")):
@@ -104,6 +142,11 @@ def build_skill_manifest(skills_dir: str | Path) -> list[dict[str, Any]]:
         manifest.append(entry)
 
     manifest.sort(key=lambda item: (-int(item.get("priority") or 0), item.get("name", "")))
+    if cache_key is not None:
+        with _MANIFEST_CACHE_LOCK:
+            _MANIFEST_CACHE[cache_key] = copy.deepcopy(manifest)
+            while len(_MANIFEST_CACHE) > _MANIFEST_CACHE_MAX_ENTRIES:
+                _MANIFEST_CACHE.pop(next(iter(_MANIFEST_CACHE)))
     return manifest
 
 
@@ -725,6 +768,7 @@ def _count_phrase_matches(query_text: str, values: list[str] | tuple[str, ...]) 
 __all__ = [
     "build_skill_catalog",
     "build_skill_manifest",
+    "clear_skill_manifest_cache",
     "lint_skill_manifest",
     "load_sections",
     "select_skills",

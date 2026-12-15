@@ -1350,3 +1350,63 @@ def test_mem0_skills_route_lifecycle_queries() -> None:
     selected = select_skills(query_ctx, manifest, top_n=1)
     assert selected
     assert selected[0]["name"] == "mem0-codex-playbook"
+
+
+def _write_minimal_skill(path: Path, *, description: str = "alpha") -> None:
+    path.write_text(
+        textwrap.dedent(
+            f"""
+            ---
+            name: cached-skill
+            description: {description}
+            token_estimate: 100
+            default_sections: [Intro]
+            ---
+            # Intro
+            Body text.
+            """
+        ).strip()
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_build_skill_manifest_cache_returns_isolated_copies(tmp_path: Path) -> None:
+    skills_dir = tmp_path / "skills"
+    skills_dir.mkdir(parents=True, exist_ok=True)
+    _write_minimal_skill(skills_dir / "cached-skill.md")
+
+    first = build_skill_manifest(skills_dir)
+    second = build_skill_manifest(skills_dir)
+
+    assert first == second
+    assert first is not second
+    assert first[0] is not second[0]
+
+    first[0]["description"] = "mutated by caller"
+    third = build_skill_manifest(skills_dir)
+    assert third[0]["description"] == "alpha"
+
+
+def test_build_skill_manifest_cache_invalidates_on_content_change(tmp_path: Path) -> None:
+    skills_dir = tmp_path / "skills"
+    skills_dir.mkdir(parents=True, exist_ok=True)
+    skill_file = skills_dir / "cached-skill.md"
+    _write_minimal_skill(skill_file)
+
+    assert build_skill_manifest(skills_dir)[0]["description"] == "alpha"
+
+    _write_minimal_skill(skill_file, description="beta-changed")
+    assert build_skill_manifest(skills_dir)[0]["description"] == "beta-changed"
+
+
+def test_build_skill_manifest_cache_invalidates_on_new_file(tmp_path: Path) -> None:
+    skills_dir = tmp_path / "skills"
+    skills_dir.mkdir(parents=True, exist_ok=True)
+    _write_minimal_skill(skills_dir / "cached-skill.md")
+
+    assert len(build_skill_manifest(skills_dir)) == 1
+
+    _write_minimal_skill(skills_dir / "another-skill.md")
+    manifest = build_skill_manifest(skills_dir)
+    assert len(manifest) == 2

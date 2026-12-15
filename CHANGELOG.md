@@ -22,6 +22,12 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   `runtime_settings.py` iterates `_MCP_ENV_FIELDS` for env conversion and
   presence-based provenance instead of parallel hand-written dicts; output
   (including settings fingerprint) is unchanged.
+- **Skill manifest builds are cached in-process.** `build_skill_manifest()`
+  now keys a bounded (8-entry) cache by a fingerprint of the skills tree
+  (relative path, size, `mtime_ns`) and returns deep copies, so repeated
+  runtime construction in long-lived processes (e.g. MCP server) skips
+  file reads and frontmatter parsing. `clear_skill_manifest_cache()`
+  drops the cache explicitly.
 
 ## [0.4.0] - 2026-12-14
 
