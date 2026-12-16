@@ -1872,3 +1872,37 @@ pytest 3040 passed / 5 skipped（224.33s）· gate PASSED · ceilings 7/7
 路由谓词的正确性，不是冻结集得分——其中 where-plan 一路有扰动通道用例为证。
 本轮无指标进展但有真实缺陷闭环；纯词法剩余缺口分层未变，仍指向语义后端岔口。
 
+---
+
+## 2026-12-16 · 每日检查（晚间提交与检索无关，水位不变）
+
+```markdown
+## 一句话
+工作树干净，昨晚 skills/perf 提交使 HEAD 前进至 6bac6b8；三门全绿，冻结集水位逐位不变。
+
+## 指标
+refs 19/20 · section 5/10 · symbol 2/9 · answer 5/10 · mrr 0.582917（不变）
+snippet 19/20 · 5/10 · 2/9 · 4/10 · 0.582917 · zh 4/5 · para 2/11（neither=1）
+
+## 提交
+无（只读检查，src/ 与 tests/ 零 diff）
+
+## 门禁
+pytest 3047 passed / 5 skipped（190.29s）· gate PASSED · ceilings 7/7
+
+## 需要人类决定
+无
+```
+
+### 实测
+
+```text
+HEAD 6bac6b8 · 工作树干净
+pytest   3047 passed（昨 3040，+7 为昨晚 skills/perf 提交所致，与检索无关）
+gate     refs 19/20 5/10 2/9 5/10 mrr=0.582917
+ceilings 7/7 all recorded ceilings still hold
+```
+
+结论同昨日：**无指标进展。** 剩余缺口分层未变（第 34 轮归档），下一步仍是
+「人类决定是否引入外部语义后端」这一个岔口。
+
