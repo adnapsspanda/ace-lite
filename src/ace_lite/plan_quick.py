@@ -9,6 +9,7 @@ from typing import Any
 
 from ace_lite.index_stage.policy import resolve_retrieval_policy
 from ace_lite.index_stage.priors import _is_implementation_path, _is_test_path
+from ace_lite.index_stage.query_analysis import RetrievalDecision, resolve_retrieval_decision
 from ace_lite.parsers.languages import parse_language_csv
 from ace_lite.plan_quick_ranking import (
     build_candidate_details,
@@ -247,6 +248,27 @@ def _extract_req_ids(query: str) -> list[str]:
     normalized = str(query or "").strip()
     matches = _REQ_ID_PATTERN.findall(normalized)
     return [f"{str(prefix).upper()}-{num}" for prefix, num in matches]
+
+
+def _decision_flags(decision: RetrievalDecision | None) -> dict[str, Any]:
+    """Read scoring flags from the shared RetrievalDecision.
+
+    The legacy `_query_flags()` still exists for direct-call tests, but the
+    production path (build_plan_quick -> score_plan_quick_rows) must consume
+    the same decision the router used.
+    """
+
+    if decision is None:
+        return {}
+    flags = decision.signals.flags
+    return {
+        "doc_sync": flags.doc_sync,
+        "code_intent": flags.code_intent,
+        "latest_sensitive": flags.latest_sensitive,
+        "onboarding": flags.onboarding,
+        "has_req_id": flags.has_req_id,
+        "req_ids": list(flags.req_ids),
+    }
 
 
 def _query_flags(query: str) -> dict[str, Any]:
@@ -1151,6 +1173,7 @@ def score_plan_quick_rows(
     rows: list[dict[str, Any]],
     repomap_neighbors: set[str] | None = None,
     lexical_boost_per_hit: float = 5.0,
+    decision: RetrievalDecision | None = None,
 ) -> list[PlanQuickScoredRow]:
     normalized_query = str(query or "").strip()
     tokens = [token for token in normalized_query.lower().split() if token]
@@ -1164,7 +1187,14 @@ def score_plan_quick_rows(
     }
     stem_tokens.discard("")
     boost_per_hit = float(lexical_boost_per_hit)
-    query_flags = _query_flags(normalized_query)
+    # PR-2: callers that already resolved a RetrievalDecision pass it in so
+    # scoring reads the same decision as routing. Legacy callers keep working
+    # (the flag dict is derived from the analysis layer either way).
+    query_flags = (
+        _decision_flags(decision)
+        if decision is not None
+        else _query_flags(normalized_query)
+    )
     newest_dated_doc = _find_newest_dated_doc(rows)
 
     scored: list[PlanQuickScoredRow] = []
@@ -1379,6 +1409,10 @@ def build_plan_quick(
     retrieval_policy_profile, retrieval_policy_observability = (
         build_plan_quick_policy_observability(query=normalized_query)
     )
+    # PR-2: one decision object for routing + scoring. `retrieval_policy_profile`
+    # above is derived from resolve_retrieval_policy() (which now delegates to
+    # the same decision layer), so both read identical inputs.
+    decision = resolve_retrieval_decision(normalized_query)
     runtime_profile = build_retrieval_runtime_profile(
         candidate_ranker=str(candidate_ranker or ""),
         min_candidate_score=1,
@@ -1473,6 +1507,7 @@ def build_plan_quick(
             rows=rows,
             repomap_neighbors=repomap_neighbors,
             lexical_boost_per_hit=5.0,
+            decision=decision,
         )
     else:
         rescored_rows = score_plan_quick_rows(
@@ -1480,6 +1515,7 @@ def build_plan_quick(
             rows=rows,
             repomap_neighbors=repomap_neighbors,
             lexical_boost_per_hit=0.0,
+            decision=decision,
         )
 
     # Apply domain-mixed strategy for design/doc intent queries with requirement IDs
