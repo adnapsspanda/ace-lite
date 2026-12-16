@@ -277,8 +277,18 @@ class QueryFlags:
         code_intent = any(marker in lowered for marker in QUERY_CODE_INTENT_MARKERS) or (
             len(query_tokens.intersection(_QUERY_CODE_INTENT_WORDS)) >= 2
         )
+        # Locator questions ("会话状态机在哪里实现" / "where is the state machine
+        # implemented") are code lookups. The weak secondary markers "state"/
+        # "状态" (inside "状态机") must not flip doc_sync: retrieval policy
+        # already vetoes doc routing via the locator guard, and scoring reads
+        # this flag, so a mismatch boosts docs on a code route. Mirror the
+        # policy guard here; primary markers (文档/docs/...) still win.
+        locator_lookup = lowered.strip().startswith("where ") or any(
+            token in lowered for token in ("在哪", "哪里", "哪儿", "何处", "何地")
+        )
         doc_sync = any(marker in lowered for marker in QUERY_DOC_SYNC_PRIMARY_MARKERS) or (
             not code_intent
+            and not locator_lookup
             and any(marker in lowered for marker in QUERY_DOC_SYNC_SECONDARY_MARKERS)
         )
         return cls(

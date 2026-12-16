@@ -120,6 +120,38 @@ class TestQueryFlags:
         assert flags.code_intent is True
         assert flags.doc_sync is False
 
+    @pytest.mark.parametrize(
+        "query",
+        (
+            "会话状态机在哪里实现",
+            "where is turn state machine implemented",
+            "审批逻辑在哪儿实现",
+        ),
+    )
+    def test_from_query_locator_suppresses_weak_doc_sync_markers(self, query):
+        """Locator questions are code lookups, not doc-sync tasks.
+
+        The secondary marker "state"/"状态" inside "state machine"/"状态机"
+        must not flip doc_sync: policy routing already vetoes it via the
+        locator guard, and the scoring layer must agree, otherwise docs get
+        a doc-sync boost on a code route (measured: docs/design.md 8.578
+        base + 7.0 boost outranked turn.rs 9.107 on the general route).
+        """
+        flags = QueryFlags.from_query(query)
+        assert flags.doc_sync is False, query
+
+    @pytest.mark.parametrize(
+        "query",
+        (
+            "文档通道在哪里加载章节",
+            "where is the docs status updated",
+        ),
+    )
+    def test_from_query_locator_keeps_primary_doc_sync_markers(self, query):
+        """Primary doc markers still win over the locator guard."""
+        flags = QueryFlags.from_query(query)
+        assert flags.doc_sync is True, query
+
 
 class TestDomainStrategyRegistry:
     """Tests for DomainStrategyRegistry."""
