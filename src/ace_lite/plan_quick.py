@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from ace_lite.index_stage.comment_channel import score_comments
 from ace_lite.index_stage.policy import resolve_retrieval_policy
 from ace_lite.index_stage.priors import _is_implementation_path, _is_test_path
 from ace_lite.index_stage.query_analysis import RetrievalDecision, resolve_retrieval_decision
@@ -919,6 +920,88 @@ def _best_doc_path_from_doc_pool(
     return paths
 
 
+def _inject_comment_channel_hits(
+    *,
+    query: str,
+    files_map: dict[str, Any],
+    terms: list[str],
+    limited_rows: list[PlanQuickScoredRow],
+    top_k: int,
+) -> list[PlanQuickScoredRow]:
+    """Let a comment hit take a seat when the window is not full or weakly held.
+
+    Rules (deliberately conservative):
+      * a path already in the window is untouched (no duplicate, no reorder)
+      * an unterminated window gets the comment hit appended after the last row
+      * a full window: the hit replaces the last slot only if its score is at
+        least `_COMMENT_SEAT_RATIO` of the last row's score, so a weak float
+        does not displace a real answer
+      * doc rows are never displaced (their seat is already scarce)
+    """
+
+    if top_k <= 0 or not limited_rows:
+        return limited_rows
+    try:
+        hits = score_comments(query=query, files_map=files_map, terms=terms, max_files=top_k)
+    except Exception:  # pragma: no cover - channel must never break planning
+        return limited_rows
+    if not hits:
+        return limited_rows
+
+    present = {row.path for row in limited_rows if row.path}
+    by_path = {row.path: row for row in limited_rows if row.path}
+    rows = list(limited_rows)
+
+    for hit in hits:
+        path = str(hit.get("path") or "").strip()
+        if not path or path in present:
+            continue
+        entry = files_map.get(path)
+        if not isinstance(entry, dict):
+            continue
+        comment_score = float(hit.get("score") or 0.0)
+        if len(rows) < top_k:
+            rows.append(
+                PlanQuickScoredRow(
+                    path=path,
+                    module=str(entry.get("module") or ""),
+                    language=str(entry.get("language") or ""),
+                    score=comment_score,
+                    lexical_hits=1,
+                    lexical_boost=0.0,
+                    intent_boost=0.0,
+                    recency_boost=0.0,
+                    semantic_domain="comment",
+                    fused_score=comment_score,
+                    labels=("comment_channel",),
+                )
+            )
+            present.add(path)
+            by_path[path] = rows[-1]
+            continue
+        # Full window: only displace the last row when clearly beaten.
+        last = rows[-1]
+        if _is_doc_row(last):
+            continue
+        if comment_score >= float(last.score or 0.0) * 1.05:
+            rows[-1] = PlanQuickScoredRow(
+                path=path,
+                module=str(entry.get("module") or ""),
+                language=str(entry.get("language") or ""),
+                score=comment_score,
+                lexical_hits=1,
+                lexical_boost=0.0,
+                intent_boost=0.0,
+                recency_boost=0.0,
+                semantic_domain="comment",
+                fused_score=comment_score,
+                labels=("comment_channel",),
+            )
+            present.discard(last.path)
+            present.add(path)
+    return rows[:top_k]
+
+
 def _ensure_best_doc_row(
     *,
     query: str,
@@ -1550,6 +1633,21 @@ def build_plan_quick(
             limited_rows=limited_rows,
             top_k=top_k,
             query_flags=query_flags,
+        )
+    # PR-5: comment channel joins the candidate list.
+    #
+    # A comment hit is evidence about ORIENTATION ("this file says 状态机"), not
+    # about symbol rank: it fills a free seat when the window is not full, or
+    # replaces the last slot only when its score clearly beats that row. It
+    # never outranks the top rows, so a comment can surface a file but cannot
+    # decide the answer.
+    if top_k > 0:
+        limited_rows = _inject_comment_channel_hits(
+            query=normalized_query,
+            files_map=files_map,
+            terms=terms,
+            limited_rows=limited_rows,
+            top_k=top_k,
         )
     candidate_paths = [row.path for row in limited_rows if row.path]
     if (
