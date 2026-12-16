@@ -345,6 +345,17 @@ def extract_terms(
             ("如何", ("workflow", "mechanism", "overview")),
             ("为什么", ("explain", "design", "overview")),
             ("重试", ("retry", "backoff")),
+            # Generic software concepts: a Chinese question about a code
+            # concept carries only CJK bigrams, while indexed symbols are
+            # ASCII ("状态机" in a doc comment is not stored in the index).
+            # These are language-level concept pairs (valid in any codebase),
+            # not repository-specific symbol names, so they stay concepts
+            # rather than answers. The English frozen set is untouched
+            # because these phrases only match CJK text.
+            ("状态机", ("state", "machine", "transition")),
+            ("会话", ("session",)),
+            ("审批", ("approval", "permission")),
+            ("持久化", ("persist", "storage")),
             (
                 "release freeze",
                 ("run_release_freeze_regression.py", "scripts/run_release_freeze_regression.py"),
