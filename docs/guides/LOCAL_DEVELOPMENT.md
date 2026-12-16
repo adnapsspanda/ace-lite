@@ -428,6 +428,17 @@ Single benchmark run:
 Review `summary.json`/`report.md` in the output directory before claiming a
 retrieval change is an improvement.
 
+Chinese retrieval benchmark (40 cases, 8 classes, frozen baseline):
+
+```bash
+.venv/Scripts/python.exe scripts/run_chinese_benchmark.py --output artifacts/benchmark/chinese_v1/summary.json
+```
+
+The runner exits non-zero when a per-class metric drops below
+`benchmark/chinese_v1/baseline.json`; `zh_english_only` and `no_answer` are
+report-only. Re-run it for any change touching routing, terms, scoring, or
+indexing so Chinese capability stays measured.
+
 Full release evidence (benchmark matrix + feature slices + concept lanes +
 freeze gates) is heavy; reserve it for release candidates:
 

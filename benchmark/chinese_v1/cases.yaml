@@ -1,0 +1,265 @@
+# Chinese retrieval benchmark v1 — 40 cases, 8 classes x 5.
+#
+# Each case:
+#   case_id          stable id
+#   class            one of the 8 classes (see README.md)
+#   query            the Chinese (or English, for english_control) question
+#   expected_route   expected retrieval_policy_profile
+#   expected_paths   relevant paths; a hit = any of them within top-k
+#   hard_negatives   paths that must not outrank the target in the top-3
+#   oracle_query     (optional) same meaning but naming the English symbol;
+#                    reported as the "term-given ceiling", never graded
+#   no_answer        true = repo has no corresponding implementation; a hit
+#                    means a false locate (graded as a miss)
+
+cases:
+
+  # ---- class: exact_symbol_zh (Chinese question naming an English symbol) ----
+  - case_id: zh_exact_turnstate
+    class: exact_symbol_zh
+    query: TurnState 在哪里定义
+    expected_route: general
+    expected_paths: [crates/domain/src/turn.rs]
+
+  - case_id: zh_exact_ssestream
+    class: exact_symbol_zh
+    query: SseStream 在哪里定义
+    expected_route: general
+    expected_paths: [crates/model-provider/src/sse/stream.rs]
+
+  - case_id: zh_exact_jsonlstore
+    class: exact_symbol_zh
+    query: JsonlStore 在哪里定义
+    expected_route: general
+    expected_paths: [crates/session-store/src/jsonl.rs]
+
+  - case_id: zh_exact_approvalpolicy
+    class: exact_symbol_zh
+    query: ApprovalPolicy 的定义在哪个文件
+    expected_route: general
+    expected_paths: [crates/tools/src/approval.rs]
+
+  - case_id: zh_exact_schedule_retry
+    class: exact_symbol_zh
+    query: schedule_retry 函数在哪里实现
+    expected_route: general
+    expected_paths: [py/scheduler/retry.py]
+
+  # ---- class: zh_with_comment (Chinese concept that exists only in comments) ----
+  - case_id: zh_comment_state_machine
+    class: zh_with_comment
+    query: 会话状态机在哪里实现
+    expected_route: general
+    expected_paths: [crates/domain/src/turn.rs]
+    oracle_query: TurnState 状态机在哪里实现
+
+  - case_id: zh_comment_retry_backoff
+    class: zh_with_comment
+    query: 退避策略在哪里实现
+    expected_route: general
+    expected_paths: [py/scheduler/retry.py]
+
+  - case_id: zh_comment_approval_gate
+    class: zh_with_comment
+    query: 工具审批在哪里实现
+    expected_route: general
+    expected_paths: [crates/tools/src/approval.rs]
+    oracle_query: ApprovalPolicy 审批在哪里实现
+
+  - case_id: zh_comment_gateway_route
+    class: zh_with_comment
+    query: 网关路由在哪里实现
+    expected_route: general
+    expected_paths: [go/gateway/router.go]
+
+  - case_id: zh_comment_tui_menu
+    class: zh_with_comment
+    query: 补全菜单在哪里实现
+    expected_route: general
+    expected_paths: [crates/cli/src/tui/menu.rs]
+
+  # ---- class: zh_with_bilingual (Chinese concept with a bilingual doc/term source) ----
+  - case_id: zh_bilingual_approval
+    class: zh_with_bilingual
+    query: 审批策略在哪里实现
+    expected_route: general
+    expected_paths: [crates/tools/src/approval.rs]
+
+  - case_id: zh_bilingual_transport
+    class: zh_with_bilingual
+    query: SSE 传输层在哪里实现
+    expected_route: general
+    expected_paths: [crates/model-provider/src/sse/stream.rs]
+
+  - case_id: zh_bilingual_persistence
+    class: zh_with_bilingual
+    query: 会话持久化在哪里实现
+    expected_route: general
+    expected_paths: [crates/session-store/src/jsonl.rs]
+
+  - case_id: zh_bilingual_session_actor
+    class: zh_with_bilingual
+    query: 会话生命周期在哪里实现
+    expected_route: general
+    expected_paths: [crates/core/src/actor.rs]
+
+  - case_id: zh_bilingual_background_task
+    class: zh_with_bilingual
+    query: 后台任务在哪里实现
+    expected_route: general
+    expected_paths: [crates/core/src/background_task.rs]
+
+  # ---- class: zh_english_only (Chinese concept, English-only code; report only) ----
+  - case_id: zh_english_only_router_ts
+    class: zh_english_only
+    query: 路由表构建器在哪里实现
+    expected_route: general
+    expected_paths: [ts/router/index.ts]
+
+  - case_id: zh_english_only_retry_counter
+    class: zh_english_only
+    query: 重试次数上限在哪里实现
+    expected_route: general
+    expected_paths: [py/scheduler/retry.py]
+
+  - case_id: zh_english_only_menu_selection
+    class: zh_english_only
+    query: 菜单选择状态在哪里实现
+    expected_route: general
+    expected_paths: [crates/cli/src/tui/menu.rs]
+
+  - case_id: zh_english_only_background_label
+    class: zh_english_only
+    query: 后台任务标签在哪里定义
+    expected_route: general
+    expected_paths: [crates/core/src/background_task.rs]
+
+  - case_id: zh_english_only_route_pattern
+    class: zh_english_only
+    query: 路由模式匹配在哪里实现
+    expected_route: general
+    expected_paths: [go/gateway/router.go]
+
+  # ---- class: intent_ambiguous (docs vs code intent) ----
+  - case_id: zh_intent_docs_architecture
+    class: intent_ambiguous
+    query: 架构设计文档里状态机怎么描述
+    expected_route: doc_intent
+    expected_paths: [docs/architecture.md]
+
+  - case_id: zh_intent_code_turn
+    class: intent_ambiguous
+    query: 状态迁移规则在哪里定义
+    expected_route: general
+    expected_paths: [crates/domain/src/turn.rs]
+
+  - case_id: zh_intent_docs_channel_load
+    class: intent_ambiguous
+    query: 文档通道如何加载章节
+    expected_route: doc_intent
+    expected_paths: [docs/architecture.md]
+
+  - case_id: zh_intent_code_approval
+    class: intent_ambiguous
+    query: 审批策略的代码在哪里实现
+    expected_route: general
+    expected_paths: [crates/tools/src/approval.rs]
+
+  - case_id: zh_intent_docs_persistence
+    class: intent_ambiguous
+    query: 会话持久化的设计说明在哪里
+    expected_route: doc_intent
+    expected_paths: [docs/architecture.md]
+
+  # ---- class: multi_file_relation (cross-file / call-location relations) ----
+  - case_id: zh_rel_transition_caller
+    class: multi_file_relation
+    query: 哪里调用了 can_transition_to
+    expected_route: general
+    expected_paths: [crates/domain/src/turn.rs]
+
+  - case_id: zh_rel_session_actor_usage
+    class: multi_file_relation
+    query: 会话 actor 在哪里被使用
+    expected_route: general
+    expected_paths: [crates/core/src/actor.rs, crates/domain/src/turn.rs]
+
+  - case_id: zh_rel_sse_to_turn
+    class: multi_file_relation
+    query: SSE 事件流在哪个文件驱动 Turn 状态迁移
+    expected_route: general
+    expected_paths: [crates/domain/src/turn.rs, crates/model-provider/src/sse/stream.rs]
+
+  - case_id: zh_rel_approval_to_turn
+    class: multi_file_relation
+    query: 工具审批在哪个文件影响 Turn 状态
+    expected_route: general
+    expected_paths: [crates/domain/src/turn.rs, crates/tools/src/approval.rs]
+
+  - case_id: zh_rel_store_replay_turn
+    class: multi_file_relation
+    query: 会话日志重放在哪里恢复 Turn 状态
+    expected_route: general
+    expected_paths: [crates/session-store/src/jsonl.rs, crates/domain/src/turn.rs]
+
+  # ---- class: no_answer (repo has no corresponding implementation) ----
+  - case_id: zh_noanswer_kubernetes
+    class: no_answer
+    query: kubernetes 集群调度器在哪里实现
+    no_answer: true
+    expected_route: general
+
+  - case_id: zh_noanswer_graphql
+    class: no_answer
+    query: GraphQL schema 解析器在哪里实现
+    no_answer: true
+    expected_route: general
+
+  - case_id: zh_noanswer_payment
+    class: no_answer
+    query: 支付网关签名校验在哪里实现
+    no_answer: true
+    expected_route: general
+
+  - case_id: zh_noanswer_blockchain
+    class: no_answer
+    query: 区块链共识算法在哪里实现
+    no_answer: true
+    expected_route: general
+
+  - case_id: zh_noanswer_voice
+    class: no_answer
+    query: 语音合成模型推理在哪里实现
+    no_answer: true
+    expected_route: general
+
+  # ---- class: english_control (English queries; must not regress) ----
+  - case_id: en_control_turn_state
+    class: english_control
+    query: where is turn state machine implemented
+    expected_route: general
+    expected_paths: [crates/domain/src/turn.rs]
+
+  - case_id: en_control_sse_stream
+    class: english_control
+    query: where is sse stream defined
+    expected_route: general
+    expected_paths: [crates/model-provider/src/sse/stream.rs]
+
+  - case_id: en_control_approval_policy
+    class: english_control
+    query: where is approval policy implemented
+    expected_route: general
+    expected_paths: [crates/tools/src/approval.rs]
+
+  - case_id: en_control_session_store
+    class: english_control
+    query: where is session persistence implemented
+    expected_route: general
+    expected_paths: [crates/session-store/src/jsonl.rs]
+
+  - case_id: en_control_retry_backoff
+    class: english_control
+    query: where is retry backoff implemented
+    expected_route: general
+    expected_paths: [py/scheduler/retry.py]
