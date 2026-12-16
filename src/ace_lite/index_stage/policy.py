@@ -663,7 +663,16 @@ def resolve_retrieval_policy(
             )
         )
         where_lookup = lowered.strip().startswith("where ")
-        where_lookup = where_lookup or lowered.strip().startswith(("在哪", "在哪里"))
+        # Chinese locator words sit mid-sentence far more often than they open
+        # it: "会话状态机在哪里实现" / "审批逻辑在哪儿实现". A startswith check
+        # missed both, so the doc_sync secondary marker "状态"/"state" (inside
+        # "状态机") alone decided the route and diverted them to doc_intent,
+        # while the equivalent English "where ..." stayed on the code route.
+        # Match Chinese locators anywhere in the query.
+        where_lookup = where_lookup or any(
+            token in lowered
+            for token in ("在哪", "哪里", "哪儿", "何处", "何地")
+        )
         has_req_id = bool(query_flags.has_req_id)
         normative_named_file = bool(
             _NORMATIVE_NAMED_FILE_RE.search(lowered)
