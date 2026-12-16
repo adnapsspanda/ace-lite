@@ -154,10 +154,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--baseline", default=str(DEFAULT_BASELINE))
     parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
     parser.add_argument("--no-gate", action="store_true")
+    parser.add_argument(
+        "--keep-index-cache",
+        action="store_true",
+        help="Reuse context-map/index.json under --root (default: rebuild).",
+    )
     args = parser.parse_args(argv)
 
     cases = _load_cases(Path(args.cases))
     root = Path(args.root)
+    # The fixture repository carries a context-map/index.json that is
+    # gitignored; a stale one silently hides newly indexed fields (comments),
+    # so drop it by default and rebuild from source every run.
+    if not args.keep_index_cache:
+        stale = root / "context-map" / "index.json"
+        if stale.exists():
+            stale.unlink()
     rows: list[dict[str, Any]] = []
     for case in cases:
         query = str(case.get("query") or "")

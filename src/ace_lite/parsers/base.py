@@ -63,6 +63,37 @@ class ReferenceEntry:
 
 
 @dataclass(slots=True)
+class CommentEntry:
+    """A source comment, bound to its owner so it can be searched on its own.
+
+    Why a separate type: a Chinese module comment ("//! Turn 状态机。") is the
+    only text that bridges a Chinese concept to an ASCII symbol. Copying the
+    whole comment into every symbol would bloat the index and let long comments
+    dominate BM25, so comments are stored as their own entities with an owner.
+
+    scope:
+      * "module"  - file/module level (Rust //! or /*!*/, Python module docstring)
+      * "symbol"  - bound to one symbol (Rust /// or /** */, Python class/def docstring)
+      * "inline"  - any other comment (Rust //, /* */); owner is nearest symbol or None
+    """
+
+    text: str
+    scope: str
+    lineno: int
+    end_lineno: int
+    owner_symbol: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "text": self.text,
+            "scope": self.scope,
+            "lineno": self.lineno,
+            "end_lineno": self.end_lineno,
+            "owner_symbol": self.owner_symbol,
+        }
+
+
+@dataclass(slots=True)
 class ParseResult:
     language: str
     module: str
@@ -73,12 +104,14 @@ class ParseResult:
     symbols: list[SymbolEntry] = field(default_factory=list)
     imports: list[ImportEntry] = field(default_factory=list)
     references: list[ReferenceEntry] = field(default_factory=list)
+    comments: list[CommentEntry] = field(default_factory=list)
     parse_error: str | None = None
 
     def to_index_entry(self, *, path: str) -> dict[str, Any]:
         symbols = [symbol.to_dict() for symbol in self.symbols]
         imports = [item.to_dict() for item in self.imports]
         references = [item.to_dict() for item in self.references]
+        comments = [item.to_dict() for item in self.comments]
 
         classes = [
             {
@@ -119,8 +152,12 @@ class ParseResult:
         if self.parse_error:
             entry["parse_error"] = self.parse_error
         entry['references'] = references
+        if comments:
+            # Only present when the parser extracted comments; keeps the index
+            # schema backward-compatible for languages without extraction.
+            entry["comments"] = comments
         return entry
 
 
-__all__ = ["ImportEntry", "ParseResult", "ReferenceEntry", "SymbolEntry"]
+__all__ = ["CommentEntry", "ImportEntry", "ParseResult", "ReferenceEntry", "SymbolEntry"]
 

@@ -8,7 +8,13 @@ import tempfile
 from pathlib import Path
 from typing import Any, cast
 
-from ace_lite.parsers.base import ImportEntry, ParseResult, ReferenceEntry, SymbolEntry
+from ace_lite.parsers.base import (
+    CommentEntry,
+    ImportEntry,
+    ParseResult,
+    ReferenceEntry,
+    SymbolEntry,
+)
 from ace_lite.parsers.languages import detect_language, module_name, normalize_languages
 from ace_lite.parsers.markdown_parser import parse_markdown
 
@@ -209,6 +215,10 @@ class TreeSitterEngine:
             result.symbols.extend(symbols)
             result.imports.extend(imports)
             result.references.extend(references)
+            if language in {"rust", "python", "go", "javascript", "typescript", "tsx"}:
+                result.comments.extend(
+                    self._extract_rust_comments(root=root, symbols=symbols)
+                )
         except Exception as exc:  # pragma: no cover
             result.parse_error = f"parse_error: {exc}"
 
@@ -271,6 +281,134 @@ class TreeSitterEngine:
         if language in {"c", "cpp"}:
             return self._extract_c_like(root=root)
         return ([], [], [])
+
+    def _extract_rust_comments(
+        self,
+        *,
+        root: Any,
+        symbols: list[SymbolEntry],
+    ) -> list[CommentEntry]:
+        """Extract Rust comments with their scope and owner.
+
+        Scope rules (Rust syntax is explicit, so no guessing is needed):
+          * `//!` / `/*! */` -> module scope (`scope="module"`)
+          * `///` / `/** */` -> symbol scope, bound to the declaration that
+            follows (`scope="symbol"`)
+          * `//` / `/* */`   -> inline comment, owner is the nearest symbol or
+            None (`scope="inline"`)
+
+        Only comments that carry text are returned; doc-comment markers and
+        whitespace are stripped. Long comments are truncated to a single
+        searchable excerpt (first line, max 1000 chars) so one long prose block
+        cannot dominate any ranking.
+        """
+
+        comments: list[CommentEntry] = []
+        symbol_starts: list[tuple[int, str]] = sorted(
+            ((s.lineno, s.name) for s in symbols if s.lineno > 0),
+            key=lambda item: item[0],
+        )
+
+        def nearest_symbol_for(line: int) -> str | None:
+            """The next symbol starting at or after `line`.
+
+            The declaration node's `lineno` includes its leading doc comment
+            (a Rust enum item starts on the `///` line), so `>=` binds the
+            comment to its own declaration. `>` would skip to the next variant.
+            """
+            for start, name in symbol_starts:
+                if start >= line:
+                    return name
+            return None
+
+        def owner_for_doc_line(line: int) -> str | None:
+            """Doc comments bind to the symbol starting right after them."""
+            return nearest_symbol_for(line)
+
+        def visit(node: Any) -> None:
+            node_type = str(getattr(node, "type", "") or "")
+            if node_type in {
+                "line_comment",
+                "block_comment",
+                "line_outer_doc_comment",
+                "block_outer_doc_comment",
+                "comment",
+                "docstring",
+            }:
+                text = self._node_text(node) or ""
+                raw = text.strip()
+                if not raw:
+                    return
+                lineno = int(getattr(node.start_point, "row", 0)) + 1
+                end_lineno = int(getattr(node.end_point, "row", lineno - 1)) + 1
+                if node_type == "docstring":
+                    # Python docstrings: module level if not nested in a
+                    # function/class (the module's first string), otherwise
+                    # it documents that declaration.
+                    scope = "module" if lineno <= 3 else "symbol"
+                    cleaned = raw.strip("\"'").strip()
+                    if scope == "module":
+                        owner = None
+                    else:
+                        # A docstring lives INSIDE the def, after its name, so
+                        # bind to the closest symbol starting at or before it.
+                        owner = None
+                        best_start = 0
+                        for start, name in symbol_starts:
+                            if best_start < start <= lineno:
+                                best_start, owner = start, name
+                elif node_type == "comment":
+                    # Go / TypeScript / JS comment nodes. Go convention puts the
+                    # doc comment on the line directly above the declaration,
+                    # so a `//` line followed only by a declaration is
+                    # symbol-scoped; a `/** */` block always is.
+                    if raw.lstrip().startswith(("/**", "/*")):
+                        scope = "symbol"
+                        cleaned = raw.lstrip("/*!").strip()
+                        if cleaned.endswith("*/"):
+                            cleaned = cleaned[:-2].strip()
+                        # strip the leading `* ` decoration of each block line
+                        lines = [
+                            line.strip().lstrip("*").strip()
+                            for line in cleaned.splitlines()
+                        ]
+                        cleaned = " ".join(line for line in lines if line)
+                        owner = owner_for_doc_line(lineno)
+                    else:
+                        scope = "inline"
+                        cleaned = raw.lstrip("/!*").strip()
+                        owner = nearest_symbol_for(lineno)
+                elif node_type in {"line_comment", "block_comment"}:
+                    raw_lower = raw.lstrip()
+                    if raw_lower.startswith(("//!", "/*!")):
+                        scope = "module"
+                        cleaned = raw_lower.lstrip("/!*").strip()
+                        owner = None
+                    else:
+                        scope = "inline"
+                        cleaned = raw_lower.lstrip("/*!").strip()
+                        owner = nearest_symbol_for(lineno)
+                else:
+                    scope = "symbol"
+                    cleaned = raw.lstrip("/!*").strip()
+                    owner = owner_for_doc_line(lineno)
+                if not cleaned:
+                    return
+                comments.append(
+                    CommentEntry(
+                        text=cleaned[:1000],
+                        scope=scope,
+                        lineno=lineno,
+                        end_lineno=end_lineno,
+                        owner_symbol=owner,
+                    )
+                )
+                return
+            for child in getattr(node, "children", []) or []:
+                visit(child)
+
+        visit(root)
+        return comments
 
     def _extract_solidity(self, *, root: Any) -> tuple[list[SymbolEntry], list[ImportEntry], list[ReferenceEntry]]:
         symbols: list[SymbolEntry] = []

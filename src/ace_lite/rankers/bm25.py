@@ -13,6 +13,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from ace_lite.index_stage.docs_channel_loading import cjk_tokens
 from ace_lite.scoring_config import resolve_bm25_scoring_config
 from ace_lite.text_tokens import code_tokens
 
@@ -23,7 +24,7 @@ def _tokenize_words(text: str) -> list[str]:
 
 
 _BM25_CACHE_MAX_ENTRIES = 4
-_BM25_CACHE_VERSION = "bm25-docs-v2"
+_BM25_CACHE_VERSION = "bm25-docs-v3"
 _BM25_DOC_CACHE: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()
 
 
@@ -152,6 +153,25 @@ def rank_candidates_bm25(
                         tokens.extend(_tokenize_words(module_name))
                     if import_name:
                         tokens.extend(_tokenize_words(import_name))
+
+            # PR-4: comments are a separate recall channel. A Chinese module
+            # comment ("//! Turn 状态机。") is the only lexical bridge to an
+            # ASCII symbol; without it the candidate never enters the shortlist
+            # and no later scoring can rescue it. 1x (not 2x/3x): comments
+            # orient, symbols and paths decide.
+            comments = entry.get("comments")
+            if isinstance(comments, list):
+                for item in comments:
+                    if not isinstance(item, dict):
+                        continue
+                    text = str(item.get("text") or "")
+                    if text:
+                        tokens.extend(_tokenize_words(text))
+                        # CJK runs are invisible to the ASCII tokenizer, and a
+                        # Chinese query's terms are bigrams (cjk_tokens), so the
+                        # comment side must be segmented the same way or the two
+                        # sides can never meet.
+                        tokens.extend(cjk_tokens(text))
 
             if not tokens:
                 continue

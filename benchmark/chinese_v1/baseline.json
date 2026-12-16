@@ -19,7 +19,7 @@
       "n": 5,
       "hit@k": 1.0,
       "hit@1": 0.8,
-      "mrr": 0.833333,
+      "mrr": 0.866667,
       "route_accuracy": 1.0
     },
     "multi_file_relation": {
@@ -38,32 +38,32 @@
     },
     "zh_english_only": {
       "n": 5,
-      "hit@k": 0.6,
+      "hit@k": 1.0,
       "hit@1": 0.2,
-      "mrr": 0.306667,
+      "mrr": 0.418571,
       "route_accuracy": 1.0
     },
     "zh_with_bilingual": {
       "n": 5,
       "hit@k": 1.0,
       "hit@1": 0.6,
-      "mrr": 0.74,
+      "mrr": 0.8,
       "route_accuracy": 1.0
     },
     "zh_with_comment": {
       "n": 5,
-      "hit@k": 0.6,
+      "hit@k": 1.0,
       "hit@1": 0.4,
-      "mrr": 0.466667,
+      "mrr": 0.535238,
       "route_accuracy": 1.0
     }
   },
   "overall": {
     "n": 40,
-    "hit@k": 0.775,
+    "hit@k": 0.875,
     "hit@1": 0.575,
-    "mrr": 0.643333,
+    "mrr": 0.67756,
     "route_accuracy": 1.0
   },
-  "notes": "Frozen baseline produced by scripts/run_chinese_benchmark.py; report-only classes: zh_english_only (no lexical bridge), no_answer (presence-only, route checked)."
+  "notes": "Frozen baseline produced by scripts/run_chinese_benchmark.py; report-only classes: zh_english_only (no lexical bridge), no_answer (presence-only, route checked). Updated after the comment channel (PR-3/PR-4): zh_with_comment 0.6 -> 1.0, zh_english_only 0.6 -> 1.0."
 }
