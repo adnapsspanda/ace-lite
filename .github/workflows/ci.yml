@@ -41,6 +41,13 @@ jobs:
           set -o pipefail
           python -m pytest -q 2>&1 | tee pytest.log
 
+      # Chinese retrieval benchmark gate: the frozen English benchmark holds no
+      # Chinese query, so this is the only place a Chinese-side regression
+      # (locator routing, comment recall, doc-sync boost) turns red. Exits
+      # non-zero when a per-class metric drops below the frozen baseline.
+      - name: Chinese retrieval benchmark gate
+        run: python scripts/run_chinese_benchmark.py --output artifacts/benchmark/chinese_v1/ci-summary.json
+
       - name: Upload pytest log
         if: failure()
         uses: actions/upload-artifact@v4
