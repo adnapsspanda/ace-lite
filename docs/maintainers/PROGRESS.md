@@ -1906,3 +1906,214 @@ ceilings 7/7 all recorded ceilings still hold
 结论同昨日：**无指标进展。** 剩余缺口分层未变（第 34 轮归档），下一步仍是
 「人类决定是否引入外部语义后端」这一个岔口。
 
+---
+
+## 2026-12-17 · 每日检查（发现回归：PR-3/4 注释通道使 zh 4/5→3/5）
+
+```markdown
+## 一句话
+昨晚多个检索 PR 已直接提交（PR-1~6）。实测三门时 gate FAILED：zh-which-directory-each-stage
+丢 file_hit，4→3；bisect 定位到 5c07b30（PR-3/4 注释通道/BM25 改动）。工作树干净，
+无可回滚的未提交改动。另 pytest 有 1 项性能测试抖动失败（单跑通过）。
+
+## 指标
+refs 19/20 · 5/10 · 2/9 · 5/10 · 0.582917（不变）
+zh 4/5 → **3/5**（mrr 0.357143 → 0.157143）· para 2/11（neither=1）
+snippet 19/20 · 5/10 · 2/9 · 4/10 · 0.582917
+
+## 提交
+无（工作树干净，未改动代码）
+
+## 门禁
+pytest 3106 passed / 1 failed / 5 skipped · gate **FAILED** · ceilings 7/7
+
+## 需要你决定
+是否回滚/修复 5c07b30（PR-3/PR-4 注释通道）导致的中文回归。
+```
+
+### 实测与归因
+
+```text
+HEAD 82aec22 · 工作树干净
+pytest   3106 passed, 1 failed, 5 skipped（失败项：test_refs_lazy_materialization_...
+         ...for_top_level_symbols，单独重跑通过 → 时序抖动）
+gate     GATE FAILED: zh-which-directory-each-stage lost file_hit
+         zh: file_hits regressed 4 -> 3
+ceilings 7/7 all recorded ceilings still hold
+```
+
+Bisect（临时 worktree，用 PYTHONPATH 指向对应提交的 src）：
+- 262e9b0（PR-1/2 之后）→ GATE PASSED，zh 4/5
+- 5c07b30（PR-3/4：注释索引 + BM25 + treesitter/parsers）→ GATE FAILED，zh 3/5
+
+**结论：回归由 5c07b30 引入**，不是 PR-5（28e5463）或 PR-6（CI）。
+PR-6 的 CI 中文门禁跑的是 `scripts/run_chinese_benchmark.py` 的独立基线，
+未覆盖 `artifacts/doc_retrieval_replay` 的 zh 五题门；本次回归由回归门本身捕获。
+按约束未修改任何基线/上限表，也未经授权回滚别人已提交的代码；交人类决定。
+
+---
+
+## 2026-12-18 · 每日检查（无新提交，昨日回归仍在）
+
+```markdown
+## 一句话
+HEAD 仍为 c03ee20，工作树干净，无新提交；昨日发现的 PR-3/4 中文回归未处理，
+gate 仍 FAILED（zh 3/5）。pytest 唯一失败为已知时序抖动（单跑通过）。
+
+## 指标
+refs 19/20 · 5/10 · 2/9 · 5/10 · 0.582917（不变）
+zh 3/5 · mrr 0.157143（较昨日不变）· para 2/11
+
+## 提交
+无（只读检查，src/ 与 tests/ 零 diff）
+
+## 门禁
+pytest 3106 passed / 1 failed / 5 skipped · gate **FAILED** · ceilings 7/7
+
+## 需要你决定
+是否回滚或修复 5c07b30（PR-3/PR-4 注释通道）导致的中文门禁回归（zh 4→3）。
+```
+
+### 何去何从
+
+等待人类对 5c07b30 中文回归的处置；在得到授权前不动他人已提交代码。
+`test_runtime_fingerprint_stays_within_budget_on_large_dirty_repo` 全量跑失败、
+单独跑 17s 通过，属第 4 轮已记录过的时序敏感测试，非新缺陷。
+
+---
+
+## 2026-12-21 · 每日检查（无新提交，回归与门禁状态未变）
+
+```markdown
+## 一句话
+
+工作树干净，HEAD 仍为 8a81e38；zh 回归仍未处理，gate 继续 FAILED。pytest 时序测试全量失败、单跑两次（先败后过）仍不稳定。
+
+指标：refs 19/20 · 5/10 · 2/9 · 5/10 · mrr 0.582917（不变）· zh 3/5（不变）
+
+门禁：pytest 3106 passed / 1 failed / 5 skipped · gate FAILED · ceilings 7/7
+
+需要你决定：是否回滚或修复 5c07b30（zh 4/5→3/5）？
+```
+
+实测：回归门报 `zh-which-directory-each-stage lost file_hit`，`zh file_hits 4 -> 3`；ceiling 七项全部匹配。
+
+本轮只读，无源代码改动。未引入依赖或模型，也未修改基线、上限表。
+
+---
+
+## 2026-12-22 · 每日检查（无新提交，gate 仍回归）
+
+```markdown
+## 一句话
+工作树干净，HEAD 仍为 4f1ff31；zh 回归未处理，gate 继续 FAILED；pytest 本次全绿。
+
+## 指标
+refs 19/20 · 5/10 · 2/9 · 5/10 · mrr 0.582917（不变）· zh 3/5（不变）
+
+## 提交
+无
+
+## 门禁
+pytest 3107 passed / 5 skipped · gate FAILED · ceilings 7/7
+
+## 需要你决定
+是否回滚或修复 5c07b30 导致的中文门禁回归（zh 4/5→3/5）？
+```
+
+实测：`zh-which-directory-each-stage` 丢 file_hit，zh file_hits 4→3；上限七项全匹配。只读检查，无源代码改动。
+
+---
+
+## 2026-12-23 · 每日检查（无新提交，回归状态未变）
+
+```markdown
+## 一句话
+工作树干净，HEAD 仍为 bbf5e92；中文回归未处理，gate 继续 FAILED；pytest 唯一失败为已知时序抖动，单跑通过。
+
+## 指标
+refs 19/20 · 5/10 · 2/9 · 5/10 · mrr 0.582917（不变）· zh 3/5（不变）
+
+## 提交
+无
+
+## 门禁
+pytest 3106 passed / 1 failed / 5 skipped · gate FAILED · ceilings 7/7
+
+## 需要你决定
+是否回滚或修复 5c07b30 导致的中文门禁回归（zh 4/5→3/5）？
+```
+
+实测：`zh-which-directory-each-stage` 丢 file_hit，zh file_hits 4→3；上限七项全匹配。时序测试单跑 6.51s 通过。本轮只读，无源代码改动。
+
+---
+
+## 2026-12-24 · 每日检查（无新提交，gate 仍回归）
+
+```markdown
+## 一句话
+工作树干净，HEAD 仍为 33cb9bc；中文回归未处理，gate 继续 FAILED；pytest 本次全绿。
+
+## 指标
+refs 19/20 · 5/10 · 2/9 · 5/10 · mrr 0.582917（不变）· zh 3/5（不变）
+
+## 提交
+无
+
+## 门禁
+pytest 3107 passed / 5 skipped · gate FAILED · ceilings 7/7
+
+## 需要你决定
+是否回滚或修复 5c07b30 导致的中文门禁回归（zh 4/5→3/5）？
+```
+
+实测：`zh-which-directory-each-stage` 丢 file_hit，zh file_hits 4→3；上限七项全匹配。只读检查，无源代码改动。
+
+---
+
+## 2026-12-25 · 每日检查（无新提交，gate 仍回归）
+
+```markdown
+## 一句话
+工作树干净，HEAD 仍为 1c5062a；中文回归未处理，gate 继续 FAILED；pytest 本次全绿。
+
+## 指标
+refs 19/20 · 5/10 · 2/9 · 5/10 · mrr 0.582917（不变）· zh 3/5（不变）
+
+## 提交
+无
+
+## 门禁
+pytest 3107 passed / 5 skipped · gate FAILED · ceilings 7/7
+
+## 需要你决定
+是否回滚或修复 5c07b30 导致的中文门禁回归（zh 4/5→3/5）？
+```
+
+实测：`zh-which-directory-each-stage` 丢 file_hit，zh file_hits 4→3；上限七项全匹配。只读检查，无源代码改动。
+
+---
+
+## 2026-12-26 · 每日检查（无新提交，gate 仍回归）
+
+```markdown
+## 一句话
+工作树干净，HEAD 仍为 2ece618；中文回归未处理，gate 继续 FAILED；pytest 本次全绿。
+
+## 指标
+refs 19/20 · 5/10 · 2/9 · 5/10 · mrr 0.582917（不变）· zh 3/5（不变）
+
+## 提交
+无
+
+## 门禁
+pytest 3107 passed / 5 skipped · gate FAILED · ceilings 7/7
+
+## 需要你决定
+是否回滚或修复 5c07b30 导致的中文门禁回归（zh 4/5→3/5）？
+```
+
+实测：`zh-which-directory-each-stage` 丢 file_hit，zh file_hits 4→3；上限七项全匹配。只读检查，无源代码改动。
+
+**连续第 8 天同一状态**：自 12-17 起 zh 一直 3/5，我每日只确认未回弹、未漂移，没有再动任何代码。
+若要终止这个循环，需要你选：回滚 5c07b30 / 授权修它 / 把定时检查降频。在得到指示前我保持只读。
