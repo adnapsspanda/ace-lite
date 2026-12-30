@@ -1,0 +1,84 @@
+# Public, non-holdout development cases used by
+# scripts/run_p0_evidence_anchor_dev.py.
+#
+# Source cases live in benchmark/cases/*.yaml.  This file is a frozen subset
+# with the implementation paths and code anchors needed to score the evidence
+# window fix.  It deliberately contains no reviews/prompts or holdout material.
+cases:
+  - id: academic-query-expansion-exception-name-11
+    source: benchmark/cases/academic_optimization.yaml#academic-query-expansion-exception-name-11
+    query: where does StageContractError format error code and reason for pipeline contract failures
+    expected_paths:
+      - src/ace_lite/pipeline/contracts.py
+      - src/ace_lite/exceptions.py
+    anchors:
+      - StageContractError
+      - validate_stage_output
+
+  - id: academic-query-expansion-error-pattern-12
+    source: benchmark/cases/academic_optimization.yaml#academic-query-expansion-error-pattern-12
+    query: how are runtime error and traceback handled when plan fallback times out
+    expected_paths:
+      - src/ace_lite/plan_timeout.py
+      - src/ace_lite/exceptions.py
+    anchors:
+      - execute_with_timeout
+      - build_plan_timeout_fallback_payload
+
+  - id: ace-index-cache-05
+    source: benchmark/cases/ace_lite_engine.yaml#ace-index-cache-05
+    query: where is build_or_refresh_index defined and how does the index cache incremental refresh work
+    expected_paths:
+      - src/ace_lite/index_cache.py
+    anchors:
+      - build_or_refresh_index
+      - load_index_cache
+
+  - id: ace-indexer-core-06
+    source: benchmark/cases/ace_lite_engine.yaml#ace-indexer-core-06
+    query: where does TreeSitterEngine in the tree sitter indexer parse symbols and imports
+    expected_paths:
+      - src/ace_lite/parsers/treesitter_engine.py
+    anchors:
+      - TreeSitterEngine
+
+  - id: ace-lsp-broker-07
+    source: benchmark/cases/ace_lite_engine.yaml#ace-lsp-broker-07
+    query: where is LspDiagnosticsBroker implemented and how does the lsp diagnostics broker execute commands and timeouts
+    expected_paths:
+      - src/ace_lite/lsp/broker.py
+    anchors:
+      - LspDiagnosticsBroker
+
+  - id: academic-plan-quick-control-10
+    source: benchmark/cases/academic_optimization.yaml#academic-plan-quick-control-10
+    query: how does plan quick rank candidate files before escalating to ace plan
+    expected_paths:
+      - src/ace_lite/plan_quick.py
+    anchors:
+      - build_plan_quick
+
+  - id: ace-repomap-builder-04
+    source: benchmark/cases/ace_lite_engine.yaml#ace-repomap-builder-04
+    query: where is build_repo_map defined and how is the repomap skeleton markdown rendered with token budget
+    expected_paths:
+      - src/ace_lite/repomap/builder.py
+    anchors:
+      - build_repo_map
+
+  - id: ace-benchmark-scoring-11
+    source: benchmark/cases/ace_lite_engine.yaml#ace-benchmark-scoring-11
+    query: how is precision_at_k and noise_rate computed in benchmark scoring
+    expected_paths:
+      - src/ace_lite/benchmark/summaries.py
+    anchors:
+      - precision_at_k
+      - noise_rate
+
+  - id: ace-schema-validation-13
+    source: benchmark/cases/ace_lite_engine.yaml#ace-schema-validation-13
+    query: what validates schema_version and pipeline_order in context plan
+    expected_paths:
+      - src/ace_lite/schema.py
+    anchors:
+      - schema_version

@@ -1,0 +1,188 @@
+"""Regression tests for query-anchored evidence windows.
+
+Blind-rev8 showed two independent defects in the retrieval proxy evidence:
+the window was anchored to the file header (lines 1-10) even when the question
+named a symbol declared much lower in the file, and the 2 KiB / 4 KiB budgets
+produced nearly identical byte counts because only three fixed windows were
+ever selected.  These tests pin both fixes so they cannot silently regress.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from ace_lite.evidence_window import (
+    build_evidence_block,
+    extract_anchors,
+    extract_terms,
+    select_windows,
+    trim_to_bytes,
+)
+
+
+def _write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _header_bait_project(tmp_path: Path) -> Path:
+    """Target symbol sits far below an import that also mentions it."""
+
+    root = tmp_path / "snapshot"
+    lines = [
+        '"""Authentication helpers."""',
+        "import os",
+        "from auth.shared import validate_token",  # decoy import at the head
+        "",
+    ]
+    lines.extend(f"# filler line {index}" for index in range(86))
+    lines.extend(
+        [
+            "def validate_token(raw: str) -> bool:",
+            '    """Validate a token and return its status."""',
+            "    if not raw:",
+            "        return False",
+            "    return raw.startswith('tk_')",
+            "",
+            "",
+            "def unrelated_helper() -> int:",
+            "    return 1",
+        ]
+    )
+    _write(root / "src" / "auth.py", "\n".join(lines))
+    _write(
+        root / "src" / "store.py",
+        "# storage\n" + "\n".join(f"def store_{index}(): return {index}" for index in range(30)),
+    )
+    _write(
+        root / "src" / "other.py",
+        "# other\n" + "\n".join(f"def other_{index}(): return {index}" for index in range(30)),
+    )
+    return root
+
+
+def _budget_project(tmp_path: Path) -> tuple[Path, list[str]]:
+    root = tmp_path / "budget"
+    _write(
+        root / "src" / "auth.py",
+        '"""auth"""\n'
+        + "\n".join(f"# filler {index}" for index in range(100))
+        + "\ndef validate_token(raw):\n    return bool(raw)\n",
+    )
+    candidates = ["src/auth.py"]
+    for file_index in range(14):
+        rel = f"src/module_{file_index}.py"
+        candidates.append(rel)
+        body = [f'"""module {file_index}"""']
+        for function_index in range(50):
+            body.append(f"def function_{file_index}_{function_index}(value):")
+            body.append(f"    return value + {function_index}")
+            body.append("")
+        _write(root / rel, "\n".join(body))
+    return root, candidates
+
+
+def test_anchor_lands_on_declaration_not_file_header(tmp_path: Path) -> None:
+    root = _header_bait_project(tmp_path)
+    question = "where does `validate_token` validate a token"
+    result = build_evidence_block(
+        root=root,
+        candidate_files=["src/auth.py", "src/store.py", "src/other.py"],
+        question=question,
+        max_block_bytes=2048,
+    )
+
+    first = result["files"][0]
+    assert first["path"] == "src/auth.py"
+    assert first["anchor"] == "validate_token"
+    assert first["start_line"] > 80, "the evidence window must not be the header"
+    assert first["anchor_line"] > 80
+    assert first["start_line"] <= first["anchor_line"] <= first["end_line"]
+    assert "def validate_token" in first["text"]
+    assert "from auth.shared import validate_token" not in first["text"]
+    # The decoy import must not become an "anchored" second window either.
+    assert all(
+        row["path"] != "src/auth.py" or row["anchor_line"] > 80
+        for row in result["files"]
+    )
+
+
+def test_byte_budget_scales_2k_to_4k(tmp_path: Path) -> None:
+    root, candidates = _budget_project(tmp_path)
+    question = "where does `validate_token` validate a token"
+    blocks = {
+        budget: build_evidence_block(
+            root=root,
+            candidate_files=candidates,
+            question=question,
+            max_block_bytes=budget,
+        )
+        for budget in (2048, 4096)
+    }
+
+    small, large = blocks[2048], blocks[4096]
+    assert small["bytes_used"] <= 2048
+    assert large["bytes_used"] <= 4096
+    assert small["used_ratio"] > 0.9
+    assert large["used_ratio"] > 0.9
+    assert large["bytes_used"] > small["bytes_used"] * 1.7
+    assert large["window_count"] > small["window_count"]
+    assert small["files"][0]["anchor_line"] > 80
+    assert large["files"][0]["anchor_line"] > 80
+
+
+def test_prose_question_uses_terms_not_line_one(tmp_path: Path) -> None:
+    root = tmp_path / "terms"
+    lines = ["# filler"] * 60
+    lines.extend(
+        [
+            "",
+            "## Index cache incremental refresh",
+            "",
+            "The index cache stores a content hash and refreshes only changed files.",
+            "An incremental refresh reuses the previous index snapshot.",
+            "",
+        ]
+    )
+    _write(root / "docs" / "index-cache.md", "\n".join(lines))
+    question = "how does the index cache incremental refresh work"
+    terms = [name for name, _ in extract_terms(question)]
+    assert {"index", "cache", "incremental"} <= set(terms)
+
+    windows = select_windows(
+        root=root,
+        rel="docs/index-cache.md",
+        anchors=extract_anchors(question),
+        terms=terms,
+        limit=1,
+    )
+    assert windows
+    assert windows[0].start_line > 40
+    assert "Index cache incremental refresh" in windows[0].text
+
+
+def test_budget_trim_keeps_anchor_in_long_section(tmp_path: Path) -> None:
+    root = tmp_path
+    lines = ["# filler header"] * 120
+    lines += ["", "def target_symbol() -> None:", '    """Anchor sits here."""']
+    lines += [f"    value_{index} = {index}" for index in range(300)]
+    _write(root / "src" / "module.py", "\n".join(lines))
+
+    result = build_evidence_block(
+        root=root,
+        candidate_files=["src/module.py"],
+        question="where is `target_symbol` defined",
+        max_block_bytes=600,
+        max_files=0,
+    )
+    assert result["files"]
+    assert "target_symbol" in result["block"]
+    assert result["files"][0]["start_line"] <= 122 <= result["files"][0]["end_line"]
+
+
+def test_trim_to_bytes_is_utf8_safe() -> None:
+    text = "缓存缓存"
+    trimmed, cut = trim_to_bytes(text, 7)
+    assert cut is True
+    assert len(trimmed.encode("utf-8")) <= 7
+    assert text.startswith(trimmed)
