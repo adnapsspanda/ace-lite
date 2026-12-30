@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ace_lite.evidence_window import (
+    DEFAULT_MAX_FILES,
     build_evidence_block,
     extract_anchors,
     extract_terms,
@@ -116,6 +117,7 @@ def test_byte_budget_scales_2k_to_4k(tmp_path: Path) -> None:
             candidate_files=candidates,
             question=question,
             max_block_bytes=budget,
+            max_files=0,
         )
         for budget in (2048, 4096)
     }
@@ -212,6 +214,73 @@ def test_budget_trim_keeps_anchor_in_long_section(tmp_path: Path) -> None:
     assert result["files"]
     assert "target_symbol" in result["block"]
     assert result["files"][0]["start_line"] <= 122 <= result["files"][0]["end_line"]
+
+
+def test_row_metadata_matches_trimmed_output(tmp_path: Path) -> None:
+    root = tmp_path
+    lines = ["# filler header"] * 140
+    lines += ["", "def target_symbol() -> None:", "    return None"]
+    lines += [f"    value_{index} = {index}" for index in range(200)]
+    _write(root / "src" / "module.py", "\n".join(lines))
+    for index in range(4):
+        _write(
+            root / "src" / f"noise_{index}.py",
+            "\n".join(f"def noise_{index}_{line}(): return {line}" for line in range(80)),
+        )
+
+    result = build_evidence_block(
+        root=root,
+        candidate_files=["src/module.py"] + [f"src/noise_{index}.py" for index in range(4)],
+        question="where is `target_symbol` defined",
+        max_block_bytes=360,
+        max_files=0,
+        reserve_bytes=80,
+        reserve_ranked_files=0,
+        windows_per_file=2,
+        context_windows_per_file=0,
+    )
+    target = next(row for row in result["files"] if row["path"] == "src/module.py")
+    output_lines = len(target["text"].splitlines())
+    assert target["end_line"] == target["start_line"] + output_lines - 1
+    if target["anchor_line"]:
+        assert target["start_line"] <= target["anchor_line"] <= target["end_line"]
+        assert target["anchor"].lower() in target["text"].lower()
+    else:
+        assert target["anchor"] == ""
+    assert target["truncated"] is True
+
+
+def test_default_max_files_stays_p1_compatible(tmp_path: Path) -> None:
+    root = tmp_path
+    candidates = []
+    for index in range(6):
+        rel = f"src/module_{index}.py"
+        candidates.append(rel)
+        _write(
+            root / rel,
+            "\n".join(f"def helper_{index}_{line}(): return {line}" for line in range(60)),
+        )
+
+    assert DEFAULT_MAX_FILES == 3
+    capped = build_evidence_block(
+        root=root,
+        candidate_files=candidates,
+        question="where does `helper_0_0` run",
+        max_block_bytes=4096,
+        windows_per_file=2,
+        context_windows_per_file=0,
+    )
+    uncapped = build_evidence_block(
+        root=root,
+        candidate_files=candidates,
+        question="where does `helper_0_0` run",
+        max_block_bytes=4096,
+        max_files=0,
+        windows_per_file=2,
+        context_windows_per_file=0,
+    )
+    assert len({row["path"] for row in capped["files"]}) == 3
+    assert len({row["path"] for row in uncapped["files"]}) > 3
 
 
 def test_trim_to_bytes_is_utf8_safe() -> None:

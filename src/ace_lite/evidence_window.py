@@ -28,9 +28,9 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_MAX_BLOCK_BYTES = 1600
-# 0 means "bounded by the byte budget, not by an arbitrary file count".  The
-# old value (3) is what made 2 KiB and 4 KiB return almost the same block.
-DEFAULT_MAX_FILES = 0
+# Keep the p1-retrieval-evidence default (3 files) for drop-in compatibility.
+# Callers that want the byte budget to span the full ranking pass max_files=0.
+DEFAULT_MAX_FILES = 3
 DEFAULT_MAX_LINES = 48
 DEFAULT_WINDOW = 24
 DEFAULT_MAX_ANCHORS = 16
@@ -753,6 +753,19 @@ def _trim_window_to_bytes(
         focus = min(focus, item.section_start)
     if focus != item.start_line:
         start = max(1, focus - 10 if item.anchor else focus)
+        starts_at_declaration = False
+        if (
+            item.anchor
+            and item.section_start
+            and _DECL.match(item.section)
+            and item.anchor_line - item.section_start > 20
+            and item.anchor_line >= item.end_line - 5
+        ):
+            # A body anchor forty lines into a function is less useful than
+            # the declaration itself. Start at the declaration; a larger
+            # budget can grow forward to reach the anchor later.
+            start = item.section_start
+            starts_at_declaration = True
         if start != item.start_line:
             try:
                 lines = (root / item.path).read_text(
@@ -763,9 +776,46 @@ def _trim_window_to_bytes(
             text = "\n".join(lines[start - 1 : item.end_line])
             if text:
                 body, cut = trim_to_bytes(text, limit)
+                if (
+                    item.anchor
+                    and not starts_at_declaration
+                    and not _body_has_anchor(
+                        body, start, item.anchor_line, item.anchor
+                    )
+                ):
+                    body, cut = _slice_anchor_line(item, root, limit)
+                    start = item.anchor_line
                 return body, cut, start
     body, cut = trim_to_bytes(item.text, limit)
+    if item.anchor and not _body_has_anchor(
+        body, item.start_line, item.anchor_line, item.anchor
+    ):
+        body, cut = _slice_anchor_line(item, root, limit)
+        return body, cut, item.anchor_line
     return body, cut, item.start_line
+
+
+def _body_has_anchor(body: str, start: int, anchor_line: int, anchor: str) -> bool:
+    if anchor_line < start:
+        return False
+    end = start + max(1, len(body.splitlines())) - 1
+    return anchor_line <= end and anchor.lower() in body.lower()
+
+
+def _slice_anchor_line(item: EvidenceWindow, root: Path, limit: int) -> tuple[str, bool]:
+    """Fallback slice that starts at the anchor instead of a preamble."""
+
+    try:
+        lines = (root / item.path).read_text(
+            encoding="utf-8", errors="replace"
+        ).splitlines()
+    except OSError:
+        return "", True
+    start = max(item.start_line, min(item.anchor_line, item.end_line))
+    text = "\n".join(lines[start - 1 : item.end_line])
+    if not text:
+        return "", True
+    return trim_to_bytes(text, limit)
 
 
 def _fit_block(
@@ -927,10 +977,10 @@ def build_evidence_block(
     # literal anchor matches, not blindly on ranking order.  A doc or script
     # that shares question words must not crowd out the source file that
     # actually declares the named symbol just because it ranked first.
-    def primary_key(window: EvidenceWindow) -> tuple[int, int, float]:
+    def primary_key(window: EvidenceWindow) -> tuple[int, float, int]:
         anchored = bool(window.anchor)
         declared = bool(anchored and window.anchor in window.section)
-        return (0 if anchored else 1, 0 if declared else 1, -window.score if anchored else 0.0)
+        return (0 if anchored else 1, -window.score, 0 if declared else 1)
 
     for item in sorted(primary, key=primary_key):
         _append_unique(ordered, packed, item)
@@ -1092,13 +1142,31 @@ def build_evidence_block(
     for entry in entries:
         item = entry["item"]
         row = item.as_dict()
-        row["text"] = entry["body"]
-        row["start_line"] = entry["start"]
-        row["truncated"] = bool(item.truncated or entry["cut"])
+        body = entry["body"]
+        start = int(entry["start"])
+        end = start + max(1, len(body.splitlines())) - 1
+        anchor = item.anchor
+        anchor_line = item.anchor_line
+        if anchor and not _body_has_anchor(body, start, anchor_line, anchor):
+            anchor = ""
+            anchor_line = 0
+        row["text"] = body
+        row["start_line"] = start
+        row["end_line"] = end
+        row["anchor"] = anchor
+        row["anchor_line"] = anchor_line
+        row["truncated"] = bool(
+            item.truncated
+            or entry["cut"]
+            or start != item.start_line
+            or end != item.end_line
+        )
         rows.append(row)
 
     block_text = "\n".join(entry["block"] for entry in entries)
     bytes_used = len(block_text.encode("utf-8"))
+    true_anchor_rows = [row for row in rows if row["anchor"]]
+    fallback_rows = [row for row in rows if not row["anchor"]]
     return {
         "anchors": anchors,
         "terms": terms,
@@ -1113,6 +1181,14 @@ def build_evidence_block(
         "necessary_paths": [item.path for item in necessary],
         "reserved_bytes": reserve_size,
         "window_count": len(rows),
+        "true_anchor_windows": len(true_anchor_rows),
+        "term_fallback_windows": len(fallback_rows),
+        "true_anchor_bytes": sum(
+            len(row["text"].encode("utf-8")) for row in true_anchor_rows
+        ),
+        "term_fallback_bytes": sum(
+            len(row["text"].encode("utf-8")) for row in fallback_rows
+        ),
         "anchor_line_histogram": _histogram(rows),
         "header_fallback_files": [row["path"] for row in rows if not row["anchor_line"]],
     }

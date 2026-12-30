@@ -170,6 +170,10 @@ def _run_case(
                     "anchor_line_histogram": after["anchor_line_histogram"],
                     "anchor_line_median": _median([float(item) for item in anchor_lines]),
                     "window_count": after["window_count"],
+                    "true_anchor_windows": after["true_anchor_windows"],
+                    "term_fallback_windows": after["term_fallback_windows"],
+                    "true_anchor_bytes": after["true_anchor_bytes"],
+                    "term_fallback_bytes": after["term_fallback_bytes"],
                     "necessary_paths": necessary_paths,
                     "missing_necessary": missing_necessary,
                     "evidence_paths": evidence_paths,
@@ -258,13 +262,46 @@ def _markdown(rows: list[dict[str, Any]]) -> str:
             )
         )
 
+    lines.extend(
+        [
+            "",
+            "## True anchors vs term fallback",
+            "",
+            "`term fallback` rows have no visible question-symbol anchor; they are",
+            "reported separately and are not counted as anchor hits.",
+            "",
+            "| case | budget | true windows | fallback windows | true bytes | fallback bytes |",
+            "|---|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for row in rows:
+        after = row["after"]
+        lines.append(
+            "| {case} | {budget} | {tw} | {fw} | {tb} | {fb} |".format(
+                case=row["case_id"],
+                budget=row["budget"],
+                tw=after["true_anchor_windows"],
+                fw=after["term_fallback_windows"],
+                tb=after["true_anchor_bytes"],
+                fb=after["term_fallback_bytes"],
+            )
+        )
+
     by_budget: dict[int, list[dict[str, Any]]] = {}
     for row in rows:
         by_budget.setdefault(row["budget"], []).append(row)
-    lines.extend(["", "## Aggregate", "", "| budget | cases | Top3 | Top5 | before bytes | after bytes | after used | before head windows | after head windows |", "|---:|---:|---:|---:|---:|---:|---:|---:|---:|"])
+    lines.extend(
+        [
+            "",
+            "## Aggregate",
+            "",
+            "| budget | cases | Top3 | Top5 | before bytes | after bytes | after used | before head windows | after head windows | true windows | fallback windows | true bytes | fallback bytes |",
+            "|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
     for budget, items in sorted(by_budget.items()):
         lines.append(
-            "| {budget} | {n} | {top3:.2%} | {top5:.2%} | {bb:.0f} | {ab:.0f} | {ratio:.2%} | {bhead} | {ahead} |".format(
+            "| {budget} | {n} | {top3:.2%} | {top5:.2%} | {bb:.0f} | {ab:.0f} | {ratio:.2%} | {bhead} | {ahead} | {tw} | {fw} | {tb} | {fb} |".format(
                 budget=budget,
                 n=len(items),
                 top3=_hit_rate(items, "top3_impl_hit"),
@@ -274,6 +311,10 @@ def _markdown(rows: list[dict[str, Any]]) -> str:
                 ratio=statistics.mean(item["after"]["used_ratio"] for item in items),
                 bhead=sum(item["before"]["anchor_line_histogram"].get("1-10", 0) for item in items),
                 ahead=sum(item["after"]["anchor_line_histogram"].get("1-10", 0) for item in items),
+                tw=sum(item["after"]["true_anchor_windows"] for item in items),
+                fw=sum(item["after"]["term_fallback_windows"] for item in items),
+                tb=sum(item["after"]["true_anchor_bytes"] for item in items),
+                fb=sum(item["after"]["term_fallback_bytes"] for item in items),
             )
         )
     lines.append("")
