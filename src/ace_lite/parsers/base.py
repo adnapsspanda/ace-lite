@@ -105,6 +105,7 @@ class ParseResult:
     imports: list[ImportEntry] = field(default_factory=list)
     references: list[ReferenceEntry] = field(default_factory=list)
     comments: list[CommentEntry] = field(default_factory=list)
+    literals: list[str] = field(default_factory=list)
     parse_error: str | None = None
 
     def to_index_entry(self, *, path: str) -> dict[str, Any]:
@@ -156,6 +157,10 @@ class ParseResult:
             # Only present when the parser extracted comments; keeps the index
             # schema backward-compatible for languages without extraction.
             entry["comments"] = comments
+        if self.literals:
+            # Same backward-compatible shape: only emitted when a parser found
+            # string literals, which lets older indexes keep working as-is.
+            entry["literals"] = list(self.literals)
         return entry
 
 

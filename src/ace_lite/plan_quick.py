@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
@@ -12,6 +13,14 @@ from ace_lite.index_stage.policy import resolve_retrieval_policy
 from ace_lite.index_stage.priors import _is_implementation_path, _is_test_path
 from ace_lite.index_stage.query_analysis import RetrievalDecision, resolve_retrieval_decision
 from ace_lite.parsers.languages import parse_language_csv
+from ace_lite.plan_quick_content_boost import (
+    ContentTerm,
+    RepoContentVocabulary,
+    apply_content_boost,
+    build_repo_content_vocabulary,
+    extract_content_terms,
+    settings_from_env,
+)
 from ace_lite.plan_quick_ranking import (
     build_candidate_details,
     build_history_summary,
@@ -705,9 +714,13 @@ class PlanQuickScoredRow:
     fused_score: float
     labels: tuple[str, ...] = field(default_factory=tuple)
     role: str = ""
+    # Only set when the opt-in content channel ran.  The bonus is already part
+    # of ``score``; these fields exist so callers can see why a row moved.
+    content_boost: float | None = None
+    content_terms: tuple[str, ...] = field(default_factory=tuple)
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "path": self.path,
             "module": self.module,
             "language": self.language,
@@ -721,6 +734,10 @@ class PlanQuickScoredRow:
             "labels": list(self.labels),
             "role": self.role,
         }
+        if self.content_boost is not None:
+            payload["content_boost"] = float(self.content_boost)
+            payload["content_terms"] = list(self.content_terms)
+        return payload
 
 
 def _normalize_path(path: str) -> str:
@@ -1288,6 +1305,15 @@ def score_plan_quick_rows(
         module = str(item.get("module", "") or "")
         language = str(item.get("language", "") or "")
         base_score = float(item.get("score", 0.0) or 0.0)
+        raw_content_boost = item.get("content_boost")
+        content_boost = (
+            float(raw_content_boost) if raw_content_boost is not None else None
+        )
+        content_terms = (
+            tuple(str(term) for term in item.get("content_terms", ()) or ())
+            if raw_content_boost is not None
+            else ()
+        )
         blob = f"{path} {module}".lower()
         lexical_hits = sum(1 for token in tokens if token in blob)
         lexical_boost = float(lexical_hits) * boost_per_hit
@@ -1339,6 +1365,8 @@ def score_plan_quick_rows(
                     repomap_neighbors=repomap_neighbors,
                 ),
                 role="",
+                content_boost=content_boost,
+                content_terms=content_terms,
             )
         )
 
@@ -1428,6 +1456,8 @@ def score_plan_quick_rows(
                 fused_score=row.fused_score,
                 labels=labels,
                 role=role,
+                content_boost=row.content_boost,
+                content_terms=row.content_terms,
             )
         )
     return normalized_scored
@@ -1450,6 +1480,7 @@ def build_plan_quick(
     ranking_profile: str = "graph",
     include_rows: bool = False,
     tokenizer_model: str | None = None,
+    content_boost: bool | None = None,
 ) -> dict[str, Any]:
     started_at = datetime.now(timezone.utc)
     normalized_query = str(query or "").strip()
@@ -1506,12 +1537,72 @@ def build_plan_quick(
         index_hash=None,
         allow_empty_terms_fail_open=False,
     )
+    content_settings = settings_from_env(content_boost)
+    selection_kwargs = runtime_profile.selection_kwargs(corpus_size=corpus_size)
+    if content_settings.enabled:
+        # B2: string literals live in the index but not in the BM25 document, so
+        # the coarse ranker cannot see them.  Reach the files whose literals
+        # match by widening the candidate window by the same factor as the
+        # shortlist (4x); the pool itself stays at the configured size.
+        selection_kwargs["top_k_files"] = max(
+            int(selection_kwargs["top_k_files"]),
+            int(runtime_profile.top_k_files) * int(content_settings.reach_factor),
+        )
     selection: CandidateSelectionResult = select_initial_candidates(
         files_map=files_map,
         terms=terms,
-        **runtime_profile.selection_kwargs(corpus_size=corpus_size),
+        **selection_kwargs,
     )
     pooled_candidates = list(selection.candidates)[: int(runtime_profile.top_k_files)]
+    shortlist_size = len(selection.candidates)
+    content_terms: list[ContentTerm] = []
+    content_vocabulary: RepoContentVocabulary | None = None
+    content_channel: dict[str, Any] | None = None
+    if content_settings.enabled:
+        # The bonus is applied to the shortlist BEFORE the pool truncation so a
+        # symbol-bearing file can still enter the window.  It is written into
+        # the candidate score once and the final re-ranking reads that score;
+        # the channel never adds itself a second time.
+        vocabulary_started = time.perf_counter()
+        content_vocabulary = build_repo_content_vocabulary(
+            files_map,
+            min_term_len=content_settings.min_term_len,
+        )
+        content_terms = extract_content_terms(
+            normalized_query,
+            symbol_vocab=content_vocabulary.symbol_vocab,
+            document_frequency=content_vocabulary.document_frequency,
+            file_count=content_vocabulary.file_count,
+            settings=content_settings,
+        )
+        boosted_candidates = apply_content_boost(
+            candidates=list(selection.candidates),
+            files_map=files_map,
+            terms=content_terms,
+            vocabulary=content_vocabulary,
+            settings=content_settings,
+        )
+        pooled_candidates = boosted_candidates[: int(runtime_profile.top_k_files)]
+        content_channel = {
+            "enabled": True,
+            "terms": [term.surface for term in content_terms],
+            "shortlist_size": shortlist_size,
+            "pool_size": int(runtime_profile.top_k_files),
+            "truncation_index": int(runtime_profile.top_k_files),
+            "pooled_size": len(pooled_candidates),
+            "boosted_candidate_count": sum(
+                1 for item in boosted_candidates if float(item.get("content_boost", 0.0) or 0.0) > 0.0
+            ),
+            "settings": {
+                "per_term": content_settings.per_term,
+                "per_subterm": content_settings.per_subterm,
+                "per_literal": content_settings.per_literal,
+                "cap": content_settings.cap,
+                "df_cap": content_settings.df_cap,
+                "min_term_len": content_settings.min_term_len,
+            },
+            "vocabulary_ms": (time.perf_counter() - vocabulary_started) * 1000.0,
+        }
     selection_observability = build_selection_observability(
         requested_ranker=selection.requested_ranker,
         selected_ranker=selection.selected_ranker,
@@ -1538,6 +1629,14 @@ def build_plan_quick(
                 "language": str(item.get("language", "") or ""),
                 "score": float(item.get("score", 0.0) or 0.0),
                 "generated": bool(entry.get("generated")),
+                **(
+                    {
+                        "content_boost": float(item.get("content_boost", 0.0) or 0.0),
+                        "content_terms": list(item.get("content_terms", ()) or ()),
+                    }
+                    if content_settings.enabled
+                    else {}
+                ),
             }
         )
 
@@ -1741,6 +1840,8 @@ def build_plan_quick(
     }
     if include_rows:
         response["rows"] = [row.as_dict() for row in limited_rows]
+    if content_channel is not None:
+        response["content_channel"] = content_channel
     return response
 
 

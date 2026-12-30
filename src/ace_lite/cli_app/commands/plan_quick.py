@@ -83,6 +83,14 @@ See also:
     help="Tokenizer model for token estimation.",
 )
 @click.option(
+    "--content-boost/--no-content-boost",
+    default=None,
+    help=(
+        "Opt in to the lexical content channel (symbols/references/literals) "
+        "before pool truncation. Defaults to ACE_LITE_PLAN_QUICK_CONTENT_BOOST."
+    ),
+)
+@click.option(
     "--verbose/--quiet",
     default=False,
     show_default=True,
@@ -95,6 +103,7 @@ def plan_quick_command(
     output_json: str | None,
     languages: str,
     tokenizer_model: str,
+    content_boost: bool | None,
     verbose: bool,
 ) -> None:
     """Build a quick source plan using index-based retrieval.
@@ -145,6 +154,7 @@ def plan_quick_command(
             top_k_files=top_k,
             languages=languages,
             tokenizer_model=tokenizer_model,
+            content_boost=content_boost,
         )
     except Exception as e:
         if verbose:
@@ -182,6 +192,7 @@ def run_plan_quick(
     top_k: int = 8,
     languages: str = ",".join(DEFAULT_LANGUAGE_PROFILE),
     tokenizer_model: str = "gpt-4o-mini",
+    content_boost: bool | None = None,
 ) -> dict:
     """Programmatic entry point for plan_quick.
 
@@ -206,6 +217,7 @@ def run_plan_quick(
             top_k_files=top_k,
             languages=languages,
             tokenizer_model=tokenizer_model,
+            content_boost=content_boost,
         ),
     )
 

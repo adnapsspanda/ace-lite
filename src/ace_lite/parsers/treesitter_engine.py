@@ -219,10 +219,65 @@ class TreeSitterEngine:
                 result.comments.extend(
                     self._extract_rust_comments(root=root, symbols=symbols)
                 )
+            result.literals.extend(self._extract_string_literals(root=root))
         except Exception as exc:  # pragma: no cover
             result.parse_error = f"parse_error: {exc}"
 
         return cast(dict[str, Any] | None, result.to_index_entry(path=relative_path))
+
+    _LITERAL_NODE_TYPES = frozenset(
+        {
+            "string",
+            "string_literal",
+            "interpreted_string_literal",
+            "raw_string_literal",
+            "template_string",
+        }
+    )
+    _LITERAL_PREFIX_RE = re.compile(r"^[A-Za-z]{0,2}(?=['\"`])")
+
+    def _extract_string_literals(self, *, root: Any) -> list[str]:
+        """Collect short, distinct string literals from the parse tree.
+
+        Field names live in string literals (``"precision_at_k"``) far more
+        often than in symbol names, so the content channel needs them.  The
+        extraction is language-agnostic: it keys off tree-sitter node types and
+        normalises prefixes and quotes.  The list is bounded per file so the
+        index cannot balloon.
+        """
+
+        literals: list[str] = []
+        seen: set[str] = set()
+        max_items = 64
+        max_len = 64
+
+        def walk(node: Any) -> None:
+            if len(literals) >= max_items:
+                return
+            if getattr(node, "type", "") in self._LITERAL_NODE_TYPES:
+                raw = getattr(node, "text", b"") or b""
+                text = raw.decode("utf-8", errors="replace").strip()
+                prefix = self._LITERAL_PREFIX_RE.match(text)
+                if prefix is not None:
+                    text = text[prefix.end() :]
+                for quote in ('"""', "'''", '"', "'", "`"):
+                    if text.startswith(quote) and text.endswith(quote) and len(text) >= 2 * len(quote):
+                        text = text[len(quote) : -len(quote)]
+                        break
+                text = " ".join(text.split())
+                if (
+                    3 <= len(text) <= max_len
+                    and not text.isdigit()
+                    and text not in seen
+                ):
+                    seen.add(text)
+                    literals.append(text)
+            for child in getattr(node, "children", []) or []:
+                if getattr(child, "is_named", False):
+                    walk(child)
+
+        walk(root)
+        return literals
 
     def _resolve_parser(self, language: str) -> Any | None:
         if language in self._parsers:
