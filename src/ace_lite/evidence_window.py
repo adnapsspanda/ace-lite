@@ -1147,7 +1147,10 @@ def build_evidence_block(
         end = start + max(1, len(body.splitlines())) - 1
         anchor = item.anchor
         anchor_line = item.anchor_line
-        if anchor and not _body_has_anchor(body, start, anchor_line, anchor):
+        if not anchor or not _body_has_anchor(body, start, anchor_line, anchor):
+            # Term-only windows may carry the best term line in anchor_line.
+            # They are fallback, not anchor evidence, so both fields stay 0/""
+            # and never enter a real-anchor histogram bucket.
             anchor = ""
             anchor_line = 0
         row["text"] = body

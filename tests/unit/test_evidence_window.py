@@ -250,6 +250,53 @@ def test_row_metadata_matches_trimmed_output(tmp_path: Path) -> None:
     assert target["truncated"] is True
 
 
+def test_fallback_rows_never_fill_anchor_buckets(tmp_path: Path) -> None:
+    root = tmp_path
+    doc_lines = ["# filler"] * 60
+    doc_lines.extend(
+        [
+            "",
+            "## Index cache incremental refresh",
+            "",
+            "The index cache stores a content hash and refreshes only changed files.",
+            "An incremental refresh reuses the previous index snapshot.",
+        ]
+    )
+    _write(root / "docs" / "index-cache.md", "\n".join(doc_lines))
+    code_lines = ["# filler"] * 80
+    code_lines.extend(["def refresh_index() -> None:", "    return None"])
+    _write(root / "src" / "cache.py", "\n".join(code_lines))
+
+    result = build_evidence_block(
+        root=root,
+        candidate_files=["docs/index-cache.md", "src/cache.py"],
+        question="how does index cache incremental refresh work where is `refresh_index` defined",
+        max_block_bytes=2048,
+        max_files=0,
+        windows_per_file=4,
+        context_windows_per_file=0,
+    )
+
+    fallback = [row for row in result["files"] if not row["anchor"]]
+    assert fallback, "fixture must produce at least one term-only window"
+    for row in fallback:
+        assert row["anchor_line"] == 0
+
+    for row in result["files"]:
+        anchor_line = int(row["anchor_line"])
+        if anchor_line:
+            assert row["start_line"] <= anchor_line <= row["end_line"]
+            assert row["anchor"].lower() in row["text"].lower()
+
+    histogram = result["anchor_line_histogram"]
+    assert sum(histogram.values()) == result["window_count"]
+    assert histogram["1-10"] == sum(
+        1
+        for row in result["files"]
+        if 0 < int(row["anchor_line"]) <= 10
+    )
+
+
 def test_default_max_files_stays_p1_compatible(tmp_path: Path) -> None:
     root = tmp_path
     candidates = []
