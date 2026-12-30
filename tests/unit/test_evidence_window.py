@@ -336,3 +336,53 @@ def test_trim_to_bytes_is_utf8_safe() -> None:
     assert cut is True
     assert len(trimmed.encode("utf-8")) <= 7
     assert text.startswith(trimmed)
+
+
+def test_window_start_bucket_is_separate_from_anchor_bucket(tmp_path: Path) -> None:
+    """A term-only window can start in 1-10 while no real anchor is there.
+
+    The two 1-10 statistics are independent: clearing anchor_line on fallback
+    rows zeroes the anchor bucket but must not be read as zeroing the
+    window-start bucket.
+    """
+    root = tmp_path
+    lines = ["index refresh work happens here"] + ["filler"] * 40
+    _write(root / "docs" / "notes.md", "\n".join(lines))
+
+    result = build_evidence_block(
+        root=root,
+        candidate_files=["docs/notes.md"],
+        question="how does index refresh work",
+        max_block_bytes=2048,
+        max_files=0,
+        windows_per_file=4,
+        context_windows_per_file=0,
+    )
+
+    rows = result["files"]
+    assert rows, "fixture must produce a term-only window"
+    fallback = [row for row in rows if not row["anchor"]]
+    assert fallback, "fixture must produce at least one fallback row"
+    for row in fallback:
+        assert row["anchor_line"] == 0
+
+    anchor_bucket = sum(
+        1 for row in rows if row["anchor"] and 1 <= int(row["anchor_line"]) <= 10
+    )
+    start_bucket = sum(1 for row in rows if 1 <= int(row["start_line"]) <= 10)
+    assert anchor_bucket == 0
+    assert start_bucket >= 1
+
+    assert sum(
+        1 for row in rows if not row["anchor"] and int(row["anchor_line"]) != 0
+    ) == 0
+    assert sum(
+        1
+        for row in rows
+        if row["anchor"]
+        and not int(row["start_line"]) <= int(row["anchor_line"]) <= int(row["end_line"])
+    ) == 0
+
+    histogram = result["anchor_line_histogram"]
+    assert sum(histogram.values()) == result["window_count"]
+    assert histogram["1-10"] == anchor_bucket

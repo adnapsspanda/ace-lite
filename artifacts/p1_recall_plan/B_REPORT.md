@@ -91,6 +91,41 @@ B 的 Top8：
 
 B 逐题 2 KiB 必要文件命中数 / 字节 / 窗口：exception-name 2/2048/6、error-pattern 2/2048/3、index-cache 1/2048/4、indexer-core 1/2048/3、lsp-broker 1/2048/5、plan-quick-control 1/2048/3、repomap-builder 1/2048/3、benchmark-scoring 1/2048/5、schema-validation 1/2048/5。4 KiB 覆盖相同，窗口数 3–6。
 
+### 4.1 两个「1–10 行」统计必须分开（同口径跨版本重算）
+
+本节按评审口径补算，两个指标不要混用：
+
+- **a：真实锚点位于第 1–10 行**的窗口数，要求 `anchor != ""` 且 `1 <= anchor_line <= 10`。
+- **b：窗口实际起始行落在第 1–10 行**的窗口数，只看 `start_line`，与 `anchor_line` 无关。
+
+清空回退窗口的 `anchor_line` 只会让 a（以及 `anchor_line_histogram["1-10"]`）归零，不能推出 b 归零；下表把两者分列。`bf43a86` 的回退窗口会把最佳词项行泄漏进 `anchor_line`，导致「回退行非零」和直方图桶虚高；`23d476f` 修掉了这一点。本分支已把 `23d476f` cherry-pick 为 `ba44cee`，因此当前 B 与 `23d476f` 的锚点统计一致。
+
+同根、同题、同候选文件，仅切换 `evidence_window.py` 版本；`max_files=8`：
+
+**B 的 Top8 作为证据输入**
+
+| 版本 | 预算 | 窗口 | 回退窗口 | a（锚点 1–10） | b（起始行 1–10） | 回退行 anchor_line 非零 | 锚点越界 | 直方图和 = 窗口数 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| bf43a86 | 2 KiB | 37 | 15 | 0 | 0 | **13** | 0 | 9/9 |
+| bf43a86 | 4 KiB | 39 | 16 | 0 | 1 | **15** | 0 | 9/9 |
+| 23d476f | 2 KiB | 37 | 15 | 0 | 0 | 0 | 0 | 9/9 |
+| 23d476f | 4 KiB | 39 | 16 | 0 | 1 | 0 | 0 | 9/9 |
+| 当前 B（`ba44cee`） | 2 KiB | 37 | 15 | 0 | 0 | 0 | 0 | 9/9 |
+| 当前 B（`ba44cee`） | 4 KiB | 39 | 16 | 0 | 1 | 0 | 0 | 9/9 |
+
+**基线 bf43a86 的 Top8 作为证据输入（补强对照）**
+
+| 版本 | 预算 | 窗口 | 回退窗口 | a | b | 回退行 anchor_line 非零 | 锚点越界 | 直方图和 = 窗口数 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| bf43a86 | 2 KiB | 37 | 18 | 0 | 2 | **16** | 0 | **7/9** |
+| bf43a86 | 4 KiB | 42 | 22 | 0 | 3 | **21** | 0 | **7/9** |
+| 23d476f | 2 KiB | 37 | 18 | 0 | 2 | 0 | 0 | 9/9 |
+| 23d476f | 4 KiB | 42 | 22 | 0 | 3 | 0 | 0 | 9/9 |
+| 当前 B（`ba44cee`） | 2 KiB | 37 | 18 | 0 | 2 | 0 | 0 | 9/9 |
+| 当前 B（`ba44cee`） | 4 KiB | 42 | 22 | 0 | 3 | 0 | 0 | 9/9 |
+
+`bf43a86` 直方图 7/9 的两题是 `ace-repomap-builder-04` 与 `ace-benchmark-scoring-11`：两题 `anchor_line_histogram["1-10"]` 记为 1，但真实锚点 a=0，多出的桶来自回退词项窗泄漏的 `anchor_line`。修正版把这两题改为 `no-anchor` 桶。两个版本下 a 均为 0（2/4 KiB、两套候选输入），b 分别为 B 候选 0/0（2 KiB）与 0/1（4 KiB）、基线候选 2/2（2 KiB）与 3/3（4 KiB）；因此不能用 a=0 推断 b=0，也不能把 b 的非零解释为真实锚点命中。此修正只影响锚点账目，不改变第 3 节的名次与第 4 节开头 8/9→9/9 的覆盖结论。
+
 ## 5. 延迟、体积与内存
 
 同一工作区、同一索引，9 题串行（毫秒）：
@@ -117,6 +152,7 @@ B 逐题 2 KiB 必要文件命中数 / 字节 / 窗口：exception-name 2/2048/6
 
 - 新增 `tests/unit/test_plan_quick_content_boost.py`（8 项）：字符串字面量、通用词不抽取、重复堆词只计一次、无匹配、测试路径不 boost、成对奖励且不超 cap、开关关闭原样返回、显式 False 不被 env 覆盖。
 - 新增 `tests/unit/test_parser_literals.py`（3 项）：Python 字面量入库、过短/纯数字/空串跳过、去重。
+- 证据锚点账目：`tests/unit/test_evidence_window.py::test_fallback_rows_never_fill_anchor_buckets` 断言回退/不可见锚点行的 `anchor==""`、`anchor_line==0`，且直方图 `1-10` 桶等于真实锚点 a；`test_window_start_bucket_is_separate_from_anchor_bucket` 构造「窗口起始行 ≤10 但无真实锚点」的夹具，断言 a=0、b≥1，并断言回退行 `anchor_line` 非零数为 0、锚点越界为 0、直方图总和等于窗口数。
 - 开关关闭等价性：基线代码 vs 当前代码（同索引、同根、14 题）候选列表与行路径 JSON **完全一致**。
 - 全量：`pytest -q` → **3121 passed, 9 skipped, 1 failed**；唯一失败 `tests/unit/test_mcp_server.py::test_mcp_service_health_reports_defaults` 在未改动的 `bf43a86` 工作树同样失败（`stdio_session_health.status == "warning"`，环境相关，非本次改动引入）。
 - `ruff check src tests` → **All checks passed**。仓库整体 `ruff format --check` 有 489 个既存未格式化文件，未做全仓格式化；新增/改动文件已按 ruff 格式化。
