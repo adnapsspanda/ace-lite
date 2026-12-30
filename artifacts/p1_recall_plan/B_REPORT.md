@@ -1,0 +1,129 @@
+# 方案 B 落地报告（B1 → B2）
+
+- 分支：`b-p1-lexical`，基点 `bf43a86`
+- 代码提交：`3d16d29`（plan-quick: add opt-in lexical content channel）
+- 数据：`tilapia/benchmark/p0_evidence_anchor_dev/cases.yaml` 的 9 道开发题（与 `dev_expectations.json` 一致）
+- 未读取任何 `holdout*`、`reviews/prompts` 等留出材料；未按用例 id/标签调参，规则只依赖查询串本身。
+
+## 1. 结论
+
+1. **B1（词项信号在 96→24 截断前参与，最终排序只加一次）**：开关打开后 9 题命中集合仍为 8/9，**召回变化 0/9**，`scoring-11` 仍缺席，符合设计预期；但排序有收益：命中@1 由 6 升到 7，MRR 0.7593→0.8333。
+2. **B2（索引补字符串字面量，接同一词项通道，候选窗扩到 384、池仍为 24）**：`scoring-11` 进入 **Top8（第 8 名）**，全量 9/9 命中；命中@1 8/9，MRR **0.9028**，2 KiB 与 4 KiB 证据覆盖均为 **9/9**。Top3 未达成（第 8 名）。
+3. **仅扩池（96）不可行**：命中@1 掉到 3/9，MRR 0.5，证据覆盖 7/9，说明 B 的收益来自词项/字面量信号，而不是窗口变大。
+4. 开关默认关闭；关闭时同一索引下 `plan-quick` 的候选列表与基线代码**逐字节一致**（14 题、9 个开发题全部比对）。
+5. `scoring-11` 的第 8 名很脆：`summaries.py` 融合分 9.9941，仅比 `tuning_report.py` 的 10.0372 低 0.043，且第 9 名紧邻；属于“刚进 Top8”，不应视为稳定 Top3 能力。
+
+## 2. 代码改动
+
+### B1：词项通道进入候选选择
+- 新增 `src/ace_lite/plan_quick_content_boost.py`：纯函数词项抽取、仓库词表/文档频率、按文件打分。
+- `build_plan_quick` 在 `select_initial_candidates` **之前**计算 `content_settings`，对 shortlist 应用一次 `content_boost`，写回候选的 `score`；最终 `score_plan_quick_rows`/融合排序只读该分数，**不二次加项**。
+- 候选池仍是 `runtime_profile.top_k_files`（默认 24）。
+- `PlanQuickScoredRow` 增加可选 `content_boost` / `content_terms`，仅开关打开时出现在 JSON，便于解释。
+- 新 CLI 开关 `--content-boost/--no-content-boost`（默认跟随 `ACE_LITE_PLAN_QUICK_CONTENT_BOOST`，默认 false）。
+
+### B2：索引字面量 + 同一通道
+- `ParseResult.literals` + `TreeSitterEngine._extract_string_literals`：语言无关收集短字符串字面量，单文件上限 64 条、单条 64 字符，去重后写入索引（仅非空时写，旧索引兼容）。
+- 词项通道同时匹配 symbol、字符串字面量；两个字面量命中额外 `+0.5`（成对锚点），单文件 `cap=6.0`。
+- `reach_factor=4`（env `ACE_LITE_PLAN_QUICK_CONTENT_BOOST_REACH_FACTOR`）：仅开关打开时把选择窗扩到 `top_k*4=384`，池仍 24，保证 BM25 看不到的字面量文件有机会进入最终窗口。
+- 权重：`per_term=2.0`、`per_subterm=0.5`、`per_literal=2.0`、`literal_pair_bonus=0.5`、`cap=6.0`、`df_cap=0.10`、`min_term_len=4`。
+
+## 3. 三组对照（同一索引）
+
+- 基线：`bf43a86` 代码 + 自身全量索引（1098 文件）。
+- 仅扩池：`bf43a86` + `repomap_top_k=96`（shortlist 384，池 96），基线索引。
+- B1 / B：当前代码 + 当前全量索引（1101 文件），B1 用 `reach_factor=1`（shortlist 96，池 24），B 用默认 4（shortlist 384，池 24）。
+
+| 组 | shortlist | 池/截断 | 命中@1 | 命中@3 | 命中@5 | 命中@8 | MRR | 平均噪声率 | 2 KiB 证据覆盖 | 4 KiB 证据覆盖 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 基线 bf43a86 | 96 | 24 | 6/9 | 8/9 | 8/9 | 8/9 | 0.7593 | 0.8611 | 8/9 | 8/9 |
+| 仅扩池 96 | 384 | 96 | 3/9 | 5/9 | 7/9 | 8/9 | 0.5000 | 0.8611 | 7/9 | 7/9 |
+| B1（开关开，reach=1） | 96 | 24 | 7/9 | 8/9 | 8/9 | 8/9 | 0.8333 | 0.8611 | 8/9 | 8/9 |
+| **B（开关开，reach=4）** | 384 | 24 | **8/9** | 8/9 | 8/9 | **9/9** | **0.9028** | **0.8472** | **9/9** | **9/9** |
+
+噪声率 = Top8 中非该题必要文件的占比（重复路径按一个计）；平均噪声率下降来自 `scoring-11` 由 1.0 降到 0.875，其余题不变。
+
+### 逐题必要文件名次
+
+| 开发题 | 基线 | 仅扩池 | B1 | B | B 是否进 Top3/5/8 |
+|---|---:|---:|---:|---:|---|
+| academic-query-expansion-exception-name-11 | 1 | 3 | 1 | 1 | ✓/✓/✓ |
+| academic-query-expansion-error-pattern-12 | 1 | 2 | 1 | 1 | ✓/✓/✓ |
+| ace-index-cache-05 | 1 | 1 | 1 | 1 | ✓/✓/✓ |
+| ace-indexer-core-06 | 1 | 1 | 1 | 1 | ✓/✓/✓ |
+| ace-lsp-broker-07 | 1 | 1 | 1 | 1 | ✓/✓/✓ |
+| academic-plan-quick-control-10 | 1 | 4 | 2 | 1 | ✓/✓/✓ |
+| ace-repomap-builder-04 | 2 | 6 | 1 | 1 | ✓/✓/✓ |
+| ace-benchmark-scoring-11 | 缺席 | 缺席 | 缺席 | **8** | ✗/✗/✓ |
+| ace-schema-validation-13 | 3 | 4 | 1 | 1 | ✓/✓/✓ |
+
+“缺席”指该题必要文件不在最终 24 池内，无法进入 Top8。B 保留了基线所有既有必要组（9 题中 8 题原有必要文件仍在 Top8，`scoring-11` 为新增），未挤出任何既有必要文件。
+
+### 候选窗与截断（B）
+
+9 题均为：shortlist 384、`truncation_index=24`、`pooled_size=24`、最终 Top8。`boosted_candidate_count` 5–91；词表构建 `vocabulary_ms` 441–452 ms。
+
+### `ace-benchmark-scoring-11` 细节
+
+查询词项：`precision_at_k`、`noise_rate`、`scoring`；`boosted_candidate_count=88`。
+
+B 的 Top8：
+
+1. `src/ace_lite/benchmark/runner.py` — 12.9653（boost 6.0，封顶）
+2. `scripts/ralph_wiggum_iterate.py` — 11.6676（boost 6.0）
+3. `src/ace_lite/cli_app/commands/benchmark.py` — 11.1308（boost 3.0）
+4. `src/ace_lite/scoring_config.py` — 10.9321（boost 2.0）
+5. `src/ace_lite/benchmark/scoring.py` — 10.5737（boost 2.0）
+6. `src/ace_lite/benchmark_ops/support.py` — 10.1975（boost 4.5）
+7. `src/ace_lite/benchmark/tuning_report.py` — 10.0372（boost 4.0）
+8. **`src/ace_lite/benchmark/summaries.py` — 9.9941（boost 4.5 = 2 字面量 ×2.0 + 成对 0.5）**
+
+`summaries.py` 的字面量包含 `precision_at_k`、`noise_rate`（全文件 64 条）；其基线融合分约 5.494，加 4.5 后刚好超过第 9 名。
+
+## 4. 2/4 KiB 有效证据
+
+以 B 的 Top8 作为证据构建输入，`evidence_window.build_evidence_block(max_files=8)`：
+
+| 预算 | 基线覆盖 | B 覆盖 | B 平均字节 | B 平均窗口 |
+|---|---:|---:|---:|---:|
+| 2 KiB | 8/9（`scoring-11` 缺） | **9/9** | 2048 | 4.1 |
+| 4 KiB | 8/9（`scoring-11` 缺） | **9/9** | 4096 | 4.3 |
+
+B 逐题 2 KiB 必要文件命中数 / 字节 / 窗口：exception-name 2/2048/6、error-pattern 2/2048/3、index-cache 1/2048/4、indexer-core 1/2048/3、lsp-broker 1/2048/5、plan-quick-control 1/2048/3、repomap-builder 1/2048/3、benchmark-scoring 1/2048/5、schema-validation 1/2048/5。4 KiB 覆盖相同，窗口数 3–6。
+
+## 5. 延迟、体积与内存
+
+同一工作区、同一索引，9 题串行（毫秒）：
+
+| 组 | 首次查询（含索引加载） | 热查询中位数 | 进程内峰值 RSS |
+|---|---:|---:|---:|
+| 基线 bf43a86 | 403 | 375 | 220.6 MB |
+| B1（开关开，reach=1） | ~830 | 835 | 226.0 MB |
+| **B（开关开，reach=4）** | 902 | 865 | 226.6 MB |
+| 开关关（当前代码） | ~394 | 375 | 220.2 MB |
+
+冷启动端到端（新进程 + import + 建计划，同一工作区）：基线 530 ms，B 1020 ms（+92%）。B 的额外开销主要来自每次检索重建仓库词表（`vocabulary_ms` ≈ 440 ms），尚未按索引缓存；这是后续可优化项。
+
+索引：
+
+| 指标 | 基线 | B | 变化 |
+|---|---:|---:|---:|
+| 文件数 | 1098 | 1101 | +3 |
+| JSON 体积 | 18,635,192 B | 19,705,142 B | +1,069,950 B（+5.74%） |
+| 全量构建 | 2.56 s / 183.7 MB | 2.81 s / 190.4 MB | +0.25 s（+9.8%）/ +6.7 MB（+3.6%） |
+| 含字面量的文件 | 0 | 903 | — |
+
+## 6. 测试与静态检查
+
+- 新增 `tests/unit/test_plan_quick_content_boost.py`（8 项）：字符串字面量、通用词不抽取、重复堆词只计一次、无匹配、测试路径不 boost、成对奖励且不超 cap、开关关闭原样返回、显式 False 不被 env 覆盖。
+- 新增 `tests/unit/test_parser_literals.py`（3 项）：Python 字面量入库、过短/纯数字/空串跳过、去重。
+- 开关关闭等价性：基线代码 vs 当前代码（同索引、同根、14 题）候选列表与行路径 JSON **完全一致**。
+- 全量：`pytest -q` → **3121 passed, 9 skipped, 1 failed**；唯一失败 `tests/unit/test_mcp_server.py::test_mcp_service_health_reports_defaults` 在未改动的 `bf43a86` 工作树同样失败（`stdio_session_health.status == "warning"`，环境相关，非本次改动引入）。
+- `ruff check src tests` → **All checks passed**。仓库整体 `ruff format --check` 有 489 个既存未格式化文件，未做全仓格式化；新增/改动文件已按 ruff 格式化。
+
+## 7. 风险与后续
+
+1. `scoring-11` 第 8 名与第 9 名分差仅约 0.04，换索引/小改代码就可能跌出；若要求稳定 Top3，需要更强的字段级信号（如字面量共现加权或 benchmark 领域先验），但不能用留出集调。
+2. 开关打开时每次检索重建词表约 440 ms，应改为按索引 mtime/哈希缓存。
+3. 索引体积 +5.7%，若在意体积可把单文件字面量上限从 64 降到 32；本次未改，以保留召回。
+4. 默认关闭保持不变；是否默认开启应由留出集决定，本次未读取留出材料。
