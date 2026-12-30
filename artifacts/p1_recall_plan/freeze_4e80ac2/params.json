@@ -1,0 +1,60 @@
+{
+  "commit": "4e80ac2",
+  "index_command": "PYTHONPATH=src ace-lite index --root . --output context-map/index.json",
+  "index_file_count": 1101,
+  "index_bytes": 19653521,
+  "index_sha256": "bdb7136306736545309d33e61da9dc5a15e07d983943d3e009c3e4cb55619ac5",
+  "baseline_index": {
+    "commit": "bf43a86",
+    "file_count": 1098,
+    "bytes": 18635192,
+    "sha256": "bed83b5eb265ea7b6ef8a4735332b09951e6c2c49203e8ac63e6c45bb50b4e05"
+  },
+  "retrieval": {
+    "candidate_pool_size": 24,
+    "top_k_files": 8,
+    "selection_window": 96,
+    "shortlist_size": 384,
+    "shortlist_factor": 4,
+    "shortlist_min": 12,
+    "content_reach_factor": 4,
+    "pool_truncation_index": 24,
+    "final_truncation_index": 8
+  },
+  "content_channel": {
+    "env": "ACE_LITE_PLAN_QUICK_CONTENT_BOOST",
+    "default": false,
+    "per_term": 2.0,
+    "per_subterm": 0.5,
+    "per_literal": 2.0,
+    "literal_pair_bonus": 0.5,
+    "cap": 6.0,
+    "df_cap": 0.1,
+    "min_term_len": 4,
+    "reach_factor": 4,
+    "single_weighted_position": "candidate score before pool truncation; final rerank reads the same score"
+  },
+  "literal_extraction": {
+    "max_items_per_file": 64,
+    "max_chars": 64,
+    "min_chars": 3,
+    "node_types": [
+      "string",
+      "string_literal",
+      "interpreted_string_literal",
+      "raw_string_literal",
+      "template_string"
+    ],
+    "distinct_only": true,
+    "max_entries_per_language": 16,
+    "prefix_pattern": "^[A-Za-z]{0,2}(?=['\"`])"
+  },
+  "scorer": {
+    "hit_at_k": "expected file present in top-k",
+    "rr": "1/rank of first expected file, 0 if absent",
+    "mrr": "mean RR over cases",
+    "noise": "1 - |top8 ∩ expected| / 8",
+    "evidence": "2KiB and 4KiB windows over file head; covered iff every expected line lies in an emitted window",
+    "metrics_1_10": "anchor_line bucket and window-start bucket are separate; fallback rows anchor_line=0 otherwise"
+  }
+}

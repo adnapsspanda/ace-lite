@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import copy
+import json
 from pathlib import Path
 
 from ace_lite.indexer import build_index
@@ -1519,3 +1521,45 @@ def test_suggested_refinements_includes_domain_mixed_for_req_ids(tmp_path: Path)
     refinements = result.get("suggested_query_refinements", [])
     codes = [r["code"] for r in refinements]
     assert "domain_mixed" in codes
+
+
+def test_plan_quick_switch_off_does_not_read_literals_field(tmp_path: Path) -> None:
+    """The default path must be byte-identical when new index literals are removed."""
+    _write_file(
+        tmp_path / "src/benchmark/summaries.py",
+        'def aggregate(rows):\n    return rows.get("precision_at_k", 0.0)\n',
+    )
+    _write_file(tmp_path / "src/other.py", "def helper():\n    return 1\n")
+
+    payload = build_index(tmp_path, languages=["python"])
+    assert payload["files"]["src/benchmark/summaries.py"]["literals"]
+    full_path = tmp_path / "index-full.json"
+    full_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    stripped = copy.deepcopy(payload)
+    for meta in stripped["files"].values():
+        meta.pop("literals", None)
+    stripped_path = tmp_path / "index-stripped.json"
+    stripped_path.write_text(json.dumps(stripped), encoding="utf-8")
+
+    def run(index_path: str) -> dict:
+        return build_plan_quick(
+            query="precision_at_k benchmark scoring",
+            root=tmp_path,
+            languages="python",
+            top_k_files=2,
+            repomap_top_k=2,
+            index_cache_path=index_path,
+            index_incremental=False,
+            content_boost=False,
+            include_rows=True,
+        )
+
+    full = run(str(full_path))
+    bare = run(str(stripped_path))
+    volatile = {"index_cache_path", "total_ms", "index_cache", "content_channel"}
+    for key in ("candidate_files", "rows"):
+        assert full[key] == bare[key]
+    assert full.get("content_channel") is None
+    assert bare.get("content_channel") is None
+    assert set(full) - volatile == set(bare) - volatile

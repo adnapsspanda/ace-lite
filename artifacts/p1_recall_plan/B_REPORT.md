@@ -1,7 +1,7 @@
 # 方案 B 落地报告（B1 → B2）
 
 - 分支：`b-p1-lexical`，基点 `bf43a86`
-- 代码提交：`3d16d29`（plan-quick: add opt-in lexical content channel）
+- 代码提交：`4e80ac2`（B 实现 `3d16d29` + 证据回退修正 `ba44cee` + 补充测试；报告与冻结包随后提交）
 - 数据：`tilapia/benchmark/p0_evidence_anchor_dev/cases.yaml` 的 9 道开发题（与 `dev_expectations.json` 一致）
 - 未读取任何 `holdout*`、`reviews/prompts` 等留出材料；未按用例 id/标签调参，规则只依赖查询串本身。
 
@@ -10,7 +10,7 @@
 1. **B1（词项信号在 96→24 截断前参与，最终排序只加一次）**：开关打开后 9 题命中集合仍为 8/9，**召回变化 0/9**，`scoring-11` 仍缺席，符合设计预期；但排序有收益：命中@1 由 6 升到 7，MRR 0.7593→0.8333。
 2. **B2（索引补字符串字面量，接同一词项通道，候选窗扩到 384、池仍为 24）**：`scoring-11` 进入 **Top8（第 8 名）**，全量 9/9 命中；命中@1 8/9，MRR **0.9028**，2 KiB 与 4 KiB 证据覆盖均为 **9/9**。Top3 未达成（第 8 名）。
 3. **仅扩池（96）不可行**：命中@1 掉到 3/9，MRR 0.5，证据覆盖 7/9，说明 B 的收益来自词项/字面量信号，而不是窗口变大。
-4. 开关默认关闭；关闭时同一索引下 `plan-quick` 的候选列表与基线代码**逐字节一致**（14 题、9 个开发题全部比对）。
+4. 开关默认关闭；关闭时同一索引、去掉全部新增 `literals` 字段后，9/9 题 plan-quick 结果（候选、行、分数、诊断）完全一致，见 7.1 与冻结包，证明默认路径不读新字段。
 5. `scoring-11` 的第 8 名很脆：`summaries.py` 融合分 9.9941，仅比 `tuning_report.py` 的 10.0372 低 0.043，且第 9 名紧邻；属于“刚进 Top8”，不应视为稳定 Top3 能力。
 
 ## 2. 代码改动
@@ -128,34 +128,41 @@ B 逐题 2 KiB 必要文件命中数 / 字节 / 窗口：exception-name 2/2048/6
 
 ## 5. 延迟、体积与内存
 
-同一工作区、同一索引，9 题串行（毫秒）：
+同一机器、同一工作区、同版本索引；每组件 10 个新进程冷启动，随后每进程 200 次热查询。p50/p95 为毫秒，RSS 为进程峰值。
 
-| 组 | 首次查询（含索引加载） | 热查询中位数 | 进程内峰值 RSS |
+| 组 | 冷启动进程 p50 / p95 | 首次查询 p50 / p95 | 热查询 p50 / p95 | RSS p50 |
+|---|---:|---:|---:|---:|
+| 基线 bf43a86 | 585.8 / 634.4 | 363.2 / 409.5 | 154.1 / 179.8 | 117.8 MB |
+| B1（开关开，reach=1） | 1071.4 / 1274.5 | 861.1 / 1021.2 | 617.1 / 644.6 | 123.0 MB |
+| **B（开关开，reach=4）** | 1024.5 / 1199.4 | 858.2 / 968.6 | **647.9 / 675.7** | 123.1 MB |
+
+B/基线：冷启动 **1.75x**，首次查询 **2.36x**，热查询 p50 **4.20x**（p95 3.76x）。**热延迟未达标，仍是开放的验收项**，不能按通过处理。此前表里的 375/865 ms 是另一次运行，本次以同机重复测量为主口径，两者都保留了原始记录。
+
+构建成本单列（每版本 5 次全量索引，输出路径每次唯一；中位数）：
+
+| 指标 | 基线 bf43a86 | B | 变化 |
 |---|---:|---:|---:|
-| 基线 bf43a86 | 403 | 375 | 220.6 MB |
-| B1（开关开，reach=1） | ~830 | 835 | 226.0 MB |
-| **B（开关开，reach=4）** | 902 | 865 | 226.6 MB |
-| 开关关（当前代码） | ~394 | 375 | 220.2 MB |
-
-冷启动端到端（新进程 + import + 建计划，同一工作区）：基线 530 ms，B 1020 ms（+92%）。B 的额外开销主要来自每次检索重建仓库词表（`vocabulary_ms` ≈ 440 ms），尚未按索引缓存；这是后续可优化项。
-
-索引：
-
-| 指标 | 基线 | B | 变化 |
-|---|---:|---:|---:|
-| 文件数 | 1098 | 1101 | +3 |
-| JSON 体积 | 18,635,192 B | 19,705,142 B | +1,069,950 B（+5.74%） |
-| 全量构建 | 2.56 s / 183.7 MB | 2.81 s / 190.4 MB | +0.25 s（+9.8%）/ +6.7 MB（+3.6%） |
+| 全量构建 wall | 2.648 s | 3.173 s | +0.525 s（+19.8%） |
+| 构建进程 RSS | 184.2 MB | 186.1 MB | +1.9 MB |
+| 索引文件数 | 1098 | 1101 | +3 |
+| JSON 体积 | 18,635,192 B | 19,711,037 B | +1,075,845 B（+5.77%） |
 | 含字面量的文件 | 0 | 903 | — |
+
+索引 sha256：基线 `bed83b5e...b4e05`，B `1995106b...19f646`（完整值见冻结包 `params.json`）。B 的额外延迟主要来自每次检索重建仓库词表（`vocabulary_ms` 约 440 ms），尚未按索引哈希缓存。
 
 ## 6. 测试与静态检查
 
 - 新增 `tests/unit/test_plan_quick_content_boost.py`（8 项）：字符串字面量、通用词不抽取、重复堆词只计一次、无匹配、测试路径不 boost、成对奖励且不超 cap、开关关闭原样返回、显式 False 不被 env 覆盖。
 - 新增 `tests/unit/test_parser_literals.py`（3 项）：Python 字面量入库、过短/纯数字/空串跳过、去重。
-- 证据锚点账目：`tests/unit/test_evidence_window.py::test_fallback_rows_never_fill_anchor_buckets` 断言回退/不可见锚点行的 `anchor==""`、`anchor_line==0`，且直方图 `1-10` 桶等于真实锚点 a；`test_window_start_bucket_is_separate_from_anchor_bucket` 构造「窗口起始行 ≤10 但无真实锚点」的夹具，断言 a=0、b≥1，并断言回退行 `anchor_line` 非零数为 0、锚点越界为 0、直方图总和等于窗口数。
-- 开关关闭等价性：基线代码 vs 当前代码（同索引、同根、14 题）候选列表与行路径 JSON **完全一致**。
-- 全量：`pytest -q` → **3121 passed, 9 skipped, 1 failed**；唯一失败 `tests/unit/test_mcp_server.py::test_mcp_service_health_reports_defaults` 在未改动的 `bf43a86` 工作树同样失败（`stdio_session_health.status == "warning"`，环境相关，非本次改动引入）。
-- `ruff check src tests` → **All checks passed**。仓库整体 `ruff format --check` 有 489 个既存未格式化文件，未做全仓格式化；新增/改动文件已按 ruff 格式化。
+- 新增 `tests/unit/test_plan_quick.py::test_plan_quick_switch_off_does_not_read_literals_field`：构造真实小索引，删掉所有 `literals` 后跑默认关闭路径，断言 `candidate_files` 与 `rows` 完全一致、`content_channel is None`。
+- 证据锚点账目：`test_fallback_rows_never_fill_anchor_buckets` 断言回退/不可见锚点行的 `anchor==""`、`anchor_line==0`、直方图 `1-10` 桶等于真实锚点 a；`test_window_start_bucket_is_separate_from_anchor_bucket` 构造「窗口起始行 ≤10 但无真实锚点」的夹具，断言 a=0、b≥1、回退行 `anchor_line` 非零数为 0、锚点越界为 0、直方图总和等于窗口数。
+- 开关关闭等价性：基线代码 vs 当前代码（同索引、同根、14 题）候选列表与行路径 JSON 完全一致；冻结包另用 9 题做「删 literals 字段」对照，9/9 一致。
+- 全量（干净环境 `/tmp/opencode/ace-b-venv`，`pip install -e .` 后）：`pytest -q` → **3125 passed, 9 skipped**。
+- `ruff check src tests` → **All checks passed**；新增/改动文件已 `ruff format`。
+
+### 6.1 `test_mcp_service_health_reports_defaults` 是环境问题（已定位）
+
+此前该测试在工作区失败，不是服务、端口或凭据缺失。`tests/conftest.py` 把当前工作区 `src` 插入 `sys.path`，于是 `ace_lite` 从本工作区加载，而 venv 的 editable install 声明的 `source_root` 仍指向 `tilapia`；`service_health.py:137-143` 因此加入 `runtime_source_root_mismatch` 事实，健康状态降为 `warning`（`reason_codes=["runtime_sync_mismatch"]`）。证据：同一测试在 `tilapia` 工作区 **1 passed**；在新建 `/tmp/opencode/ace-b-venv` 并 `pip install -e .` 后也 **1 passed**，全量 3125 通过。复验方法就是在本工作区重建可编辑安装，或统一用 `PYTHONPATH=src` 启动；不需要改服务配置。
 
 ## 7. 风险与后续
 
@@ -163,3 +170,34 @@ B 逐题 2 KiB 必要文件命中数 / 字节 / 窗口：exception-name 2/2048/6
 2. 开关打开时每次检索重建词表约 440 ms，应改为按索引 mtime/哈希缓存。
 3. 索引体积 +5.7%，若在意体积可把单文件字面量上限从 64 降到 32；本次未改，以保留召回。
 4. 默认关闭保持不变；是否默认开启应由留出集决定，本次未读取留出材料。
+5. 热查询 4.20x 的回退是当前最大验收缺口；词表缓存是首要优化点，优化后必须用同一套指标复测，不能只报冷启动。
+
+## 8. 补充：V08/V09/V11 与冻结包
+
+`V08/V09/V11` 在仓库与现有 artifact 中没有字面标签，本文按引擎用例映射为 `ace-memory-dual-08` → `src/ace_lite/memory/dual_channel.py`、`ace-mcp-client-09` → `src/ace_lite/memory_clients/mcp_client.py`、`ace-benchmark-scoring-11` → `src/ace_lite/benchmark/summaries.py`。前两题不在 9 题开发触发集内，仅作旁证，未据此调参。
+
+| 用例 | 基线名次 | 仅扩池 | B1 | B | B 噪声 |
+|---|---:|---:|---:|---:|---:|
+| V08 `dual_channel.py` | 1 | 2 | 1 | 1 | 0.875 |
+| V09 `mcp_client.py` | 1 | 1 | 1 | 1 | 0.875 |
+| V11 `summaries.py` | 缺席 | 缺席 | 缺席 | 8 | 0.875 |
+
+冻结包：`artifacts/p1_recall_plan/freeze_4e80ac2/`，含 `ace-lite-4e80ac2.tar.gz`（`src/ tests/ pyproject.toml`）、`params.json`（索引 sha256/体积、24 池/96 选择窗/384 短名单、通道权重、字面量抽取上限）、`dev_metrics.json`（四组逐题 Top8）、`score_dev.py`（只从 Top8 复算名次/hit@k/MRR/噪声）、`baseline_literals_probe.py` 及结果、`FREEZE.md`、`MANIFEST.sha256`。包内文件与目录已设为只读；校验从仓库根执行 `sha256sum -c artifacts/p1_recall_plan/freeze_4e80ac2/MANIFEST.sha256`。
+
+`baseline_literals_probe_result.json`：删除 897 个文件的 `literals` 字段后，9/9 题结果与保留字段时完全相同（0 mismatch），说明默认/基线路径不读该字段。
+
+### 8.1 逐题完整指标与挤出检查
+
+| 开发题 | 基线 RR | 仅扩池 RR | B1 RR | B RR | B 噪声 | B Top3/5/8 |
+|---|---:|---:|---:|---:|---:|---|
+| exception-name-11 | 1.0 | 0.3333 | 1.0 | 1.0 | 0.75 | ✓/✓/✓ |
+| error-pattern-12 | 1.0 | 0.5 | 1.0 | 1.0 | 0.75 | ✓/✓/✓ |
+| index-cache-05 | 1.0 | 1.0 | 1.0 | 1.0 | 0.875 | ✓/✓/✓ |
+| indexer-core-06 | 1.0 | 1.0 | 1.0 | 1.0 | 0.875 | ✓/✓/✓ |
+| lsp-broker-07 | 1.0 | 1.0 | 1.0 | 1.0 | 0.875 | ✓/✓/✓ |
+| plan-quick-control-10 | 1.0 | 0.25 | 0.5 | 1.0 | 0.875 | ✓/✓/✓ |
+| repomap-builder-04 | 0.5 | 0.1667 | 1.0 | 1.0 | 0.875 | ✓/✓/✓ |
+| benchmark-scoring-11 | 0.0 | 0.0 | 0.0 | 0.125 | 0.875 | ✗/✗/✓ |
+| schema-validation-13 | 0.3333 | 0.25 | 1.0 | 1.0 | 0.75 | ✓/✓/✓ |
+
+B 与基线逐题比较：8 题原有必要文件仍在 Top8，`scoring-11` 为唯一新增；**没有挤出任何既有必要组**。9 题平均噪声 0.8611→0.8472，仅 `scoring-11` 由 1.0 降到 0.875，其余不变。

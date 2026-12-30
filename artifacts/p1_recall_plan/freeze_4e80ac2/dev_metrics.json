@@ -1,0 +1,1735 @@
+{
+  "frozen_commit": "4e80ac2",
+  "dataset": "benchmark/p0_evidence_anchor_dev/cases.yaml",
+  "switch_env": "ACE_LITE_PLAN_QUICK_CONTENT_BOOST",
+  "switch_default": false,
+  "expected_paths": {
+    "academic-query-expansion-exception-name-11": [
+      "src/ace_lite/pipeline/contracts.py",
+      "src/ace_lite/exceptions.py"
+    ],
+    "academic-query-expansion-error-pattern-12": [
+      "src/ace_lite/plan_timeout.py",
+      "src/ace_lite/exceptions.py"
+    ],
+    "ace-index-cache-05": [
+      "src/ace_lite/index_cache.py"
+    ],
+    "ace-indexer-core-06": [
+      "src/ace_lite/parsers/treesitter_engine.py"
+    ],
+    "ace-lsp-broker-07": [
+      "src/ace_lite/lsp/broker.py"
+    ],
+    "academic-plan-quick-control-10": [
+      "src/ace_lite/plan_quick.py"
+    ],
+    "ace-repomap-builder-04": [
+      "src/ace_lite/repomap/builder.py"
+    ],
+    "ace-benchmark-scoring-11": [
+      "src/ace_lite/benchmark/summaries.py"
+    ],
+    "ace-schema-validation-13": [
+      "src/ace_lite/schema.py"
+    ]
+  },
+  "arms": {
+    "baseline": {
+      "academic-query-expansion-exception-name-11": {
+        "ranks": {
+          "src/ace_lite/pipeline/contracts.py": 1,
+          "src/ace_lite/exceptions.py": 6
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.75,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 6
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 6
+          }
+        },
+        "top8": [
+          "src/ace_lite/pipeline/contracts.py",
+          "src/ace_lite/pipeline/plugin_runtime.py",
+          "src/ace_lite/pipeline/stages/augment.py",
+          "src/ace_lite/cli_app/cli_enhancements.py",
+          "src/ace_lite/orchestrator_runtime_support_shared.py",
+          "src/ace_lite/exceptions.py",
+          "src/ace_lite/dev_feedback_taxonomy.py",
+          "src/ace_lite/orchestrator_runtime_support_compat.py"
+        ]
+      },
+      "academic-query-expansion-error-pattern-12": {
+        "ranks": {
+          "src/ace_lite/plan_timeout.py": 1,
+          "src/ace_lite/exceptions.py": 3
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.75,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/plan_timeout.py",
+          "src/ace_lite/plan_application.py",
+          "src/ace_lite/exceptions.py",
+          "src/ace_lite/orchestrator_runtime_source_plan.py",
+          "src/ace_lite/orchestrator_runtime_support.py",
+          "src/ace_lite/orchestrator_runtime_post_source.py",
+          "docs/design/RUNTIME_SETUP_NORMALIZATION_STATUS.md",
+          "docs/guides/RUNTIME.md"
+        ]
+      },
+      "ace-index-cache-05": {
+        "ranks": {
+          "src/ace_lite/index_cache.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/index_cache.py",
+          "src/ace_lite/workspace/summary_index.py",
+          "src/ace_lite/index_stage/cache.py",
+          "src/ace_lite/cli_app/commands/index.py",
+          "src/ace_lite/retrieval_shared.py",
+          "src/ace_lite/index_stage/runtime_bootstrap.py",
+          "src/ace_lite/index_stage/docs_channel.py",
+          "src/ace_lite/index_stage/result_payload.py"
+        ]
+      },
+      "ace-indexer-core-06": {
+        "ranks": {
+          "src/ace_lite/parsers/treesitter_engine.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/parsers/treesitter_engine.py",
+          "src/ace_lite/indexer.py",
+          "src/ace_lite/indexing_resilience.py",
+          "src/ace_lite/parsers/markdown_parser.py",
+          "src/ace_lite/parsers/base.py",
+          "src/ace_lite/scip/loader.py",
+          "src/ace_lite/repomap/adjacency.py",
+          "src/ace_lite/index_cache.py"
+        ]
+      },
+      "ace-lsp-broker-07": {
+        "ranks": {
+          "src/ace_lite/lsp/broker.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 4
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/lsp/broker.py",
+          "src/ace_lite/cli_app/commands/plan.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "src/ace_lite/cli_app/commands/profile.py",
+          "src/ace_lite/cli_app/commands/memory.py",
+          "src/ace_lite/pipeline/stages/validation.py",
+          "src/ace_lite/pipeline/stages/augment.py",
+          "src/ace_lite/cli_app/commands/runtime.py"
+        ]
+      },
+      "academic-plan-quick-control-10": {
+        "ranks": {
+          "src/ace_lite/plan_quick.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 3
+          }
+        },
+        "top8": [
+          "src/ace_lite/plan_quick.py",
+          "src/ace_lite/mcp_server/service_plan_handlers.py",
+          "src/ace_lite/retrieval_shared.py",
+          "src/ace_lite/cli_app/commands/plan_quick.py",
+          "src/ace_lite/repomap/ranking.py",
+          "src/ace_lite/plan_quick_ranking.py",
+          "docs/maintainers/PLAN_QUICK_OUTCOME_PROMOTION_CRITERIA.md",
+          "docs/guides/LOCAL_DEVELOPMENT.md"
+        ]
+      },
+      "ace-repomap-builder-04": {
+        "ranks": {
+          "src/ace_lite/repomap/builder.py": 2
+        },
+        "first": 2,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 0.5,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "docs/guides/REPOMAP.md",
+          "src/ace_lite/repomap/builder.py",
+          "scripts/build_latency_slo_trend_report.py",
+          "scripts/build_academic_optimization_report.py",
+          "src/ace_lite/pipeline/stages/repomap.py",
+          "src/ace_lite/repomap/rendering.py",
+          "src/ace_lite/benchmark/report.py",
+          "src/ace_lite/cli_app/commands/repomap.py"
+        ]
+      },
+      "ace-benchmark-scoring-11": {
+        "ranks": {
+          "src/ace_lite/benchmark/summaries.py": null
+        },
+        "first": null,
+        "hits": {
+          "top3": false,
+          "top5": false,
+          "top8": false
+        },
+        "rr": 0.0,
+        "noise": 1.0,
+        "evidence": {
+          "2048": {
+            "covered": false,
+            "bytes": 2048,
+            "windows": 4
+          },
+          "4096": {
+            "covered": false,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/scoring_config.py",
+          "src/ace_lite/benchmark/scoring.py",
+          "src/ace_lite/chunking/scoring.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "scripts/build_gap_report.py",
+          "src/ace_lite/memory/postprocess.py",
+          "src/ace_lite/benchmark/case_evaluation_payloads.py",
+          "src/ace_lite/validation/result.py"
+        ]
+      },
+      "ace-schema-validation-13": {
+        "ranks": {
+          "src/ace_lite/schema.py": 3
+        },
+        "first": 3,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 0.3333,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 6
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 6
+          }
+        },
+        "top8": [
+          "docs/maintainers/CONTEXT_REPORT_CONTRACT.md",
+          "scripts/quick_to_plan_utility_summary.py",
+          "src/ace_lite/schema.py",
+          "src/ace_lite/plan_timeout.py",
+          "scripts/plan_quick_outcome_summary.py",
+          "src/ace_lite/context_report.py",
+          "src/ace_lite/problem_ledger_schema.py",
+          "src/ace_lite/pipeline/stages/source_plan.py"
+        ]
+      },
+      "V08": {
+        "ranks": {
+          "src/ace_lite/memory/dual_channel.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 3
+          }
+        },
+        "top8": [
+          "src/ace_lite/memory/dual_channel.py",
+          "docs/design/LONG_TERM_MEMORY_FEEDBACK_REQUIREMENTS.md",
+          "src/ace_lite/memory/local_notes.py",
+          "src/ace_lite/cli_app/commands/memory.py",
+          "src/ace_lite/config_sections/memory.py",
+          "src/ace_lite/cli_app/output.py",
+          "tests/unit/test_memory_dual_channel.py",
+          "tests/unit/test_memory_client_namespace.py"
+        ]
+      },
+      "V09": {
+        "ranks": {
+          "src/ace_lite/memory_clients/mcp_client.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/memory_clients/mcp_client.py",
+          "src/ace_lite/memory_clients/rest_client.py",
+          "src/ace_lite/memory/protocol.py",
+          "src/ace_lite/mcp_server/service_memory_handlers.py",
+          "src/ace_lite/mcp_server/service.py",
+          "src/ace_lite/memory/openmemory_provider.py",
+          "src/ace_lite/memory_search_guardrails.py",
+          "src/ace_lite/memory_long_term/store.py"
+        ]
+      },
+      "V11": {
+        "ranks": {
+          "src/ace_lite/benchmark/summaries.py": null
+        },
+        "first": null,
+        "hits": {
+          "top3": false,
+          "top5": false,
+          "top8": false
+        },
+        "rr": 0.0,
+        "noise": 1.0,
+        "evidence": {
+          "2048": {
+            "covered": false,
+            "bytes": 2048,
+            "windows": 4
+          },
+          "4096": {
+            "covered": false,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/scoring_config.py",
+          "src/ace_lite/benchmark/scoring.py",
+          "src/ace_lite/chunking/scoring.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "scripts/build_gap_report.py",
+          "src/ace_lite/memory/postprocess.py",
+          "src/ace_lite/benchmark/case_evaluation_payloads.py",
+          "src/ace_lite/validation/result.py"
+        ]
+      }
+    },
+    "pool96": {
+      "academic-query-expansion-exception-name-11": {
+        "ranks": {
+          "src/ace_lite/pipeline/contracts.py": 3,
+          "src/ace_lite/exceptions.py": 7
+        },
+        "first": 3,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 0.3333,
+        "noise": 0.75,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "docs/maintainers/DOC_RETRIEVAL_CODE_TOKENS_AUDIT_2026-12-12.md",
+          "CODE_OF_CONDUCT.md",
+          "src/ace_lite/pipeline/contracts.py",
+          "src/ace_lite/pipeline/plugin_runtime.py",
+          "src/ace_lite/pipeline/stages/augment.py",
+          "src/ace_lite/cli_app/cli_enhancements.py",
+          "src/ace_lite/exceptions.py",
+          "src/ace_lite/orchestrator_runtime_support_shared.py"
+        ]
+      },
+      "academic-query-expansion-error-pattern-12": {
+        "ranks": {
+          "src/ace_lite/plan_timeout.py": 2,
+          "src/ace_lite/exceptions.py": 4
+        },
+        "first": 2,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 0.5,
+        "noise": 0.75,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "docs/design/RUNTIME_SETUP_NORMALIZATION_STATUS.md",
+          "src/ace_lite/plan_timeout.py",
+          "src/ace_lite/plan_application.py",
+          "src/ace_lite/exceptions.py",
+          "src/ace_lite/orchestrator_runtime_source_plan.py",
+          "src/ace_lite/orchestrator_runtime_support.py",
+          "src/ace_lite/orchestrator_runtime_support_types.py",
+          "src/ace_lite/orchestrator_runtime_post_source.py"
+        ]
+      },
+      "ace-index-cache-05": {
+        "ranks": {
+          "src/ace_lite/index_cache.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/index_cache.py",
+          "src/ace_lite/workspace/summary_index.py",
+          "src/ace_lite/index_stage/cache.py",
+          "src/ace_lite/cli_app/commands/index.py",
+          "src/ace_lite/index_stage/runtime_bootstrap.py",
+          "src/ace_lite/index_stage/docs_channel.py",
+          "src/ace_lite/retrieval_shared.py",
+          "src/ace_lite/index_stage/result_payload.py"
+        ]
+      },
+      "ace-indexer-core-06": {
+        "ranks": {
+          "src/ace_lite/parsers/treesitter_engine.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/parsers/treesitter_engine.py",
+          "src/ace_lite/indexer.py",
+          "src/ace_lite/indexing_resilience.py",
+          "src/ace_lite/parsers/markdown_parser.py",
+          "src/ace_lite/parsers/base.py",
+          "src/ace_lite/scip/loader.py",
+          "src/ace_lite/index_cache.py",
+          "src/ace_lite/repomap/adjacency.py"
+        ]
+      },
+      "ace-lsp-broker-07": {
+        "ranks": {
+          "src/ace_lite/lsp/broker.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 4
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/lsp/broker.py",
+          "src/ace_lite/cli_app/commands/plan.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "src/ace_lite/cli_app/commands/profile.py",
+          "src/ace_lite/cli_app/commands/memory.py",
+          "src/ace_lite/pipeline/stages/validation.py",
+          "src/ace_lite/pipeline/stages/augment.py",
+          "src/ace_lite/cli_app/commands/runtime.py"
+        ]
+      },
+      "academic-plan-quick-control-10": {
+        "ranks": {
+          "src/ace_lite/plan_quick.py": 4
+        },
+        "first": 4,
+        "hits": {
+          "top3": false,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 0.25,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": false,
+            "bytes": 2040,
+            "windows": 3
+          },
+          "4096": {
+            "covered": false,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "docs/maintainers/PLAN_QUICK_OUTCOME_PROMOTION_CRITERIA.md",
+          "docs/guides/PLAN_QUICK.md",
+          "docs/guides/LOCAL_DEVELOPMENT.md",
+          "src/ace_lite/plan_quick.py",
+          "src/ace_lite/mcp_server/service_plan_handlers.py",
+          "src/ace_lite/retrieval_shared.py",
+          "src/ace_lite/cli_app/commands/plan_quick.py",
+          "src/ace_lite/plan_quick_ranking.py"
+        ]
+      },
+      "ace-repomap-builder-04": {
+        "ranks": {
+          "src/ace_lite/repomap/builder.py": 6
+        },
+        "first": 6,
+        "hits": {
+          "top3": false,
+          "top5": false,
+          "top8": true
+        },
+        "rr": 0.1667,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 4
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "docs/guides/REPOMAP.md",
+          "docs/design/ARCHITECTURE_OVERVIEW.md",
+          "docs/design/INDEXER_DESIGN.md",
+          "docs/guides/LOCAL_DEVELOPMENT.md",
+          "docs/design/SKILL_LAZYLOAD_DESIGN.md",
+          "src/ace_lite/repomap/builder.py",
+          "scripts/build_latency_slo_trend_report.py",
+          "scripts/build_academic_optimization_report.py"
+        ]
+      },
+      "ace-benchmark-scoring-11": {
+        "ranks": {
+          "src/ace_lite/benchmark/summaries.py": null
+        },
+        "first": null,
+        "hits": {
+          "top3": false,
+          "top5": false,
+          "top8": false
+        },
+        "rr": 0.0,
+        "noise": 1.0,
+        "evidence": {
+          "2048": {
+            "covered": false,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": false,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/scoring_config.py",
+          "src/ace_lite/benchmark/scoring.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "src/ace_lite/chunking/scoring.py",
+          "src/ace_lite/benchmark/runner.py",
+          "src/ace_lite/benchmark/case_evaluation_payloads.py",
+          "scripts/build_gap_report.py",
+          "src/ace_lite/rankers/hybrid_re2.py"
+        ]
+      },
+      "ace-schema-validation-13": {
+        "ranks": {
+          "src/ace_lite/schema.py": 4
+        },
+        "first": 4,
+        "hits": {
+          "top3": false,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 0.25,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 6
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 6
+          }
+        },
+        "top8": [
+          "docs/maintainers/CONTEXT_REPORT_CONTRACT.md",
+          "docs/maintainers/PLAN_QUICK_OUTCOME_PROMOTION_CRITERIA.md",
+          "scripts/quick_to_plan_utility_summary.py",
+          "src/ace_lite/schema.py",
+          "src/ace_lite/plan_timeout.py",
+          "src/ace_lite/context_report.py",
+          "scripts/plan_quick_outcome_summary.py",
+          "src/ace_lite/problem_ledger_schema.py"
+        ]
+      },
+      "V08": {
+        "ranks": {
+          "src/ace_lite/memory/dual_channel.py": 2
+        },
+        "first": 2,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 0.5,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 3
+          }
+        },
+        "top8": [
+          "docs/design/LONG_TERM_MEMORY_FEEDBACK_REQUIREMENTS.md",
+          "src/ace_lite/memory/dual_channel.py",
+          "src/ace_lite/memory/local_notes.py",
+          "src/ace_lite/cli_app/commands/memory.py",
+          "src/ace_lite/pipeline/stages/memory.py",
+          "src/ace_lite/config_sections/memory.py",
+          "src/ace_lite/orchestrator_memory_context_service.py",
+          "src/ace_lite/memory_long_term/capture.py"
+        ]
+      },
+      "V09": {
+        "ranks": {
+          "src/ace_lite/memory_clients/mcp_client.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/memory_clients/mcp_client.py",
+          "src/ace_lite/memory_clients/rest_client.py",
+          "src/ace_lite/memory/protocol.py",
+          "src/ace_lite/mcp_server/service_memory_handlers.py",
+          "src/ace_lite/mcp_server/service.py",
+          "src/ace_lite/memory/openmemory_provider.py",
+          "src/ace_lite/memory_search_guardrails.py",
+          "src/ace_lite/memory_long_term/store.py"
+        ]
+      },
+      "V11": {
+        "ranks": {
+          "src/ace_lite/benchmark/summaries.py": null
+        },
+        "first": null,
+        "hits": {
+          "top3": false,
+          "top5": false,
+          "top8": false
+        },
+        "rr": 0.0,
+        "noise": 1.0,
+        "evidence": {
+          "2048": {
+            "covered": false,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": false,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/scoring_config.py",
+          "src/ace_lite/benchmark/scoring.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "src/ace_lite/chunking/scoring.py",
+          "src/ace_lite/benchmark/runner.py",
+          "src/ace_lite/benchmark/case_evaluation_payloads.py",
+          "scripts/build_gap_report.py",
+          "src/ace_lite/rankers/hybrid_re2.py"
+        ]
+      }
+    },
+    "b1": {
+      "academic-query-expansion-exception-name-11": {
+        "ranks": {
+          "src/ace_lite/pipeline/contracts.py": 4,
+          "src/ace_lite/exceptions.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.75,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/exceptions.py",
+          "src/ace_lite/pipeline/plugin_runtime.py",
+          "src/ace_lite/pipeline/stages/augment.py",
+          "src/ace_lite/pipeline/contracts.py",
+          "src/ace_lite/orchestrator_runtime_observability_service.py",
+          "src/ace_lite/cli_app/cli_enhancements.py",
+          "src/ace_lite/parsers/treesitter_engine.py",
+          "src/ace_lite/orchestrator_payload_builder.py"
+        ]
+      },
+      "academic-query-expansion-error-pattern-12": {
+        "ranks": {
+          "src/ace_lite/plan_timeout.py": 1,
+          "src/ace_lite/exceptions.py": 2
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.75,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/plan_timeout.py",
+          "src/ace_lite/exceptions.py",
+          "src/ace_lite/plan_application.py",
+          "src/ace_lite/orchestrator_runtime_source_plan.py",
+          "src/ace_lite/orchestrator_runtime_support.py",
+          "src/ace_lite/orchestrator_runtime_post_source.py",
+          "docs/design/RUNTIME_SETUP_NORMALIZATION_STATUS.md",
+          "docs/guides/RUNTIME.md"
+        ]
+      },
+      "ace-index-cache-05": {
+        "ranks": {
+          "src/ace_lite/index_cache.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 4
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/index_cache.py",
+          "src/ace_lite/workspace/summary_index.py",
+          "src/ace_lite/cli_app/commands/index.py",
+          "src/ace_lite/indexer.py",
+          "src/ace_lite/index_stage/docs_channel.py",
+          "src/ace_lite/retrieval_shared.py",
+          "src/ace_lite/index_stage/cache.py",
+          "src/ace_lite/index_stage/runtime_bootstrap.py"
+        ]
+      },
+      "ace-indexer-core-06": {
+        "ranks": {
+          "src/ace_lite/parsers/treesitter_engine.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/parsers/treesitter_engine.py",
+          "src/ace_lite/indexer.py",
+          "src/ace_lite/indexing_resilience.py",
+          "src/ace_lite/chunking/builder.py",
+          "src/ace_lite/parsers/base.py",
+          "src/ace_lite/parsers/markdown_parser.py",
+          "src/ace_lite/evidence_window.py",
+          "src/ace_lite/repomap/ranking.py"
+        ]
+      },
+      "ace-lsp-broker-07": {
+        "ranks": {
+          "src/ace_lite/lsp/broker.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/lsp/broker.py",
+          "src/ace_lite/pipeline/stages/validation.py",
+          "src/ace_lite/pipeline/stages/augment.py",
+          "src/ace_lite/runtime_state.py",
+          "src/ace_lite/runtime_manager.py",
+          "src/ace_lite/cli_app/commands/plan.py",
+          "src/ace_lite/cli_app/commands/doctor.py",
+          "src/ace_lite/cli_app/commands/runtime.py"
+        ]
+      },
+      "academic-plan-quick-control-10": {
+        "ranks": {
+          "src/ace_lite/plan_quick.py": 2
+        },
+        "first": 2,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 0.5,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 3
+          }
+        },
+        "top8": [
+          "docs/guides/LOCAL_DEVELOPMENT.md",
+          "src/ace_lite/plan_quick.py",
+          "src/ace_lite/retrieval_shared.py",
+          "src/ace_lite/cli_app/commands/plan_quick.py",
+          "scripts/run_p0_evidence_anchor_dev.py",
+          "src/ace_lite/evidence_window.py",
+          "scripts/plan_quick_outcome_summary.py",
+          "scripts/quick_to_plan_utility_summary.py"
+        ]
+      },
+      "ace-repomap-builder-04": {
+        "ranks": {
+          "src/ace_lite/repomap/builder.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 3
+          }
+        },
+        "top8": [
+          "src/ace_lite/repomap/builder.py",
+          "src/ace_lite/chunking/builder.py",
+          "src/ace_lite/plan_quick.py",
+          "src/ace_lite/repomap/rendering.py",
+          "src/ace_lite/benchmark/report.py",
+          "scripts/build_latency_slo_trend_report.py",
+          "docs/guides/REPOMAP.md",
+          "docs/design/INDEXER_DESIGN.md"
+        ]
+      },
+      "ace-benchmark-scoring-11": {
+        "ranks": {
+          "src/ace_lite/benchmark/summaries.py": null
+        },
+        "first": null,
+        "hits": {
+          "top3": false,
+          "top5": false,
+          "top8": false
+        },
+        "rr": 0.0,
+        "noise": 1.0,
+        "evidence": {
+          "2048": {
+            "covered": false,
+            "bytes": 2048,
+            "windows": 4
+          },
+          "4096": {
+            "covered": false,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/benchmark/runner.py",
+          "scripts/ralph_wiggum_iterate.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "src/ace_lite/scoring_config.py",
+          "src/ace_lite/benchmark_ops/support.py",
+          "src/ace_lite/benchmark/scoring.py",
+          "src/ace_lite/chunking/scoring.py",
+          "scripts/build_gap_report.py"
+        ]
+      },
+      "ace-schema-validation-13": {
+        "ranks": {
+          "src/ace_lite/schema.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/schema.py",
+          "src/ace_lite/pipeline/stages/source_plan.py",
+          "src/ace_lite/plan_timeout.py",
+          "scripts/quick_to_plan_utility_summary.py",
+          "scripts/smoke_summary.py",
+          "scripts/plan_quick_outcome_summary.py",
+          "docs/maintainers/CONTEXT_REPORT_CONTRACT.md",
+          "docs/maintainers/PLAN_QUICK_OUTCOME_PROMOTION_CRITERIA.md"
+        ]
+      },
+      "V08": {
+        "ranks": {
+          "src/ace_lite/memory/dual_channel.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/memory/dual_channel.py",
+          "src/ace_lite/cli_app/output.py",
+          "src/ace_lite/context_report.py",
+          "src/ace_lite/version.py",
+          "src/ace_lite/source_plan/evidence_confidence.py",
+          "src/ace_lite/memory/local_notes.py",
+          "docs/design/LONG_TERM_MEMORY_FEEDBACK_REQUIREMENTS.md",
+          "src/ace_lite/plan_quick_strategies_shared.py"
+        ]
+      },
+      "V09": {
+        "ranks": {
+          "src/ace_lite/memory_clients/mcp_client.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/memory_clients/mcp_client.py",
+          "src/ace_lite/memory_clients/rest_client.py",
+          "src/ace_lite/memory/protocol.py",
+          "src/ace_lite/memory/openmemory_provider.py",
+          "src/ace_lite/memory/__init__.py",
+          "src/ace_lite/mcp_server/server_tool_registration.py",
+          "src/ace_lite/mcp_server/service_memory_handlers.py",
+          "src/ace_lite/mcp_server/service.py"
+        ]
+      },
+      "V11": {
+        "ranks": {
+          "src/ace_lite/benchmark/summaries.py": null
+        },
+        "first": null,
+        "hits": {
+          "top3": false,
+          "top5": false,
+          "top8": false
+        },
+        "rr": 0.0,
+        "noise": 1.0,
+        "evidence": {
+          "2048": {
+            "covered": false,
+            "bytes": 2048,
+            "windows": 4
+          },
+          "4096": {
+            "covered": false,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/benchmark/runner.py",
+          "scripts/ralph_wiggum_iterate.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "src/ace_lite/scoring_config.py",
+          "src/ace_lite/benchmark_ops/support.py",
+          "src/ace_lite/benchmark/scoring.py",
+          "src/ace_lite/chunking/scoring.py",
+          "scripts/build_gap_report.py"
+        ]
+      }
+    },
+    "b": {
+      "academic-query-expansion-exception-name-11": {
+        "ranks": {
+          "src/ace_lite/pipeline/contracts.py": 4,
+          "src/ace_lite/exceptions.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.75,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 6
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 6
+          }
+        },
+        "top8": [
+          "src/ace_lite/exceptions.py",
+          "src/ace_lite/pipeline/plugin_runtime.py",
+          "src/ace_lite/pipeline/stages/augment.py",
+          "src/ace_lite/pipeline/contracts.py",
+          "src/ace_lite/orchestrator_runtime_observability_service.py",
+          "src/ace_lite/cli_app/cli_enhancements.py",
+          "src/ace_lite/parsers/treesitter_engine.py",
+          "src/ace_lite/orchestrator_runtime_support_shared.py"
+        ]
+      },
+      "academic-query-expansion-error-pattern-12": {
+        "ranks": {
+          "src/ace_lite/plan_timeout.py": 1,
+          "src/ace_lite/exceptions.py": 2
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.75,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/plan_timeout.py",
+          "src/ace_lite/exceptions.py",
+          "src/ace_lite/plan_application.py",
+          "src/ace_lite/orchestrator_runtime_source_plan.py",
+          "src/ace_lite/orchestrator_runtime_support.py",
+          "src/ace_lite/orchestrator_runtime_support_types.py",
+          "docs/design/RUNTIME_SETUP_NORMALIZATION_STATUS.md",
+          "docs/guides/RUNTIME.md"
+        ]
+      },
+      "ace-index-cache-05": {
+        "ranks": {
+          "src/ace_lite/index_cache.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 4
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/index_cache.py",
+          "src/ace_lite/workspace/summary_index.py",
+          "src/ace_lite/cli_app/commands/index.py",
+          "src/ace_lite/indexer.py",
+          "src/ace_lite/index_stage/docs_channel.py",
+          "src/ace_lite/retrieval_shared.py",
+          "src/ace_lite/index_stage/cache.py",
+          "src/ace_lite/index_stage/runtime_bootstrap.py"
+        ]
+      },
+      "ace-indexer-core-06": {
+        "ranks": {
+          "src/ace_lite/parsers/treesitter_engine.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/parsers/treesitter_engine.py",
+          "src/ace_lite/indexer.py",
+          "src/ace_lite/indexing_resilience.py",
+          "src/ace_lite/chunking/builder.py",
+          "src/ace_lite/parsers/base.py",
+          "src/ace_lite/parsers/markdown_parser.py",
+          "src/ace_lite/repomap/ranking.py",
+          "src/ace_lite/index_cache.py"
+        ]
+      },
+      "ace-lsp-broker-07": {
+        "ranks": {
+          "src/ace_lite/lsp/broker.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/lsp/broker.py",
+          "src/ace_lite/pipeline/stages/validation.py",
+          "src/ace_lite/pipeline/stages/augment.py",
+          "src/ace_lite/runtime_state.py",
+          "src/ace_lite/runtime_manager.py",
+          "src/ace_lite/cli_app/commands/plan.py",
+          "src/ace_lite/cli_app/commands/doctor.py",
+          "src/ace_lite/cli_app/commands/runtime.py"
+        ]
+      },
+      "academic-plan-quick-control-10": {
+        "ranks": {
+          "src/ace_lite/plan_quick.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 3
+          }
+        },
+        "top8": [
+          "src/ace_lite/plan_quick.py",
+          "src/ace_lite/retrieval_shared.py",
+          "src/ace_lite/cli_app/commands/plan_quick.py",
+          "scripts/quick_to_plan_utility_summary.py",
+          "src/ace_lite/evidence_window.py",
+          "scripts/run_p0_evidence_anchor_dev.py",
+          "docs/maintainers/PLAN_QUICK_OUTCOME_PROMOTION_CRITERIA.md",
+          "docs/guides/LOCAL_DEVELOPMENT.md"
+        ]
+      },
+      "ace-repomap-builder-04": {
+        "ranks": {
+          "src/ace_lite/repomap/builder.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 3
+          }
+        },
+        "top8": [
+          "src/ace_lite/repomap/builder.py",
+          "src/ace_lite/chunking/builder.py",
+          "src/ace_lite/plan_quick.py",
+          "src/ace_lite/repomap/rendering.py",
+          "src/ace_lite/benchmark/report.py",
+          "scripts/build_latency_slo_trend_report.py",
+          "docs/guides/REPOMAP.md",
+          "docs/design/INDEXER_DESIGN.md"
+        ]
+      },
+      "ace-benchmark-scoring-11": {
+        "ranks": {
+          "src/ace_lite/benchmark/summaries.py": 8
+        },
+        "first": 8,
+        "hits": {
+          "top3": false,
+          "top5": false,
+          "top8": true
+        },
+        "rr": 0.125,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/benchmark/runner.py",
+          "scripts/ralph_wiggum_iterate.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "src/ace_lite/scoring_config.py",
+          "src/ace_lite/benchmark/scoring.py",
+          "src/ace_lite/benchmark_ops/support.py",
+          "src/ace_lite/benchmark/tuning_report.py",
+          "src/ace_lite/benchmark/summaries.py"
+        ]
+      },
+      "ace-schema-validation-13": {
+        "ranks": {
+          "src/ace_lite/schema.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/schema.py",
+          "src/ace_lite/pipeline/stages/source_plan.py",
+          "src/ace_lite/plan_timeout.py",
+          "scripts/quick_to_plan_utility_summary.py",
+          "src/ace_lite/context_report.py",
+          "scripts/plan_quick_outcome_summary.py",
+          "docs/maintainers/CONTEXT_REPORT_CONTRACT.md",
+          "docs/maintainers/PLAN_QUICK_OUTCOME_PROMOTION_CRITERIA.md"
+        ]
+      },
+      "V08": {
+        "ranks": {
+          "src/ace_lite/memory/dual_channel.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 4
+          }
+        },
+        "top8": [
+          "src/ace_lite/memory/dual_channel.py",
+          "src/ace_lite/context_report.py",
+          "src/ace_lite/cli_app/output.py",
+          "src/ace_lite/version.py",
+          "src/ace_lite/memory/local_notes.py",
+          "src/ace_lite/source_plan/evidence_confidence.py",
+          "docs/design/LONG_TERM_MEMORY_FEEDBACK_REQUIREMENTS.md",
+          "src/ace_lite/plan_quick_strategies_shared.py"
+        ]
+      },
+      "V09": {
+        "ranks": {
+          "src/ace_lite/memory_clients/mcp_client.py": 1
+        },
+        "first": 1,
+        "hits": {
+          "top3": true,
+          "top5": true,
+          "top8": true
+        },
+        "rr": 1.0,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 3
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/memory_clients/mcp_client.py",
+          "src/ace_lite/memory_clients/rest_client.py",
+          "src/ace_lite/memory/protocol.py",
+          "src/ace_lite/memory/openmemory_provider.py",
+          "src/ace_lite/memory/__init__.py",
+          "src/ace_lite/mcp_server/server_tool_registration.py",
+          "src/ace_lite/mcp_server/service_memory_handlers.py",
+          "src/ace_lite/mcp_server/service.py"
+        ]
+      },
+      "V11": {
+        "ranks": {
+          "src/ace_lite/benchmark/summaries.py": 8
+        },
+        "first": 8,
+        "hits": {
+          "top3": false,
+          "top5": false,
+          "top8": true
+        },
+        "rr": 0.125,
+        "noise": 0.875,
+        "evidence": {
+          "2048": {
+            "covered": true,
+            "bytes": 2048,
+            "windows": 5
+          },
+          "4096": {
+            "covered": true,
+            "bytes": 4096,
+            "windows": 5
+          }
+        },
+        "top8": [
+          "src/ace_lite/benchmark/runner.py",
+          "scripts/ralph_wiggum_iterate.py",
+          "src/ace_lite/cli_app/commands/benchmark.py",
+          "src/ace_lite/scoring_config.py",
+          "src/ace_lite/benchmark/scoring.py",
+          "src/ace_lite/benchmark_ops/support.py",
+          "src/ace_lite/benchmark/tuning_report.py",
+          "src/ace_lite/benchmark/summaries.py"
+        ]
+      }
+    }
+  }
+}

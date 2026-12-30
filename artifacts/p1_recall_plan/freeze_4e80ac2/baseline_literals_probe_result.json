@@ -1,0 +1,8 @@
+{
+  "arm": "off",
+  "index": "/tmp/opencode/index-b-frozen.json",
+  "files_with_literals_removed": 897,
+  "queries": 9,
+  "identical": 9,
+  "mismatches": []
+}
