@@ -131,6 +131,40 @@ def test_byte_budget_scales_2k_to_4k(tmp_path: Path) -> None:
     assert large["files"][0]["anchor_line"] > 80
 
 
+def test_crowded_budget_keeps_necessary_files(tmp_path: Path) -> None:
+    root = tmp_path
+    noise = ["# index cache incremental refresh notes"]
+    noise += ["index cache incremental refresh repeats here"] * 300
+    _write(root / "docs" / "noise.md", "\n".join(noise))
+    for symbol in ("alpha_symbol", "beta_symbol"):
+        lines = ["# filler"] * 80
+        lines += [f"def {symbol}() -> None:", "    return None"]
+        lines += [f"    value_{index} = {index}" for index in range(120)]
+        _write(root / "src" / f"{symbol}.py", "\n".join(lines))
+
+    result = build_evidence_block(
+        root=root,
+        candidate_files=[
+            "docs/noise.md",
+            "src/alpha_symbol.py",
+            "src/beta_symbol.py",
+        ],
+        question="where are `alpha_symbol` and `beta_symbol` defined",
+        max_block_bytes=900,
+        max_files=0,
+        windows_per_file=4,
+        context_windows_per_file=0,
+        reserve_bytes=140,
+        reserve_ranked_files=0,
+    )
+
+    assert result["bytes_used"] <= 900
+    assert "def alpha_symbol" in result["block"]
+    assert "def beta_symbol" in result["block"]
+    paths = {row["path"] for row in result["files"]}
+    assert {"src/alpha_symbol.py", "src/beta_symbol.py"} <= paths
+
+
 def test_prose_question_uses_terms_not_line_one(tmp_path: Path) -> None:
     root = tmp_path / "terms"
     lines = ["# filler"] * 60

@@ -142,6 +142,10 @@ def _run_case(
             path for path in expected if path in {row["path"] for row in before["files"]}
         ]
         anchor_lines = [int(row["anchor_line"]) for row in after["files"] if int(row["anchor_line"]) > 0]
+        evidence_paths = list(dict.fromkeys(row["path"] for row in after["files"]))
+        necessary_paths = list(after.get("necessary_paths", []))
+        missing_necessary = [path for path in necessary_paths if path not in evidence_paths]
+        window_starts = [f"{row['path']}:{row['start_line']}" for row in after["files"]]
 
         out.append(
             {
@@ -166,6 +170,10 @@ def _run_case(
                     "anchor_line_histogram": after["anchor_line_histogram"],
                     "anchor_line_median": _median([float(item) for item in anchor_lines]),
                     "window_count": after["window_count"],
+                    "necessary_paths": necessary_paths,
+                    "missing_necessary": missing_necessary,
+                    "evidence_paths": evidence_paths,
+                    "window_starts": window_starts,
                     "latency_ms": _median(after_times),
                 },
             }
@@ -198,6 +206,28 @@ def _markdown(rows: list[dict[str, Any]]) -> str:
                 ratio=after["used_ratio"],
                 bh=", ".join(before["anchor_hits"]) or "-",
                 ah=", ".join(after["anchor_hits"]) or "-",
+            )
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Necessary files and window anchors",
+            "",
+            "| case | budget | necessary files | missing necessary | evidence files | window starts |",
+            "|---|---:|---|---|---|---|",
+        ]
+    )
+    for row in rows:
+        after = row["after"]
+        lines.append(
+            "| {case} | {budget} | {necessary} | {missing} | {evidence} | {starts} |".format(
+                case=row["case_id"],
+                budget=row["budget"],
+                necessary=", ".join(after["necessary_paths"]) or "-",
+                missing=", ".join(after["missing_necessary"]) or "-",
+                evidence=", ".join(after["evidence_paths"]) or "-",
+                starts=", ".join(after["window_starts"]) or "-",
             )
         )
 

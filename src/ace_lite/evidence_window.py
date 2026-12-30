@@ -34,6 +34,8 @@ DEFAULT_MAX_FILES = 0
 DEFAULT_MAX_LINES = 48
 DEFAULT_WINDOW = 24
 DEFAULT_MAX_ANCHORS = 16
+DEFAULT_RESERVE_BYTES = 256
+DEFAULT_RESERVE_RANKED_FILES = 3
 
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _BACKTICK = re.compile(r"`([^`]+)`")
@@ -163,6 +165,7 @@ class EvidenceWindow:
     section: str
     truncated: bool
     score: float = 0.0
+    section_start: int = 0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -175,6 +178,7 @@ class EvidenceWindow:
             "anchor": self.anchor,
             "anchor_line": self.anchor_line,
             "section": self.section,
+            "section_start": self.section_start,
             "score": self.score,
         }
 
@@ -590,6 +594,7 @@ def select_windows(
         if _is_test_path(rel):
             cluster_score *= 0.8
         anchor_name = distinct_anchors[0] if distinct_anchors else ""
+        section_start, _ = _section_for(spans, best["index"])
         window_record = EvidenceWindow(
             path=str(rel),
             start_line=start + 1,
@@ -601,6 +606,7 @@ def select_windows(
             section=_section_title(lines, *_section_for(spans, best["index"])),
             truncated=False,
             score=float(cluster_score),
+            section_start=section_start + 1,
         )
         windows.append((cluster_score, window_record))
 
@@ -738,10 +744,16 @@ def _trim_window_to_bytes(
     encoded = item.text.encode("utf-8")
     if len(encoded) <= limit:
         return item.text, False, item.start_line
-    focus = item.anchor_line or item.start_line
-    if focus > item.start_line:
-        start = max(item.start_line, focus - 10)
-        if start > item.start_line:
+    # For term-only windows the best term hit can sit inside a function whose
+    # declaration is outside the selected window. If the enclosing section is
+    # itself a declaration, start the slice at that declaration instead of
+    # cutting it out of a reserve snippet.
+    focus = item.anchor_line if item.anchor else item.start_line
+    if not item.anchor and item.section_start and _DECL.match(item.section):
+        focus = min(focus, item.section_start)
+    if focus != item.start_line:
+        start = max(1, focus - 10 if item.anchor else focus)
+        if start != item.start_line:
             try:
                 lines = (root / item.path).read_text(
                     encoding="utf-8", errors="replace"
@@ -754,6 +766,29 @@ def _trim_window_to_bytes(
                 return body, cut, start
     body, cut = trim_to_bytes(item.text, limit)
     return body, cut, item.start_line
+
+
+def _fit_block(
+    item: EvidenceWindow, root: Path, max_total_bytes: int
+) -> tuple[str, str, int, bool] | None:
+    """Render one block within ``max_total_bytes`` including its header."""
+
+    if max_total_bytes <= 8:
+        return None
+    header = f"{item.path}:{item.start_line}"
+    body_limit = max_total_bytes - len(header.encode("utf-8")) - 1
+    if body_limit <= 0:
+        return None
+    body, cut, body_start = _trim_window_to_bytes(item, root, body_limit)
+    if not body.strip():
+        return None
+    if body_start != item.start_line:
+        header = f"{item.path}:{body_start}"
+        body, cut = trim_to_bytes(body, max_total_bytes - len(header.encode("utf-8")) - 1)
+    block = f"{header}\n{body}"
+    if len(block.encode("utf-8")) > max_total_bytes:
+        return None
+    return block, body, body_start, cut
 
 
 def _fallback_window(root: Path, rel: str, window: int) -> EvidenceWindow | None:
@@ -830,6 +865,8 @@ def build_evidence_block(
     window: int = DEFAULT_WINDOW,
     windows_per_file: int = 6,
     context_windows_per_file: int = 8,
+    reserve_bytes: int = DEFAULT_RESERVE_BYTES,
+    reserve_ranked_files: int = DEFAULT_RESERVE_RANKED_FILES,
 ) -> dict[str, Any]:
     """Pack anchored evidence for candidates until the byte budget is used.
 
@@ -944,38 +981,123 @@ def build_evidence_block(
     for item in missing:
         _append_unique(ordered, packed, item)
 
-    blocks: list[str] = []
-    rows: list[dict[str, Any]] = []
+    # Do not let early expansion evict the files that carry the answer. Reserve
+    # one minimum snippet for every high-relevance candidate first: literal
+    # declarations/call sites plus the highest-ranked candidates. Only then
+    # spend what is left growing windows, and only from unallocated bytes.
+    primary_by_path = {item.path: item for item in primary}
+
+    def add_necessary(item: EvidenceWindow, target: list[EvidenceWindow], seen: set[str]) -> None:
+        if item.path in seen:
+            return
+        seen.add(item.path)
+        target.append(item)
+
+    necessary: list[EvidenceWindow] = []
+    necessary_seen: set[str] = set()
+    for item in sorted(primary, key=primary_key):
+        if not item.anchor:
+            continue
+        declared = item.anchor in item.section
+        source_file = not item.path.startswith(("docs/", "benchmark/"))
+        if declared or source_file:
+            add_necessary(item, necessary, necessary_seen)
+    ranked_limit = max(0, int(reserve_ranked_files))
+    for rel in candidates[:ranked_limit]:
+        item = primary_by_path.get(rel)
+        if item is not None:
+            add_necessary(item, necessary, necessary_seen)
+
+    # A tiny budget cannot reserve more snippets than it has headers for.
+    max_slots = max(1, limit // max(64, int(reserve_bytes)))
+    necessary = necessary[:max_slots]
+    reserve_size = (
+        max(64, min(int(reserve_bytes), limit // max(1, len(necessary))))
+        if necessary
+        else 0
+    )
+
+    entries: list[dict[str, Any]] = []
+    reserved_keys: set[tuple[str, int, int]] = set()
     used = 0
-    for item in ordered:
-        header = f"{item.path}:{item.start_line}"
-        separator = 1 if blocks else 0
+
+    def entry_key(item: EvidenceWindow) -> tuple[str, int, int]:
+        return (item.path, item.start_line, item.end_line)
+
+    for item in necessary:
+        key = entry_key(item)
+        if key in reserved_keys:
+            continue
+        separator = 1 if entries else 0
         remaining = limit - used - separator
-        header_bytes = len(header.encode("utf-8"))
-        if remaining <= header_bytes + 4:
+        if remaining <= 8:
+            break
+        fitted = _fit_block(item, root_path, min(reserve_size, remaining))
+        if fitted is None:
             continue
-        body, cut, body_start = _trim_window_to_bytes(
-            item, root_path, remaining - header_bytes - 1
+        block, body, body_start, cut = fitted
+        entries.append(
+            {
+                "item": item,
+                "block": block,
+                "body": body,
+                "start": body_start,
+                "cut": cut,
+            }
         )
-        if not body.strip():
+        reserved_keys.add(key)
+        used += len(block.encode("utf-8")) + separator
+
+    # Grow the reserved snippets from the remaining budget. Reserved blocks are
+    # already counted in ``used``, so this cannot push a later necessary file
+    # out of the block.
+    for entry in entries:
+        old_bytes = len(entry["block"].encode("utf-8"))
+        spare = limit - used
+        if spare <= 0:
+            break
+        fitted = _fit_block(entry["item"], root_path, old_bytes + spare)
+        if fitted is None:
             continue
-        if body_start != item.start_line:
-            header = f"{item.path}:{body_start}"
-            header_bytes = len(header.encode("utf-8"))
-            body, cut = trim_to_bytes(body, remaining - header_bytes - 1)
-        block = f"{header}\n{body}"
-        block_bytes = len(block.encode("utf-8"))
-        # A partial last window is still useful and is the mechanism that uses
-        # the tail of a 2 KiB / 4 KiB budget instead of stopping at a boundary.
-        blocks.append(block)
-        used += block_bytes + separator
+        block, body, body_start, cut = fitted
+        new_bytes = len(block.encode("utf-8"))
+        if new_bytes <= old_bytes:
+            continue
+        used += new_bytes - old_bytes
+        entry.update(block=block, body=body, start=body_start, cut=cut)
+
+    for item in ordered:
+        if entry_key(item) in reserved_keys:
+            continue
+        separator = 1 if entries else 0
+        remaining = limit - used - separator
+        if remaining <= 8:
+            continue
+        fitted = _fit_block(item, root_path, remaining)
+        if fitted is None:
+            continue
+        block, body, body_start, cut = fitted
+        entries.append(
+            {
+                "item": item,
+                "block": block,
+                "body": body,
+                "start": body_start,
+                "cut": cut,
+            }
+        )
+        used += len(block.encode("utf-8")) + separator
+
+    rows: list[dict[str, Any]] = []
+    for entry in entries:
+        item = entry["item"]
         row = item.as_dict()
-        row["text"] = body
-        row["start_line"] = body_start
-        row["truncated"] = bool(item.truncated or cut)
+        row["text"] = entry["body"]
+        row["start_line"] = entry["start"]
+        row["truncated"] = bool(item.truncated or entry["cut"])
         rows.append(row)
 
-    block_text = "\n".join(blocks)
+    block_text = "\n".join(entry["block"] for entry in entries)
     bytes_used = len(block_text.encode("utf-8"))
     return {
         "anchors": anchors,
@@ -988,6 +1110,8 @@ def build_evidence_block(
         "truncated": bytes_used >= limit,
         "used_ratio": round(bytes_used / limit, 4) if limit else 0.0,
         "candidate_count": len(candidates),
+        "necessary_paths": [item.path for item in necessary],
+        "reserved_bytes": reserve_size,
         "window_count": len(rows),
         "anchor_line_histogram": _histogram(rows),
         "header_fallback_files": [row["path"] for row in rows if not row["anchor_line"]],
