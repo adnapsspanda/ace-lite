@@ -211,8 +211,9 @@ Do not run mypy on an absolute path from outside the repository: mypy then never
 reads `pyproject.toml`, so the settings that produce the repository result are
 gone (measured: repository root 0 errors, repository subdirectory 1 error that
 checked zero files, outside the repository 44 errors from missing third-party
-stubs). `docs/maintainers/TYPECHECK.md` has the table, the configuration details
-and the recorded `scripts/`/`tests/` baselines.
+stubs). The subdirectory run is the dangerous one - a green that checked nothing
+is worse than a run that is visibly red. `docs/maintainers/TYPECHECK.md` has the
+table, the configuration details and the recorded `scripts/`/`tests/` baselines.
 
 Frozen P1 recall snapshot (commit `4e80ac2`) is not stored as a tarball; rebuild
 and verify it byte-for-byte from git history:

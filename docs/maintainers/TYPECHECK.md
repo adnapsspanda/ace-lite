@@ -50,6 +50,38 @@ passed to `--config-file` (INI/CFG files work; `pyproject.toml` only works with
 auto-discovery). Build an INI equivalent if you want to reproduce the
 "configuration variant" numbers below.
 
+## Which of the two bad invocations is the dangerous one
+
+The outside-the-repo run is the loud one, and the loud one is not the problem.
+The subdirectory run is the one to fear:
+
+- `cd src/ace_lite && python -m mypy` still finds `pyproject.toml` and still
+  honours `files = ["src/ace_lite"]`, but that path is resolved against the
+  current directory, so the repository root's own `src/ace_lite` is not what it
+  resolves to. mypy reports
+  `src/ace_lite: error: Cannot read file: No such file or directory` and
+  `Found 1 error in 1 file (errors prevented further checking)`. It exits
+  non-zero, so it does not advertise itself as success - but the substantive
+  point is what it checked: **zero files**. Any passing subset of it, or any
+  wrapper that treats that one error as unrelated noise, is a green with nothing
+  behind it.
+- `cd /tmp && python -m mypy /abs/path/to/repo/src/ace_lite` at least reports
+  44 real-looking errors. It is wrong - the configuration was swapped for mypy's
+  defaults and most of the count is uninstalled third-party stubs - but it is
+  visibly red, so nobody quotes it as a pass.
+
+所以：**看着像绿的零覆盖，比明着红的 44 条更危险**。A run that checks nothing
+but exits clean (or whose single "file not found" error gets waved through) is
+indistinguishable from a healthy run in any dashboard that only looks at the
+color, and it can hide a regression for as long as nobody reads the file count.
+The 44-error run cannot hide anything: it fails loudly, and its failure invites
+exactly the investigation that exposes the wrong configuration.
+
+Hence the one hard rule, and the reason `make typecheck` pins the working
+directory instead of trusting the caller: run `python -m mypy` or
+`make typecheck` from the repository root, and check the `440 source files` line
+in the output, not just the color.
+
 ## What the configuration hides
 
 `[tool.mypy]` sets `follow_imports = "skip"` and `ignore_missing_imports = true`.
