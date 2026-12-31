@@ -316,16 +316,38 @@ def test_oversized_untracked_file_is_skipped_on_refresh(
     _init_repo(tmp_path)
     _refresh(tmp_path)
 
-    _write(tmp_path / "huge_generated.py", "def big():\n" + "# pad\n" * 200)
+    body = "def big():\n" + "# pad\n" * 200
+    _write(tmp_path / "huge_generated.py", body)
 
     payload, info = _refresh(tmp_path)
 
     assert "huge_generated.py" not in _indexed_files(payload)
-    assert payload["skipped_large_files"] == 1
+    summary = payload["skipped_oversized"]
+    assert summary["count"] == 1
+    assert summary["bytes"] == len(body.encode("utf-8"))
+    assert summary["paths"] == ["huge_generated.py"]
+    assert summary["paths_truncated"] is False
     assert payload["max_file_bytes"] == 200
     # A file the ceiling refuses is not "added" -- it never reached the index.
     assert info.get("added_files") is None
-    assert info["skipped_large_files"] == 1
+    assert info["skipped_oversized"]["count"] == 1
+
+
+def test_oversized_skip_is_bounded_and_counted_in_full(tmp_path: Path, monkeypatch) -> None:
+    from ace_lite import indexer
+
+    monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "200")
+    _write(tmp_path / "small.py", "def small():\n    return 1\n")
+    for idx in range(12):
+        _write(tmp_path / f"huge_{idx:02d}.py", "def big():\n" + "# pad\n" * 200)
+
+    payload = indexer.build_index(tmp_path, languages=["python"])
+
+    summary = payload["skipped_oversized"]
+    assert summary["count"] == 12
+    assert summary["bytes"] == 12 * len(("def big():\n" + "# pad\n" * 200).encode("utf-8"))
+    assert len(summary["paths"]) == indexer.SKIPPED_OVERSIZED_SAMPLE_LIMIT == 10
+    assert summary["paths_truncated"] is True
 
 
 def test_oversized_file_is_skipped_on_full_build(tmp_path: Path, monkeypatch) -> None:
@@ -338,22 +360,49 @@ def test_oversized_file_is_skipped_on_full_build(tmp_path: Path, monkeypatch) ->
     payload = indexer.build_index(tmp_path, languages=["python"])
 
     assert _indexed_files(payload) == {"small.py"}
-    assert payload["skipped_large_files"] == 1
+    assert payload["skipped_oversized"]["count"] == 1
 
 
-def test_cli_warns_about_skipped_oversized_files(tmp_path: Path, monkeypatch) -> None:
+def test_zero_ceiling_indexes_oversized_file_again(tmp_path: Path, monkeypatch) -> None:
+    from ace_lite import indexer
+
+    monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "0")
+    _write(tmp_path / "huge_generated.py", "def big():\n" + "# pad\n" * 200)
+
+    payload = indexer.build_index(tmp_path, languages=["python"])
+
+    assert _indexed_files(payload) == {"huge_generated.py"}
+    assert payload["skipped_oversized"] == {
+        "count": 0,
+        "bytes": 0,
+        "paths": [],
+        "paths_truncated": False,
+    }
+
+
+def test_cli_summary_reports_skipped_oversized(tmp_path: Path, monkeypatch) -> None:
     from click.testing import CliRunner
 
     from ace_lite.cli import cli
 
     monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "200")
     _write(tmp_path / "small.py", "def small():\n    return 1\n")
-    _write(tmp_path / "huge_generated.py", "def big():\n" + "# pad\n" * 200)
+    body = "def big():\n" + "# pad\n" * 200
+    _write(tmp_path / "huge_generated.py", body)
+    kib = len(body.encode("utf-8")) / 1024
 
     result = CliRunner().invoke(cli, ["index", "--root", str(tmp_path)])
 
     assert result.exit_code == 0, result.output
-    assert "skipped 1 file(s) larger than 0 MB" in result.output
+    summary_line = [line for line in result.stderr.splitlines() if line.startswith("Index refresh:")]
+    assert summary_line, result.stderr
+    assert f"skipped_oversized=1 ({kib:.1f} KB)" in summary_line[0]
+    assert f"WARNING: skipped 1 file(s) / {kib:.1f} KB above the 200 B size ceiling" in result.stderr
+    assert "refused: huge_generated.py" in result.stderr
+    # stdout stays a single clean JSON document.
+    import json
+
+    json.loads(result.stdout)
 
 
 def test_lowered_size_ceiling_evicts_already_indexed_file(
@@ -372,4 +421,5 @@ def test_lowered_size_ceiling_evicts_already_indexed_file(
     assert "huge_generated.py" not in _indexed_files(payload)
     assert info["reason"] == "oversized_files_evicted"
     assert info["pruned_files"] == 1
-    assert info["skipped_large_files"] == 1
+    assert info["skipped_oversized"]["count"] == 1
+    assert info["skipped_oversized"]["paths"] == ["huge_generated.py"]

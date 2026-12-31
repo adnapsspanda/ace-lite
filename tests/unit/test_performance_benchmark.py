@@ -405,6 +405,7 @@ class TestMemoryStageTokenEstimateBenchmark:
 class TestChunkMaterializationBenchmark:
     """Focused benchmark coverage for lazy chunk source-line materialization."""
 
+    @pytest.mark.bench
     def test_refs_lazy_materialization_beats_snippet_path_for_top_level_symbols(
         self,
         monkeypatch,
@@ -547,6 +548,7 @@ class TestStageArtifactHotTierCopyBenchmark:
 class TestVCSHistoryCacheCopyBenchmark:
     """Focused benchmark coverage for vcs-history cache copy strategy."""
 
+    @pytest.mark.bench
     def test_selective_copy_beats_deepcopy_for_commit_history_payload(self) -> None:
         payload = {
             "enabled": True,

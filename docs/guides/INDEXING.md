@@ -38,9 +38,15 @@ How generated and temporary files are kept out (why widening to untracked is sti
 - A per-file size ceiling (5 MB, `ACE_LITE_INDEX_MAX_FILE_BYTES`) is applied identically by
   the full build and by the incremental refresh. It exists because parsing cost is worse than
   linear in file size: a single 14.6 MB generated `.py` file took a refresh from ~0.6 s to
-  16.7 s and 1.41 GB peak RSS (~97x amplification). Files above the ceiling are skipped,
-  counted in the payload (`skipped_large_files`, `max_file_bytes`) and warned about on stderr.
-  `ACE_LITE_INDEX_MAX_FILE_BYTES=0` restores the old unlimited behaviour.
+  16.7 s and 1.41 GB peak RSS (~97x amplification). Files above the ceiling are skipped and
+  reported as a first-class fact, never silently dropped: the payload carries
+  `skipped_oversized = {count, bytes, paths, paths_truncated}` next to `added_files` /
+  `pruned_files` (plus `max_file_bytes`), `paths` lists up to
+  `SKIPPED_OVERSIZED_SAMPLE_LIMIT = 10` refused files with `paths_truncated` marking the
+  remainder, and the CLI summary prints `skipped_oversized=<count> (<bytes>)` followed by a
+  `WARNING: skipped N file(s) / X KB above the 5 MB size ceiling` line and a `refused: …`
+  path list on stderr. `ACE_LITE_INDEX_MAX_FILE_BYTES=0` restores the old unlimited
+  behaviour (nothing is skipped, so `skipped_oversized.count` is 0).
 - Scale check (5000 new untracked files, 2000 of them indexable `.py`, plus 3000 `.js` files
   in a `node_modules/` directory that no ignore file mentions): refresh 0.63–0.81 s / 73.4 MB
   peak RSS versus 0.63–0.66 s / 73.4 MB for the same files already tracked (ratio ~0.99x).
@@ -57,8 +63,13 @@ What the refresh reports (so nothing is silent):
   gone.
 - `index_cache.changed_files`, `mode`, and `reason` (`cache_only`, `incremental_update`,
   `full_build`, `non_indexable_changes`, `oversized_files_evicted`, …).
+- `index.skipped_oversized` / `index_cache.skipped_oversized` — how many files the size
+  ceiling refused, their total bytes, and a bounded sample of their paths. Counted at the
+  same rank as `added_files` and `pruned_files` so a skipped file is visible without
+  inspecting objects.
 - `ace-lite index` prints a human-readable refresh summary to **stderr** (stdout stays pure
-  JSON), e.g. `Index refresh: incremental_update; changed=2; added=1; pruned=1`.
+  JSON), e.g.
+  `Index refresh: incremental_update; changed=2; added=1; pruned=1; skipped_oversized=0`.
 
 When the untracked channel is unavailable (nothing is silent any more):
 
@@ -88,7 +99,7 @@ the built-in default.
 | Switch | Default | Effect |
 | --- | --- | --- |
 | `ACE_LITE_PLAN_QUICK_CONTENT_BOOST` | **off** (`0`/unset) | Opt in to the lexical content channel (symbols/references/literals) for `plan-quick` before pool truncation. Equivalent CLI flag: `--content-boost` / `--no-content-boost`; the flag overrides the env var. `1`, `true`, `yes`, `on` enable it. |
-| `ACE_LITE_INDEX_MAX_FILE_BYTES` | `5242880` (5 MB) | Per-file indexing ceiling, applied by both `build_index` and the incremental refresh. Larger files are skipped, reported as `skipped_large_files` and warned about on stderr. `0` disables the ceiling. |
+| `ACE_LITE_INDEX_MAX_FILE_BYTES` | `5242880` (5 MB) | Per-file indexing ceiling, applied by both `build_index` and the incremental refresh. Larger files are skipped from indexing by default, reported as `skipped_oversized` (count + bytes + up to 10 paths) in the payload, the refresh summary and a stderr warning. `0` disables the ceiling. |
 | `ACE_LITE_PLAN_QUICK_VOCAB_CACHE` | **reserved** | **Reserved, not a usable switch.** Belongs to an unmerged branch and is ignored by this release: do not document, set or rely on it. The 4-entry default below is a reservation only. |
 | `ACE_LITE_PLAN_QUICK_VOCAB_CACHE_MAX_ENTRIES` | **reserved** | **Reserved, not a usable switch.** Same unmerged branch, same caveat: ignored today; `4` is the reserved value, not a live bound. |
 

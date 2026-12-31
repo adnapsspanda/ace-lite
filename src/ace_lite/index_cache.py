@@ -20,6 +20,7 @@ from ace_lite.indexer import (
     build_index,
     finalize_index_payload,
     index_max_file_bytes,
+    summarize_skipped_oversized,
     update_index,
 )
 from ace_lite.parsers.languages import normalize_languages, supported_extensions
@@ -1136,7 +1137,10 @@ def build_or_refresh_index(
                 "changed_files": 0,
                 "changed_files_detected": len(changed_files_detected),
                 "reason": "oversized_files_evicted",
-                "skipped_large_files": len(oversized_cached),
+                "skipped_oversized": summarize_skipped_oversized(
+                    (key, int((index_files_existing or {}).get(key, {}).get("size_bytes") or 0))
+                    for key in oversized_cached
+                ),
             },
             oversized_cached,
             untracked_issue,
@@ -1296,9 +1300,11 @@ def build_or_refresh_index(
         added_files = [path for path in added_files if path in refreshed_files]
     if added_files:
         info["added_files"] = len(added_files)
-    skipped_large = int(refreshed.get("skipped_large_files") or 0)
-    if skipped_large:
-        info["skipped_large_files"] = skipped_large
+    skipped_oversized = refreshed.get("skipped_oversized")
+    if isinstance(skipped_oversized, dict) and int(skipped_oversized.get("count") or 0):
+        # Counted next to added/pruned and printed by the CLI summary: a file the
+        # ceiling refuses is a visible fact, not a silent gap.
+        info["skipped_oversized"] = skipped_oversized
     if stale_cache_reused:
         info["sha_bridge"] = True
     if reverse_added > 0:

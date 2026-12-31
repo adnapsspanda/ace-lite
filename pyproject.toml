@@ -42,6 +42,12 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Millisecond-scale wall-clock comparisons are excluded from the default gate
+# (they flake when a shared runner is busy); run them with `pytest -m bench`.
+addopts = ["-m", "not bench"]
+markers = [
+  "bench: wall-clock timing comparison; excluded by default, run with `pytest -m bench`",
+]
 
 [tool.ruff]
 target-version = "py310"

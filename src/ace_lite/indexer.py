@@ -41,6 +41,9 @@ ACEIGNORE_FILENAME = ".aceignore"
 # ones; `ACE_LITE_INDEX_MAX_FILE_BYTES=0` restores the old unlimited behaviour.
 INDEX_MAX_FILE_BYTES_ENV = "ACE_LITE_INDEX_MAX_FILE_BYTES"
 DEFAULT_INDEX_MAX_FILE_BYTES = 5 * 1024 * 1024
+# How many refused paths the payload keeps verbatim; the rest are only counted so
+# a repository full of generated files cannot inflate the index payload.
+SKIPPED_OVERSIZED_SAMPLE_LIMIT = 10
 
 # Ignore files consulted in order, lowest priority first. `.aceignore` deliberately
 # wins over `.gitignore`: the repository-specific file is the escape hatch, so it
@@ -122,13 +125,35 @@ def index_max_file_bytes() -> int:
     return value if value > 0 else 0
 
 
-def _is_oversized_source_file(*, path: Path, max_bytes: int) -> bool:
+def summarize_skipped_oversized(entries: Iterable[tuple[str, int]]) -> dict[str, Any]:
+    """Turn refused (path, size) pairs into a bounded, machine-readable summary."""
+
+    count = 0
+    total_bytes = 0
+    paths: list[str] = []
+    for path, size_bytes in entries:
+        count += 1
+        total_bytes += max(int(size_bytes or 0), 0)
+        if len(paths) < SKIPPED_OVERSIZED_SAMPLE_LIMIT:
+            paths.append(str(path))
+    return {
+        "count": count,
+        "bytes": total_bytes,
+        "paths": paths,
+        "paths_truncated": count > len(paths),
+    }
+
+
+def _oversized_source_file_size(*, path: Path, max_bytes: int) -> int | None:
+    """Return the file size when the ceiling refuses it, else ``None``."""
+
     if max_bytes <= 0:
-        return False
+        return None
     try:
-        return int(path.stat().st_size) > max_bytes
+        size_bytes = int(path.stat().st_size)
     except OSError:
-        return False
+        return None
+    return size_bytes if size_bytes > max_bytes else None
 
 
 def build_index(
@@ -147,11 +172,14 @@ def build_index(
     engine = TreeSitterEngine(enabled_languages)
     files: dict[str, dict[str, Any]] = {}
     max_file_bytes = index_max_file_bytes()
-    skipped_large_files = 0
+    refused: list[tuple[str, int]] = []
 
     for file_path in file_paths:
-        if _is_oversized_source_file(path=Path(file_path), max_bytes=max_file_bytes):
-            skipped_large_files += 1
+        oversized = _oversized_source_file_size(
+            path=Path(file_path), max_bytes=max_file_bytes
+        )
+        if oversized is not None:
+            refused.append((Path(file_path).relative_to(root_path).as_posix(), oversized))
             continue
         entry = engine.parse_file(file_path, root_path)
         if entry is None:
@@ -172,7 +200,7 @@ def build_index(
             },
             "configured_languages": list(enabled_languages),
             "max_file_bytes": max_file_bytes,
-            "skipped_large_files": skipped_large_files,
+            "skipped_oversized": summarize_skipped_oversized(refused),
         }
     )
 
@@ -192,7 +220,7 @@ def update_index(
     suffixes = supported_extensions(enabled_languages)
     aceignore_patterns = _load_ignore_patterns(root_path=root_path)
     max_file_bytes = index_max_file_bytes()
-    skipped_large_files = 0
+    refused: list[tuple[str, int]] = []
 
     engine = TreeSitterEngine(enabled_languages)
     # Shallow copy: top-level dict + "files" dict are new objects.
@@ -243,11 +271,14 @@ def update_index(
             files.pop(key, None)
             continue
 
-        if _is_oversized_source_file(path=absolute_path, max_bytes=max_file_bytes):
+        oversized = _oversized_source_file_size(
+            path=absolute_path, max_bytes=max_file_bytes
+        )
+        if oversized is not None:
             # Same ceiling as the full build, so a refresh cannot slip a file in
             # that `build_index` would refuse.
             files.pop(key, None)
-            skipped_large_files += 1
+            refused.append((key, oversized))
             continue
 
         fingerprint = _file_fingerprint(path=absolute_path)
@@ -274,7 +305,7 @@ def update_index(
         files[key] = entry
 
     index["max_file_bytes"] = max_file_bytes
-    index["skipped_large_files"] = skipped_large_files
+    index["skipped_oversized"] = summarize_skipped_oversized(refused)
     return finalize_index_payload(index)
 
 
@@ -516,5 +547,6 @@ __all__ = [
     "discover_source_files",
     "finalize_index_payload",
     "index_max_file_bytes",
+    "summarize_skipped_oversized",
     "update_index",
 ]
