@@ -570,6 +570,34 @@ def _bootstrap_trees(pr_tree: str) -> dict[str, str]:
     return {MAIN_SHA: TREE_MAIN, PR_HEAD_SHA: pr_tree}
 
 
+def _steady_runs(*, pr_runs: list[dict[str, Any]] | None = None) -> dict[str, dict[str, Any]]:
+    """steady's happy shape: main's tip carries its own green merge push run.
+
+    Condition 3 is about that one commit, so the fake has to hand the gate a push
+    run whose head_sha is main's tip — a green run for some other commit is not
+    evidence about this tip.
+    """
+
+    return {
+        "push": _payload(
+            [_run(event="push", sha=MAIN_SHA, conclusion="success", run_id=301)]
+        ),
+        "pull_request": _payload(
+            pr_runs
+            if pr_runs is not None
+            else [
+                _run(
+                    event="pull_request",
+                    branch="feat/x",
+                    conclusion="success",
+                    run_id=202,
+                    sha=PR_HEAD_SHA,
+                )
+            ]
+        ),
+    }
+
+
 def test_bootstrap_with_main_already_verified_is_no_longer_legitimate(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -639,10 +667,11 @@ def test_bootstrap_conclusion_lines_are_fixed_text(
 def test_steady_with_a_main_tree_mismatch_is_nonzero(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Condition 1 is what turns steady red — push=DEAD no longer does.
+    """Condition 1 alone turns steady red.
 
-    main's tree differs from the only green PR head tree, so the gate blocks:
-    "were these exact contents ever verified?" is answered no.
+    main's tree differs from the merged PR head tree, so the gate blocks:
+    "were these exact contents ever verified?" is answered no. Conditions 2 and 3
+    hold and print OK — the red is attributed to ① and to nothing else.
     """
 
     module = _load_script_module()
@@ -651,28 +680,51 @@ def test_steady_with_a_main_tree_mismatch_is_nonzero(
     _fake_gh(
         monkeypatch,
         module,
-        runs_by_event=_bootstrap_runs(pr_tree=TREE_OTHER),
+        runs_by_event=_steady_runs(),
         trees=_bootstrap_trees(pr_tree=TREE_OTHER),
     )
 
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
     assert "CI gate: BOOTSTRAP" not in out
-    assert module.PUSH_INFORMATIONAL_REASON in out
-    assert "CI gate: 条件 1/2 main tree — MISMATCH" in out
-    # Condition 2 held; it is not the reason for the red, and the line says so.
-    assert "CI gate: 条件 2/2 pull_request — OK" in out
+    assert "CI gate: 条件 1/3 main tree — MISMATCH" in out
+    assert "CI gate: 条件 2/3 pull_request — OK" in out
+    assert "CI gate: 条件 3/3 push — OK" in out
     assert module.CONCLUSION_STEADY_OK not in out
 
 
-def test_steady_with_a_dead_push_channel_and_both_conditions_passes(
+def test_steady_passes_when_all_three_conditions_hold(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """steady + push=DEAD + main tree verified + PR channel OK → exit 0.
+    """steady + main tree verified + merged PR OK + main tip's push run green → 0."""
 
-    The push channel prints its fixed sentence instead of voting: a fork
-    repository will never grow `push` runs back, and a permanently red check is
-    a check everyone learns to route around.
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+    )
+
+    assert _main(module, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "CI gate: 条件 1/3 main tree — OK" in out
+    assert "CI gate: 条件 2/3 pull_request — OK" in out
+    assert f"CI gate: 条件 3/3 push — OK：main tip {MAIN_SHA[:7]} 的合并 push run 301 成功" in out
+    assert module.CONCLUSION_STEADY_OK in out
+
+
+def test_steady_without_a_push_run_for_main_tip_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Condition 3: a declared push trigger nobody ever saw fire is not verified.
+
+    main's tip has no push run at all, so "the merge that produced this tip was
+    pushed and seen green" is unanswered — steady blocks even though conditions
+    1 and 2 hold. The criterion is this commit, not a window: a green push run
+    for an older commit would not help, and is covered by the same line.
     """
 
     module = _load_script_module()
@@ -681,17 +733,47 @@ def test_steady_with_a_dead_push_channel_and_both_conditions_passes(
     _fake_gh(
         monkeypatch,
         module,
-        runs_by_event=_bootstrap_runs(pr_tree=TREE_MAIN),
+        runs_by_event={
+            "push": _payload([], total_count=0),
+            "pull_request": _steady_runs()["pull_request"],
+        },
         trees=_bootstrap_trees(pr_tree=TREE_MAIN),
     )
 
-    assert _main(module, tmp_path) == 0
+    assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
-    assert "CI liveness: push=DEAD (informational, 不进退出码)" in out
-    assert module.PUSH_INFORMATIONAL_REASON in out
-    assert "CI gate: 条件 1/2 main tree — OK" in out
-    assert "CI gate: 条件 2/2 pull_request — OK" in out
-    assert module.CONCLUSION_STEADY_OK in out
+    assert "CI gate: 条件 1/3 main tree — OK" in out
+    assert "CI gate: 条件 2/3 pull_request — OK" in out
+    assert f"CI gate: 条件 3/3 push — FAILED：main tip {MAIN_SHA[:7]} 没有成功的 push run" in out
+    assert module.CONCLUSION_STEADY_OK not in out
+
+
+def test_steady_counts_only_the_push_run_for_main_tip(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A green push run on an older main commit, or on another branch, is not it."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload(
+                [
+                    _run(event="push", sha=OLD_SHA, conclusion="success", run_id=302),
+                    _run(event="push", branch="release/x", sha=MAIN_SHA, conclusion="success", run_id=303),
+                ]
+            ),
+            "pull_request": _steady_runs()["pull_request"],
+        },
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 条件 3/3 push — FAILED" in out
 
 
 def test_steady_without_a_green_record_on_the_merged_pr_is_nonzero(
@@ -711,16 +793,9 @@ def test_steady_without_a_green_record_on_the_merged_pr_is_nonzero(
         monkeypatch,
         module,
         runs_by_event={
-            "push": _payload([], total_count=0),
+            "push": _payload([_run(event="push", sha=MAIN_SHA, conclusion="success", run_id=301)]),
             "pull_request": _payload(
                 [
-                    _run(
-                        event="pull_request",
-                        branch="feat/x",
-                        conclusion="success",
-                        run_id=202,
-                        sha=PR_HEAD_SHA,
-                    ),
                     _run(
                         event="pull_request",
                         branch="feat/y",
@@ -740,8 +815,9 @@ def test_steady_without_a_green_record_on_the_merged_pr_is_nonzero(
 
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
-    assert "CI gate: 条件 1/2 main tree — OK" in out
-    assert "CI gate: 条件 2/2 pull_request — FAILED" in out
+    assert "CI gate: 条件 1/3 main tree — OK" in out
+    assert "CI gate: 条件 2/3 pull_request — FAILED" in out
+    assert "CI gate: 条件 3/3 push — OK" in out
     assert "没有 OK 记录" in out
     assert module.CONCLUSION_STEADY_OK not in out
 
@@ -749,11 +825,10 @@ def test_steady_without_a_green_record_on_the_merged_pr_is_nonzero(
 def test_steady_ignores_a_red_run_on_the_open_pr_itself(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Both conditions speak about the *merged* PR, never about this branch.
+    """All three conditions speak about the *merged* PR or main's tip, never this branch.
 
     A red run on the open branch is this gate's own history; letting it vote is
-    how steady would turn permanently red by construction — the exact failure
-    mode the informational push line was introduced to end.
+    how steady would turn permanently red by construction.
     """
 
     module = _load_script_module()
@@ -763,7 +838,9 @@ def test_steady_ignores_a_red_run_on_the_open_pr_itself(
         monkeypatch,
         module,
         runs_by_event={
-            "push": _payload([], total_count=0),
+            "push": _payload(
+                [_run(event="push", sha=MAIN_SHA, conclusion="success", run_id=301)]
+            ),
             "pull_request": _payload(
                 [
                     _run(
@@ -789,8 +866,9 @@ def test_steady_ignores_a_red_run_on_the_open_pr_itself(
 
     assert _main(module, tmp_path) == 0
     out = capsys.readouterr().out
-    assert "CI gate: 条件 1/2 main tree — OK" in out
-    assert "CI gate: 条件 2/2 pull_request — OK" in out
+    assert "CI gate: 条件 1/3 main tree — OK" in out
+    assert "CI gate: 条件 2/3 pull_request — OK" in out
+    assert "CI gate: 条件 3/3 push — OK" in out
     assert module.CONCLUSION_STEADY_OK in out
 
 
@@ -942,7 +1020,9 @@ def test_steady_still_waits_with_pending_for_an_in_flight_run(
         monkeypatch,
         module,
         runs_by_event={
-            "push": _green_push_7d(),
+            "push": _payload(
+                [_run(event="push", sha=MAIN_SHA, conclusion="success", run_id=301)]
+            ),
             "pull_request": _payload(
                 [
                     _run(
@@ -961,7 +1041,7 @@ def test_steady_still_waits_with_pending_for_an_in_flight_run(
     assert _main(module, tmp_path) == 0
     out = capsys.readouterr().out
     assert module.CONCLUSION_STEADY_PENDING in out
-    # steady's push line is informational by design; bootstrap's is not here.
+    # steady prints its three condition lines; the bootstrap block is not here.
     assert "CI gate: BOOTSTRAP" not in out
     assert "informational, self run excluded" not in out
 
@@ -1460,13 +1540,13 @@ def test_report_mode_bootstrap_that_outlived_its_reason_is_exit_3(
     assert module.CONCLUSION_NOT_VERIFIED not in out
 
 
-def test_verdict_mode_no_longer_blocks_a_dead_push_channel_in_steady(
+def test_verdict_mode_votes_on_all_three_steady_conditions(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The verdict step now votes on the two hard conditions, not on push.
+    """The verdict step votes on the same three conditions as the report step.
 
-    github.com CI on a fork cannot produce `push` runs, so a dead push channel
-    is reported and labelled informational; the ruleset refuses direct pushes.
+    push is a hard condition again: a dead push channel means main's tip was
+    never seen pushed, so the verdict blocks instead of labelling the line.
     """
 
     module = _load_script_module()
@@ -1475,15 +1555,44 @@ def test_verdict_mode_no_longer_blocks_a_dead_push_channel_in_steady(
     _fake_gh(
         monkeypatch,
         module,
-        runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+        runs_by_event={
+            "push": _payload([], total_count=0),
+            "pull_request": _green_pr_7d(),
+        },
+        trees={MAIN_SHA: TREE_MAIN},
+        merged_prs=[{"number": 3, "head": MAIN_SHA, "merged_at": "2026-12-31T02:00:00Z"}],
+    )
+
+    assert _main(module, tmp_path, "--mode", "verdict") == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 条件 1/3 main tree — OK" in out
+    assert "CI gate: 条件 2/3 pull_request — OK" in out
+    assert "CI gate: 条件 3/3 push — FAILED" in out
+    assert module.CONCLUSION_STEADY_OK not in out
+    assert module.CONCLUSION_NOT_VERIFIED not in out
+
+
+def test_verdict_mode_passes_when_the_merge_push_run_is_green(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload(
+                [_run(event="push", sha=MAIN_SHA, conclusion="success", run_id=301)]
+            ),
+            "pull_request": _green_pr_7d(),
+        },
         trees={MAIN_SHA: TREE_MAIN},
         merged_prs=[{"number": 3, "head": MAIN_SHA, "merged_at": "2026-12-31T02:00:00Z"}],
     )
 
     assert _main(module, tmp_path, "--mode", "verdict") == 0
     out = capsys.readouterr().out
-    assert "CI liveness: push=DEAD (informational, 不进退出码)" in out
-    assert module.PUSH_INFORMATIONAL_REASON in out
     assert module.CONCLUSION_STEADY_OK in out
     assert module.CONCLUSION_NOT_VERIFIED not in out
 

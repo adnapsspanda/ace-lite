@@ -164,26 +164,17 @@ CONCLUSION_BOOTSTRAP_INVALID = (
     "CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree"
 )
 
-# steady's one fixed sentence about the push channel. A fork repository does not
-# structurally recover `push` runs, so a hard red here would be a permanent red —
-# and a permanent red is a red everybody learns to route around. Direct pushes to
-# main are refused by the ruleset; the gate does not pretend to refuse them with a
-# check that can never go green. The line stays printed: the fact is reported, it
-# just does not vote.
-PUSH_INFORMATIONAL_REASON = "fork 仓不支持 push 触发；本仓策略 = 所有变更经 PR + ruleset 强制"
-CONCLUSION_PUSH_INFORMATIONAL = (
-    "CI liveness: push={status} (informational, 不进退出码) — " + PUSH_INFORMATIONAL_REASON
-)
-# steady has exactly two hard conditions; these are their lines.
-CONCLUSION_STEADY_CONDITION_MAIN_TREE = "CI gate: 条件 1/2 main tree — {status}：{detail}"
-CONCLUSION_STEADY_CONDITION_PULL_REQUEST = "CI gate: 条件 2/2 pull_request — {status}：{detail}"
+# steady has exactly three hard conditions; these are their lines.
+CONCLUSION_STEADY_CONDITION_MAIN_TREE = "CI gate: 条件 1/3 main tree — {status}：{detail}"
+CONCLUSION_STEADY_CONDITION_PULL_REQUEST = "CI gate: 条件 2/3 pull_request — {status}：{detail}"
+CONCLUSION_STEADY_CONDITION_PUSH = "CI gate: 条件 3/3 push — {status}：{detail}"
 CONCLUSION_STEADY_OK = (
-    "CI gate: OK — steady: main tree == 已验证 PR head tree，pull_request 有 OK 记录"
-    "（push 仅 informational）"
+    "CI gate: OK — steady: 三条硬性条件都成立（main tree == 已验证 PR head tree；"
+    "最近合入的 PR 有 pull_request OK 记录；main tip 的合并 push run 成功）"
 )
 CONCLUSION_STEADY_FAIL = "CI gate: FAIL — steady: {reasons}"
 CONCLUSION_STEADY_PENDING = (
-    "CI gate: PENDING — steady: 当前 head 的 PR run 仍在执行，等它结束再判定两条硬性条件"
+    "CI gate: PENDING — steady: 判定硬性条件所依赖的 run 仍在执行，等它结束再判定"
 )
 CONDITION_OK = "ok"
 CONDITION_MISMATCH = "mismatch"
@@ -372,9 +363,9 @@ class LivenessResult:
     bootstrap: bool = False
     bootstrap_invalid: bool = False
     bootstrap_evidence: str = ""
-    # steady bookkeeping: the push channel reports, it does not vote; the two
-    # hard conditions are recorded by name so a reader can see which one failed.
-    push_informational: bool = False
+    # steady bookkeeping: three hard conditions, each recorded by name so a
+    # reader can see which one failed.
+    steady: bool = False
     main_tree_status: str = ""
     main_tree_detail: str = ""
     pull_request_status: str = ""
@@ -382,6 +373,10 @@ class LivenessResult:
     # branch's newest run: a gate must not answer about itself.
     pull_request_condition_status: str = ""
     pull_request_condition_detail: str = ""
+    # condition 3 speaks about the push run that carries main's current tip —
+    # the merge itself — not about "some run in the last N days".
+    push_condition_status: str = ""
+    push_condition_detail: str = ""
 
     def channel(self, event: str) -> ChannelResult | None:
         for item in self.channels:
@@ -402,9 +397,10 @@ class LivenessResult:
             return [CONCLUSION_UNVERIFIABLE.format(reason=self.detail or "所选载体没有可观测的远端 CI")]
         if self.status == STATUS_UNKNOWN and not self.channels:
             return [CONCLUSION_UNKNOWN]
-        if self.push_informational:
-            # steady: the push channel is printed first and labelled, so nobody
-            # has to guess why a dead push did not turn the gate red.
+        if self.steady:
+            # steady: the three hard-condition lines are the whole verdict, so the
+            # per-channel liveness lines (whose 7-day window is not the criterion)
+            # are replaced by the conditions themselves.
             return self.steady_conclusion_lines()
         lines = [item.conclusion_line(window_days=self.window_days) for item in self.channels]
         if self.status == STATUS_UNKNOWN:
@@ -434,32 +430,37 @@ class LivenessResult:
         return CONCLUSION_PULL_REQUEST_INFO.format(status=label)
 
     def steady_conclusion_lines(self) -> list[str]:
-        """steady: push informational, then the two hard conditions that vote.
+        """steady: three hard conditions, printed as three numbered lines.
 
         The branch's own pull_request channel line is deliberately *not* printed
         here. Its newest run is this gate itself, so it would either say "still
         running" about the run asking the question or blame the branch for a red
-        that the two conditions below already account for.
+        that the conditions below already account for.
         """
 
-        push = self.push
-        push_label = push.status.upper() if push is not None else "UNKNOWN"
-        lines = [CONCLUSION_PUSH_INFORMATIONAL.format(status=push_label)]
-        lines.append(
+        lines = [
             CONCLUSION_STEADY_CONDITION_MAIN_TREE.format(
                 status=self.main_tree_status.upper() or "UNKNOWN",
                 detail=self.main_tree_detail
                 or "main tree 未与最近合入 PR 的 head tree 比对",
-            )
-        )
-        lines.append(
+            ),
             CONCLUSION_STEADY_CONDITION_PULL_REQUEST.format(
                 status=self.pull_request_condition_status.upper() or "UNKNOWN",
                 detail=self.pull_request_condition_detail
                 or "最近合入的 PR 没有 OK 记录",
-            )
+            ),
+            CONCLUSION_STEADY_CONDITION_PUSH.format(
+                status=self.push_condition_status.upper() or "UNKNOWN",
+                detail=self.push_condition_detail
+                or "main tip 的合并 push run 未确认成功",
+            ),
+        ]
+        statuses = (
+            self.main_tree_status,
+            self.pull_request_condition_status,
+            self.push_condition_status,
         )
-        if CONDITION_PENDING in (self.main_tree_status, self.pull_request_condition_status):
+        if CONDITION_PENDING in statuses:
             lines.append(CONCLUSION_STEADY_PENDING)
             return lines
         if self.ok:
@@ -486,12 +487,14 @@ class LivenessResult:
             "bootstrap": bool(self.bootstrap),
             "bootstrap_invalid": bool(self.bootstrap_invalid),
             "bootstrap_evidence": self.bootstrap_evidence,
-            "push_informational": bool(self.push_informational),
+            "steady": bool(self.steady),
             "main_tree_status": self.main_tree_status,
             "main_tree_detail": self.main_tree_detail,
             "pull_request_status": self.pull_request_status,
             "pull_request_condition_status": self.pull_request_condition_status,
             "pull_request_condition_detail": self.pull_request_condition_detail,
+            "push_condition_status": self.push_condition_status,
+            "push_condition_detail": self.push_condition_detail,
             "carrier_decision": self.carrier_decision.to_payload() if self.carrier_decision else None,
             "channels": [item.to_payload() for item in self.channels],
             "base_sha": push.base_sha if push is not None else "",
@@ -1451,21 +1454,69 @@ def _last_merged_pr(*, repo: str) -> tuple[str, str, str]:
     return str(best["head"]), label, ""
 
 
+def _push_condition(
+    *, carrier: LivenessProvider, repo: str, main_sha: str
+) -> tuple[str, str]:
+    """Condition ③: the push run that carries main's current tip concluded green.
+
+    The criterion is deliberately *the merge that produced main*, not "there was
+    a push run in the last 24h/7d": a window answers "did anything happen",
+    which is a different question from "was this tip produced by a push that
+    somebody saw succeed". The windowed count stays in the bootstrap evidence
+    line; here the subject is one commit.
+
+    Measured on this fork (2026-12-31): pushing `probe/x` produced 0 push runs
+    while pushing `release/x` produced one immediately, so the silence is the
+    `push.branches` filter doing its job, not a fork that cannot run pushes at
+    all — main's own merge run 52929869240 is proof the channel exists.
+    """
+
+    ok, payload, detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PUSH, branch=MAIN_BRANCH)
+    if not ok or payload is None:
+        return CONDITION_UNKNOWN, detail or "cannot read push runs"
+    if not main_sha:
+        return CONDITION_UNKNOWN, "cannot read main tip"
+    raw = payload.get("workflow_runs")
+    runs = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    ours = [
+        item
+        for item in runs
+        if str(item.get("event") or "") == CHANNEL_PUSH
+        and str(item.get("head_branch") or "") == MAIN_BRANCH
+        and str(item.get("head_sha") or "").strip() == main_sha
+    ]
+    green = [item for item in ours if str(item.get("conclusion") or "").strip() == "success"]
+    if green:
+        return (
+            CONDITION_OK,
+            f"main tip {main_sha[:7]} 的合并 push run {green[0].get('id')} 成功",
+        )
+    if any(_still_executing(item) for item in ours):
+        return CONDITION_PENDING, f"main tip {main_sha[:7]} 的 push run 仍在执行"
+    return (
+        CONDITION_FAILED,
+        f"main tip {main_sha[:7]} 没有成功的 push run：main tip 的合并对应 push run 未成功",
+    )
+
+
 def _steady_conditions(
     *, carrier: LivenessProvider, repo: str, root: Path | None
-) -> tuple[str, str, str, str]:
-    """The two hard conditions of `phase: steady` as (status, detail) pairs.
+) -> tuple[str, str, str, str, str, str]:
+    """The three hard conditions of `phase: steady` as (status, detail) pairs.
 
     ① main tree == the tree of the most recently merged PR's head;
-    ② that same PR carries an OK record on the pull_request channel.
+    ② that same PR carries an OK record on the pull_request channel;
+    ③ the push run that carries main's current tip — i.e. the merge itself —
+       concluded green.
 
-    Both are anchored on the last *merged* PR, which is what keeps steady from
-    answering about itself: an open PR's own in-flight or red run never decides
-    the gate. A branch therefore cannot be red just because its run has not
-    finished, and cannot turn green while the merge that produced main was never
-    verified. Splitting content (①) from channel evidence (②) also keeps the
-    squash case honest: equal trees prove the content landed, only ② proves the
-    PR channel saw that content before it did.
+    All three are anchored on the last *merged* PR or on main's tip, which is
+    what keeps steady from answering about itself: an open PR's own in-flight or
+    red run never decides the gate. A branch therefore cannot be red just
+    because its run has not finished, and cannot turn green while the merge that
+    produced main was never verified. Splitting content (①) from channel
+    evidence (②) from the merge's own push run (③) also keeps the squash case
+    honest: equal trees prove the content landed, ② proves the PR channel saw it
+    first, ③ proves the push channel saw the merge that made it main's content.
     """
 
     main_sha, main_tree, main_detail = _main_tip_tree(root=root, carrier=carrier, repo=repo)
@@ -1518,7 +1569,9 @@ def _steady_conditions(
                 CONDITION_FAILED,
                 f"最近一次合入的 PR {pr_label}head {pr_head[:7]} 没有 OK 记录",
             )
-    return (*main_condition, *pull_condition)
+    return (*main_condition, *pull_condition, *_push_condition(
+        carrier=carrier, repo=repo, main_sha=main_sha
+    ))
 
 
 def _apply_steady(
@@ -1528,45 +1581,52 @@ def _apply_steady(
     repo: str,
     root: Path | None,
 ) -> None:
-    """steady: exactly two hard conditions decide the exit code, nothing else.
+    """steady: exactly three hard conditions decide the exit code, nothing else.
 
     ① main tree == 已验证 PR head tree（被绿 PR run 验证过的那棵树）；
-    ② pull_request 通道在最近一次合入的 PR 上有 OK 记录。
+    ② pull_request 通道在最近一次合入的 PR 上有 OK 记录；
+    ③ main tip 的那次合并对应的 push run 成功（"main tip 的合并 push run"，不是
+       "最近 24 小时有过 run"）。
 
-    The push channel is informational here, and stays informational on purpose:
-    a fork repository does not structurally recover `push` runs (see
-    `PUSH_INFORMATIONAL_REASON`), so a hard red on it would be a permanent red —
-    a red everybody learns to route around, i.e. "the declaration exists but
-    never fires" re-shipped in a more expensive costume. Direct pushes to main
-    are refused by the ruleset, not by a check that can never go green.
+    Condition ③ exists because a green gate whose push channel was never seen
+    firing proves only that the declaration parses. It is anchored on main's tip,
+    so it asks the narrow question "did the merge that produced this tip get a
+    green push run" — and it can answer that question in this fork, where push
+    runs do fire for `main` and `release/**` (measured: main's merge run
+    52929869240, release/x probe run 52935740531, probe/x none).
     """
 
     decision = result.carrier_decision
     result.phase = decision.phase if decision is not None else PHASE_STEADY
-    result.push_informational = True
+    result.steady = True
     pull = result.pull_request
     result.pull_request_status = pull.status if pull is not None else STATUS_DEAD
-    main_status, main_detail, pull_status, pull_detail = _steady_conditions(
-        carrier=carrier, repo=repo, root=root
+    main_status, main_detail, pull_status, pull_detail, push_status, push_detail = (
+        _steady_conditions(carrier=carrier, repo=repo, root=root)
     )
     result.main_tree_status = main_status
     result.main_tree_detail = main_detail
     result.pull_request_condition_status = pull_status
     result.pull_request_condition_detail = pull_detail
-    if CONDITION_PENDING in (main_status, pull_status):
+    result.push_condition_status = push_status
+    result.push_condition_detail = push_detail
+    statuses = (main_status, pull_status, push_status)
+    if CONDITION_PENDING in statuses:
         # The run that would settle a condition is still executing — inside CI
         # that run is often this gate itself, so waiting must never read as red.
         result.status = STATUS_OK
         result.ok = True
-        result.detail = f"steady: 等合入 PR 的 run 结束再判定 — {pull_detail or main_detail}"
+        result.detail = f"steady: 等判定依赖的 run 结束再判定 — {pull_detail or push_detail or main_detail}"
         return
     failures: list[str] = []
     if main_status != CONDITION_OK:
-        failures.append(f"条件 1/2 main tree={main_status.upper()}（{main_detail}）")
+        failures.append(f"条件 1/3 main tree={main_status.upper()}（{main_detail}）")
     if pull_status != CONDITION_OK:
-        failures.append(f"条件 2/2 pull_request={pull_status.upper()}（{pull_detail}）")
+        failures.append(f"条件 2/3 pull_request={pull_status.upper()}（{pull_detail}）")
+    if push_status != CONDITION_OK:
+        failures.append(f"条件 3/3 push={push_status.upper()}（{push_detail}）")
     if failures:
-        unknown = CONDITION_UNKNOWN in (main_status, pull_status)
+        unknown = CONDITION_UNKNOWN in statuses
         result.status = STATUS_UNKNOWN if unknown else STATUS_DEAD
         result.ok = False
         result.detail = "steady 硬性条件未满足： " + "；".join(failures)
@@ -1574,8 +1634,8 @@ def _apply_steady(
     result.status = STATUS_OK
     result.ok = True
     result.detail = (
-        f"steady: 条件 1/2 main tree OK（{main_detail}），条件 2/2 pull_request OK（{pull_detail}），"
-        f"push={getattr(result.push, 'status', 'missing')} (informational)"
+        f"steady: 条件 1/3 main tree OK（{main_detail}），条件 2/3 pull_request OK（{pull_detail}），"
+        f"条件 3/3 push OK（{push_detail}）"
     )
 
 
@@ -1644,8 +1704,9 @@ def _overall_status(channels: list[ChannelResult], *, carrier_decision: CarrierD
     if push is not None and push.status == STATUS_DEAD:
         # This fold is the *pre-season* verdict: with no carrier decision (or a
         # bootstrap one) a dead push channel is hard red. steady replaces it —
-        # see `_apply_steady`, where push is informational and only the two hard
-        # conditions vote. Missing/unreadable carrier stays hard red here.
+        # see `_apply_steady`, where the three hard conditions vote (main tree,
+        # pull_request OK on the merged PR, and a successful push run for main's
+        # tip). Missing/unreadable carrier stays hard red here.
         reason = (
             carrier_decision.reason()
             if carrier_decision is not None
