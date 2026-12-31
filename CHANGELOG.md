@@ -58,6 +58,25 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   wording with exit codes, and the rule that the source repo stays the only
   truth source while a mirror must be byte-identical.
 
+### Documentation
+
+- Rebuilt the README first screen around a 30-second source install, expected
+  `ace-lite demo` output, a repository navigation table, and an honest project
+  status section. Memory is now documented as opt-in (`none` by default), and
+  the installation path no longer requires development extras.
+- Added `examples/minimal/`: a four-file fixture plus `run.sh` that indexes it,
+  runs `plan-quick`, and prints the ranked evidence with the explanation for
+  each candidate. The example is exercised locally and documented with its
+  expected output.
+- Added `docs/reference/DOC_CLAIMS_POLICY.md`, which fixes the CI, benchmark, and
+  stability wording the project must use. It forbids "`main` is protected by
+  GitHub CI" and records the accurate statement: PR checks run, while
+  `push`-triggered workflows do not run on this fork.
+- Corrected documentation drift: the default `plan` language profile is the full
+  16-language list (not a five-language "fast" profile), dual-channel memory is
+  no longer described as enabled by default, and semantic/embedding rerank is
+  marked opt-in.
+
 ### Changed
 
 - **A missing pinned commit now fails the freeze check instead of skipping it.**

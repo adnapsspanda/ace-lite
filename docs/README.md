@@ -14,6 +14,7 @@ runbooks.
 - `docs/maintainers/README.md`
 - `docs/maintainers/SYSTEM_MAP.md`
 - `docs/reference/ACEIGNORE_COOKBOOK.md`
+- `docs/reference/DOC_CLAIMS_POLICY.md`
 
 ## Layout
 
