@@ -27,6 +27,37 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   `not_verified_checks` bucket plus a "Not Verified Checks" section of
   `report.md`; the CI `quality` job runs it as its own step.
 
+- **CI liveness now proves the commit, not just the count, and can say
+  UNVERIFIABLE.** `scripts/check_ci_trigger_health.py` gained a SHA judgement:
+  the newest `event=push&branch=main` run must carry the same `head_sha` as the
+  current `origin/main` (`git ls-remote`, then `gh api .../commits/main`). A
+  match is `CI liveness: OK — 最近 7 天 N 次 push run`; an older commit is the
+  new `CI liveness: STALE — 最近 push run 为 <sha7>，origin/main 为 <sha7>，main
+  最新提交未被 CI 验证` (exit 3, same signal as DEAD); an unreadable
+  `origin/main` is UNKNOWN (exit 3). The liveness query layer is now a provider
+  interface — `GhProvider` (default) and `--provider none`, which answers
+  `CI liveness: UNVERIFIABLE — <原因>` with its own exit code 4 — so a local-only
+  gate is representable instead of being force-fit into GitHub or silently
+  dropped. `--json` carries `liveness.provider`, `liveness.carrier`,
+  `liveness.base_sha` and `liveness.run_sha`; the gate counts UNVERIFIABLE in the
+  same `not_verified_checks` bucket as UNKNOWN and fails STALE like DEAD.
+- **Mirror-vs-source workflow consistency is now checkable, not just advised.**
+  New `scripts/check_workflow_consistency.py --source <path> --mirror <path |
+  owner/repo>` compares every `.github/workflows/` file by SHA256 and the file
+  list itself (missing/extra/different, printed per file with both shas), prints
+  the declared source of truth and its commit first, exits 1 on mismatch, and
+  exits 3 with `SKIPPED:` when no mirror is configured (never a silent pass).
+  `run_quality_gate.py` runs it as the `workflow_consistency` step right after
+  `ci_trigger_health`, recording SKIPPED in `skipped_checks`; the mirror comes
+  from `--mirror-repo` or `ACE_LITE_MIRROR_REPO`. The CI `quality` job runs the
+  same script when the repository variable `ACE_LITE_MIRROR_REPO` is set.
+- **`docs/maintainers/WHY_THIS_REPO_IS_NOT_CI_VERIFIED.md`** records the
+  evidence (28 dispatch-only runs, the `release/ci-probe` empty-commit probe with
+  0 runs in 7 minutes, the same workflow firing in 9 seconds in a non-fork
+  repo), the fork-association conclusion, the DEAD/STALE/UNKNOWN/UNVERIFIABLE
+  wording with exit codes, and the rule that the source repo stays the only
+  truth source while a mirror must be byte-identical.
+
 ### Changed
 
 - **A missing pinned commit now fails the freeze check instead of skipping it.**

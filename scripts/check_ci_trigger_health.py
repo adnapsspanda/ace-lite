@@ -11,8 +11,11 @@ green forever, so this script checks both halves:
 1. Static layer — parse `.github/workflows/ci.yml` and assert the three
    triggers exist: `push` including `branches: main`, `pull_request`,
    `workflow_dispatch`. Any missing item fails (exit 1) and is named.
-2. Liveness layer — ask the GitHub API for `event=push&branch=main` runs and
-   assert at least one run was created inside the last N days (default 7).
+2. Liveness layer — ask the GitHub API for `event=push&branch=main` runs,
+   assert at least one run was created inside the last N days (default 7), and
+   assert that the newest such run's `head_sha` equals the current
+   `origin/main` SHA. A run from last week for an older commit proves nothing
+   about the commit that is on main now, so an old run is STALE, not OK.
    `release/**` pushes and `workflow_dispatch` runs are excluded by the query
    and re-checked run by run.
 
@@ -21,13 +24,22 @@ downgrade to report-only (downgrading needs an owner-approved ledger entry):
 
     CI liveness: OK — 最近 7 天 N 次 push run
     CI liveness: DEAD — 最近 7 天 0 次 push run，远端未验证
+    CI liveness: STALE — 最近 push run 为 abc1234，origin/main 为 def5678，main 最新提交未被 CI 验证
     CI liveness: UNKNOWN — 无法访问 GitHub API
+    CI liveness: UNVERIFIABLE — 所选载体没有可观测的远端 CI
+
+The verdict is split in two on purpose: the *carrier* says what could be
+observed (GitHub Actions via `gh`, or no remote at all) and the *conclusion*
+says what was observed. Carriers are pluggable — `GhProvider` is the default,
+`NullProvider` is for a local-only gate and answers UNVERIFIABLE instead of
+crashing or quietly passing. The policy is not hard-wired to GitHub.
 
 Exit codes:
     0  both layers green
     1  static layer failed (a declared trigger is missing)
     2  usage / argument error
-    3  liveness layer not green (DEAD or UNKNOWN) — a separate signal from 1
+    3  liveness layer not green (DEAD, STALE or UNKNOWN) — separate from 1
+    4  UNVERIFIABLE: the selected carrier has no observable remote CI
 
 Offline, without `gh`, or unauthenticated the static layer still runs and the
 liveness layer reports UNKNOWN with exit code 3, so an unverifiable remote can
@@ -54,7 +66,7 @@ import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 import yaml
 
@@ -64,6 +76,7 @@ import yaml
 STATIC_EXIT = 1
 USAGE_EXIT = 2
 LIVENESS_EXIT = 3
+UNVERIFIABLE_EXIT = 4
 
 DEFAULT_WINDOW_DAYS = 7
 DEFAULT_WORKFLOW = Path(".github/workflows/ci.yml")
@@ -72,7 +85,21 @@ PER_PAGE = 100
 
 CONCLUSION_OK = "CI liveness: OK — 最近 {days} 天 {count} 次 push run"
 CONCLUSION_DEAD = "CI liveness: DEAD — 最近 {days} 天 0 次 push run，远端未验证"
+CONCLUSION_STALE = (
+    "CI liveness: STALE — 最近 push run 为 {run_sha}，origin/main 为 {base_sha}，"
+    "main 最新提交未被 CI 验证"
+)
 CONCLUSION_UNKNOWN = "CI liveness: UNKNOWN — 无法访问 GitHub API"
+CONCLUSION_UNVERIFIABLE = "CI liveness: UNVERIFIABLE — {reason}"
+
+CARRIER_GITHUB = "github-actions"
+CARRIER_NONE = "none"
+
+STATUS_OK = "ok"
+STATUS_DEAD = "dead"
+STATUS_STALE = "stale"
+STATUS_UNKNOWN = "unknown"
+STATUS_UNVERIFIABLE = "unverifiable"
 
 _MISSING = object()
 
@@ -99,18 +126,32 @@ class StaticResult:
 @dataclass(slots=True)
 class LivenessResult:
     ok: bool
-    status: str  # "ok" | "dead" | "unknown"
+    status: str  # ok | dead | stale | unknown | unverifiable
     push_runs_7d: int | None
     detail: str = ""
     repo: str = ""
     total_count: int | None = None
     window_days: int = DEFAULT_WINDOW_DAYS
+    provider: str = "gh"
+    carrier: str = CARRIER_GITHUB
+    base_sha: str = ""
+    run_sha: str = ""
+    run_created_at: str = ""
 
     def conclusion_line(self) -> str:
-        if self.status == "ok":
+        if self.status == STATUS_OK:
             return CONCLUSION_OK.format(days=self.window_days, count=int(self.push_runs_7d or 0))
-        if self.status == "dead":
+        if self.status == STATUS_DEAD:
             return CONCLUSION_DEAD.format(days=self.window_days)
+        if self.status == STATUS_STALE:
+            return CONCLUSION_STALE.format(
+                run_sha=self.run_sha[:7] or "unknown",
+                base_sha=self.base_sha[:7] or "unknown",
+            )
+        if self.status == STATUS_UNVERIFIABLE:
+            return CONCLUSION_UNVERIFIABLE.format(
+                reason=self.detail or "所选载体没有可观测的远端 CI"
+            )
         return CONCLUSION_UNKNOWN
 
     def to_payload(self) -> dict[str, Any]:
@@ -122,6 +163,11 @@ class LivenessResult:
             "window_days": int(self.window_days),
             "total_count": self.total_count,
             "repo": self.repo,
+            "provider": self.provider,
+            "carrier": self.carrier,
+            "base_sha": self.base_sha,
+            "run_sha": self.run_sha,
+            "run_created_at": self.run_created_at,
             "detail": self.detail,
             "conclusion": self.conclusion_line(),
         }
@@ -131,7 +177,7 @@ class LivenessResult:
 class Report:
     static: StaticResult
     liveness: LivenessResult | None
-    verdict: str  # "ok" | "static_failed" | "dead" | "unknown"
+    verdict: str  # "ok" | "static_failed" | "dead" | "stale" | "unknown" | "unverifiable"
 
     @property
     def exit_code(self) -> int:
@@ -139,6 +185,8 @@ class Report:
             return 0
         if self.verdict == "static_failed":
             return STATIC_EXIT
+        if self.verdict == STATUS_UNVERIFIABLE:
+            return UNVERIFIABLE_EXIT
         return LIVENESS_EXIT
 
     def to_payload(self) -> dict[str, Any]:
@@ -342,17 +390,19 @@ def _parse_created_at(value: Any) -> datetime | None:
     return parsed
 
 
-def count_recent_push_runs(
+def recent_push_runs(
     *,
     payload: dict[str, Any],
     window_days: int,
     now: datetime | None = None,
-) -> int:
+) -> list[dict[str, Any]]:
+    """Runs that count: event=push, branch main, created inside the window."""
+
     reference = now if isinstance(now, datetime) else datetime.now(timezone.utc)
     cutoff = reference - timedelta(days=int(window_days))
     runs_raw = payload.get("workflow_runs")
     runs = runs_raw if isinstance(runs_raw, list) else []
-    count = 0
+    kept: list[dict[str, Any]] = []
     for run in runs:
         if not isinstance(run, dict):
             continue
@@ -365,8 +415,29 @@ def count_recent_push_runs(
         created = _parse_created_at(run.get("created_at"))
         if created is None or created < cutoff:
             continue
-        count += 1
-    return count
+        kept.append(run)
+    return kept
+
+
+def count_recent_push_runs(
+    *,
+    payload: dict[str, Any],
+    window_days: int,
+    now: datetime | None = None,
+) -> int:
+    return len(recent_push_runs(payload=payload, window_days=window_days, now=now))
+
+
+def _newest_run(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    newest: dict[str, Any] | None = None
+    newest_at: datetime | None = None
+    for run in runs:
+        created = _parse_created_at(run.get("created_at"))
+        if created is None:
+            continue
+        if newest_at is None or created > newest_at:
+            newest, newest_at = run, created
+    return newest
 
 
 def _total_count(payload: dict[str, Any]) -> int | None:
@@ -374,53 +445,228 @@ def _total_count(payload: dict[str, Any]) -> int | None:
     return int(raw) if isinstance(raw, int) else None
 
 
+# --------------------------------------------------------------------------
+# Liveness providers (the carrier)
+# --------------------------------------------------------------------------
+
+
+class LivenessProvider(Protocol):
+    """Carrier interface: what remote CI, if any, can be observed.
+
+    Splitting the carrier out keeps the check from being hard-wired to GitHub.
+    A local-only gate selects `NullProvider` and gets UNVERIFIABLE (exit 4)
+    instead of a crash or a silent pass; a future carrier (GitLab, Buildkite,
+    a recorded run log) only has to implement these two methods.
+    """
+
+    name: str
+    carrier: str
+
+    def fetch_push_runs(
+        self, *, repo: str, per_page: int = PER_PAGE
+    ) -> tuple[bool, dict[str, Any] | None, str]: ...
+
+    def resolve_base_sha(self, *, repo: str) -> tuple[str | None, str]: ...
+
+
+@dataclass(slots=True)
+class GhProvider:
+    """GitHub Actions through the `gh` CLI."""
+
+    root: Path | None = None
+    name: str = "gh"
+    carrier: str = CARRIER_GITHUB
+
+    def fetch_push_runs(
+        self, *, repo: str, per_page: int = PER_PAGE
+    ) -> tuple[bool, dict[str, Any] | None, str]:
+        return fetch_push_runs(repo=repo, per_page=per_page)
+
+    def resolve_base_sha(self, *, repo: str) -> tuple[str | None, str]:
+        """Current `main` SHA: git ls-remote first (offline git repo), then the API."""
+
+        if isinstance(self.root, Path):
+            code, stdout, stderr = _exec(
+                ["git", "-C", str(self.root), "ls-remote", "origin", "refs/heads/main"]
+            )
+            if code == 0:
+                for line in stdout.splitlines():
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].endswith("refs/heads/main"):
+                        return parts[0].strip(), ""
+            else:
+                _ = stderr
+        code, stdout, stderr = _exec(
+            ["gh", "api", f"repos/{repo}/commits/{MAIN_BRANCH}", "--jq", ".sha"]
+        )
+        if code != 0:
+            detail = (stderr or stdout).strip() or f"gh api exited {code}"
+            return None, f"cannot read {MAIN_BRANCH} sha: {detail}"
+        sha = stdout.strip().splitlines()[0].strip() if stdout.strip() else ""
+        if not sha:
+            return None, f"cannot read {MAIN_BRANCH} sha: empty response"
+        return sha, ""
+
+
+@dataclass(slots=True)
+class NullProvider:
+    """No observable remote CI (local-only gate): answers UNVERIFIABLE."""
+
+    reason: str = "所选载体没有可观测的远端 CI（本地门禁）"
+    name: str = "none"
+    carrier: str = CARRIER_NONE
+
+    def fetch_push_runs(
+        self, *, repo: str, per_page: int = PER_PAGE
+    ) -> tuple[bool, dict[str, Any] | None, str]:
+        _ = (repo, per_page)
+        return False, None, self.reason
+
+    def resolve_base_sha(self, *, repo: str) -> tuple[str | None, str]:
+        _ = repo
+        return None, self.reason
+
+
+def select_provider(*, name: str = "gh", root: Path | None = None) -> LivenessProvider:
+    if name == "none":
+        return NullProvider()
+    return GhProvider(root=root)
+
+
 def check_liveness(
     *,
     repo: str | None,
     window_days: int = DEFAULT_WINDOW_DAYS,
     now: datetime | None = None,
+    provider: LivenessProvider | None = None,
+    expected_sha: str | None = None,
+    check_sha: bool = True,
 ) -> LivenessResult:
+    carrier = provider if provider is not None else GhProvider()
+    window = int(window_days)
+    if carrier.carrier == CARRIER_NONE:
+        return LivenessResult(
+            ok=False,
+            status=STATUS_UNVERIFIABLE,
+            push_runs_7d=None,
+            detail=str(getattr(carrier, "reason", "") or "no observable remote CI"),
+            repo=repo or "",
+            window_days=window,
+            provider=carrier.name,
+            carrier=carrier.carrier,
+        )
     if not repo:
         return LivenessResult(
             ok=False,
-            status="unknown",
+            status=STATUS_UNKNOWN,
             push_runs_7d=None,
             detail="cannot resolve owner/repo (no --repo, GITHUB_REPOSITORY or git remote)",
-            window_days=int(window_days),
+            window_days=window,
+            provider=carrier.name,
+            carrier=carrier.carrier,
         )
-    ok, payload, detail = fetch_push_runs(repo=repo)
+    ok, payload, detail = carrier.fetch_push_runs(repo=repo)
     if not ok or payload is None:
         return LivenessResult(
             ok=False,
-            status="unknown",
+            status=STATUS_UNKNOWN,
             push_runs_7d=None,
             detail=detail,
             repo=repo,
-            window_days=int(window_days),
+            window_days=window,
+            provider=carrier.name,
+            carrier=carrier.carrier,
         )
-    count = count_recent_push_runs(payload=payload, window_days=window_days, now=now)
+    runs = recent_push_runs(payload=payload, window_days=window_days, now=now)
     total = _total_count(payload)
-    if count == 0:
+    if not runs:
         return LivenessResult(
             ok=False,
-            status="dead",
+            status=STATUS_DEAD,
             push_runs_7d=0,
             detail=(
-                f"0 push runs on {MAIN_BRANCH} in the last {int(window_days)}d "
+                f"0 push runs on {MAIN_BRANCH} in the last {window}d "
                 f"(api total_count={total if total is not None else 'unknown'})"
             ),
             repo=repo,
             total_count=total,
-            window_days=int(window_days),
+            window_days=window,
+            provider=carrier.name,
+            carrier=carrier.carrier,
         )
+    newest = _newest_run(runs)
+    run_sha = str((newest or {}).get("head_sha") or "").strip()
+    run_created = str((newest or {}).get("created_at") or "").strip()
+    base_sha = (expected_sha or "").strip()
+    sha_detail = ""
+    if check_sha:
+        if not base_sha:
+            base_sha, sha_detail = carrier.resolve_base_sha(repo=repo)
+        if not base_sha:
+            return LivenessResult(
+                ok=False,
+                status=STATUS_UNKNOWN,
+                push_runs_7d=len(runs),
+                detail=(
+                    f"{len(runs)} push runs in the last {window}d but the current "
+                    f"{MAIN_BRANCH} sha is unknown: {sha_detail or 'unresolved'}"
+                ),
+                repo=repo,
+                total_count=total,
+                window_days=window,
+                provider=carrier.name,
+                carrier=carrier.carrier,
+                run_sha=run_sha,
+                run_created_at=run_created,
+            )
+        if not run_sha:
+            return LivenessResult(
+                ok=False,
+                status=STATUS_UNKNOWN,
+                push_runs_7d=len(runs),
+                detail=f"newest push run has no head_sha; {MAIN_BRANCH} is {base_sha[:7]}",
+                repo=repo,
+                total_count=total,
+                window_days=window,
+                provider=carrier.name,
+                carrier=carrier.carrier,
+                base_sha=base_sha,
+                run_created_at=run_created,
+            )
+        if run_sha != base_sha:
+            return LivenessResult(
+                ok=False,
+                status=STATUS_STALE,
+                push_runs_7d=len(runs),
+                detail=(
+                    f"newest push run {run_sha[:7]} ({run_created or 'unknown time'}) is not "
+                    f"{MAIN_BRANCH} {base_sha[:7]}: main has moved past the last verified commit"
+                ),
+                repo=repo,
+                total_count=total,
+                window_days=window,
+                provider=carrier.name,
+                carrier=carrier.carrier,
+                base_sha=base_sha,
+                run_sha=run_sha,
+                run_created_at=run_created,
+            )
     return LivenessResult(
         ok=True,
-        status="ok",
-        push_runs_7d=count,
-        detail=f"{count} push runs on {MAIN_BRANCH} in the last {int(window_days)}d",
+        status=STATUS_OK,
+        push_runs_7d=len(runs),
+        detail=(
+            f"{len(runs)} push runs on {MAIN_BRANCH} in the last {window}d"
+            + (f", newest {run_sha[:7] or 'unknown'} == {MAIN_BRANCH} {base_sha[:7]}" if check_sha else "")
+        ),
         repo=repo,
         total_count=total,
-        window_days=int(window_days),
+        window_days=window,
+        provider=carrier.name,
+        carrier=carrier.carrier,
+        base_sha=base_sha,
+        run_sha=run_sha,
+        run_created_at=run_created,
     )
 
 
@@ -437,6 +683,8 @@ def build_report(
     window_days: int = DEFAULT_WINDOW_DAYS,
     now: datetime | None = None,
     skip_liveness: bool = False,
+    provider: LivenessProvider | None = None,
+    expected_sha: str | None = None,
 ) -> Report:
     resolved_workflow = (
         Path(workflow_path)
@@ -448,13 +696,17 @@ def build_report(
         return Report(static=static, liveness=None, verdict="static_failed")
     if skip_liveness:
         return Report(static=static, liveness=None, verdict="ok")
+    resolved_provider = (
+        provider if provider is not None else GhProvider(root=Path(root))
+    )
     liveness = check_liveness(
         repo=resolve_repo(explicit=repo),
         window_days=window_days,
         now=now,
+        provider=resolved_provider,
+        expected_sha=expected_sha,
     )
-    verdict = {"ok": "ok", "dead": "dead", "unknown": "unknown"}[liveness.status]
-    return Report(static=static, liveness=liveness, verdict=verdict)
+    return Report(static=static, liveness=liveness, verdict=liveness.status)
 
 
 def _print_report(*, report: Report, json_output: bool) -> None:
@@ -505,6 +757,23 @@ def main(argv: list[str] | None = None) -> int:
         help="Print the machine-readable payload (static/liveness/verdict) to stdout.",
     )
     parser.add_argument(
+        "--provider",
+        choices=("gh", "none"),
+        default="gh",
+        help=(
+            "Liveness carrier: `gh` (GitHub Actions, default) or `none` "
+            "(local-only gate: reports UNVERIFIABLE with exit 4)."
+        ),
+    )
+    parser.add_argument(
+        "--expect-sha",
+        default=None,
+        help=(
+            "Expected current main SHA (default: git ls-remote origin, then the API). "
+            "The newest push run must carry exactly this sha to count as OK."
+        ),
+    )
+    parser.add_argument(
         "--skip-liveness",
         action="store_true",
         help=(
@@ -529,6 +798,8 @@ def main(argv: list[str] | None = None) -> int:
         repo=args.repo,
         window_days=int(args.days),
         skip_liveness=bool(args.skip_liveness),
+        provider=select_provider(name=str(args.provider), root=root),
+        expected_sha=str(args.expect_sha) if args.expect_sha else None,
     )
     _print_report(report=report, json_output=bool(args.json_output))
     return report.exit_code

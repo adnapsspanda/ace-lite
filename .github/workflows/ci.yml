@@ -144,6 +144,15 @@ jobs:
       - name: CI trigger health
         run: python scripts/check_ci_trigger_health.py --root . --json
 
+      # Mirror-vs-source workflow consistency. Only meaningful when a mirror
+      # repository is configured (repository variable ACE_LITE_MIRROR_REPO);
+      # with no mirror the script answers SKIPPED (exit 3), and the unified
+      # quality gate below lists that SKIPPED check in its summary instead of
+      # letting it look like a pass.
+      - name: Workflow consistency
+        if: vars.ACE_LITE_MIRROR_REPO != ''
+        run: python scripts/check_workflow_consistency.py --source . --mirror "${{ vars.ACE_LITE_MIRROR_REPO }}"
+
       - name: Run unified quality gate
         run: |
           python scripts/run_quality_gate.py \

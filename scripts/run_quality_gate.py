@@ -4,6 +4,7 @@ import argparse
 import ast
 import json
 import math
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -41,6 +42,12 @@ SKIP_EXIT_CODE = 3
 # its status comes from the --json payload, never from the exit code alone.
 CI_TRIGGER_HEALTH_STEP = "ci_trigger_health"
 CI_TRIGGER_HEALTH_SCRIPT = "scripts/check_ci_trigger_health.py"
+
+# Mirror-vs-source workflow consistency. It runs every time and answers SKIPPED
+# (exit 3, listed in the summary) when no mirror is configured, so an absent
+# mirror is visible instead of looking like a pass.
+WORKFLOW_CONSISTENCY_STEP = "workflow_consistency"
+WORKFLOW_CONSISTENCY_SCRIPT = "scripts/check_workflow_consistency.py"
 
 MYPY_HOTSPOT_COMPANION_TARGETS = {
     "src/ace_lite/orchestrator.py": (
@@ -790,6 +797,7 @@ def _quality_commands(
     python_exe: str,
     coverage_json_path: Path,
     allow_skip_missing_freeze_commit: bool = False,
+    mirror_repo: str | None = None,
 ) -> list[tuple[str, list[str]]]:
     freeze_command = [
         "bash",
@@ -806,6 +814,17 @@ def _quality_commands(
         (
             CI_TRIGGER_HEALTH_STEP,
             [python_exe, CI_TRIGGER_HEALTH_SCRIPT, "--root", ".", "--json"],
+        ),
+        (
+            WORKFLOW_CONSISTENCY_STEP,
+            [
+                python_exe,
+                WORKFLOW_CONSISTENCY_SCRIPT,
+                "--source",
+                ".",
+                *(["--mirror", str(mirror_repo)] if mirror_repo else []),
+                "--json",
+            ],
         ),
         ("freeze_rebuild", freeze_command),
         (
@@ -887,9 +906,11 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
         status = "failed"
     elif verdict == "ok" and result.returncode == 0:
         status = "passed"
-    elif liveness_status == "unknown":
+    elif liveness_status in {"unknown", "unverifiable"} or verdict == "unverifiable":
+        # No observable remote CI (or no API access): not verified, not a failure.
         status = "unverified"
     else:
+        # Static failure, DEAD, STALE — all real failures.
         status = "failed"
 
     record: dict[str, Any] = {
@@ -905,13 +926,16 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
             "static_missing": static_section.get("missing") or [],
             "liveness_ok": bool(liveness_section.get("ok", False)),
             "liveness_status": liveness_status,
+            "liveness_provider": liveness_section.get("provider"),
             "push_runs_7d": liveness_section.get("push_runs_7d"),
+            "base_sha": liveness_section.get("base_sha"),
+            "run_sha": liveness_section.get("run_sha"),
         },
     }
     if status == "unverified":
         conclusion = str(liveness_section.get("conclusion") or "").strip()
         record["not_verified_reason"] = conclusion or (
-            "UNVERIFIED: CI liveness UNKNOWN — 无法访问 GitHub API"
+            "UNVERIFIED: CI liveness not observable (UNKNOWN/UNVERIFIABLE)"
         )
     return record
 
@@ -930,6 +954,7 @@ def run_quality_gate(
     hotspot_paths: list[str] | None = None,
     refresh_hotspot_baseline: bool = False,
     allow_skip_missing_freeze_commit: bool = False,
+    mirror_repo: str | None = None,
 ) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     coverage_json_path = output_dir / "coverage.json"
@@ -981,6 +1006,7 @@ def run_quality_gate(
         python_exe=python_exe,
         coverage_json_path=coverage_json_path,
         allow_skip_missing_freeze_commit=allow_skip_missing_freeze_commit,
+        mirror_repo=mirror_repo,
     ):
         result = _run_command(name=name, command=command, cwd=root)
         _write_command_logs(result=result, output_dir=output_dir)
@@ -1243,6 +1269,15 @@ def main() -> int:
         help="Disable automatic friction event capture.",
     )
     parser.add_argument(
+        "--mirror-repo",
+        default=os.environ.get("ACE_LITE_MIRROR_REPO") or None,
+        help=(
+            "Mirror repository (owner/repo or a local path) whose .github/workflows must "
+            "match this repo byte for byte. Default: ACE_LITE_MIRROR_REPO; when unset the "
+            "workflow_consistency step reports SKIPPED and is listed in the summary."
+        ),
+    )
+    parser.add_argument(
         "--allow-skip-missing-freeze-commit",
         action="store_true",
         help=(
@@ -1274,6 +1309,7 @@ def main() -> int:
         hotspot_paths=list(args.hotspot_paths) if isinstance(args.hotspot_paths, list) else None,
         refresh_hotspot_baseline=bool(args.refresh_hotspot_baseline),
         allow_skip_missing_freeze_commit=bool(args.allow_skip_missing_freeze_commit),
+        mirror_repo=str(args.mirror_repo) if args.mirror_repo else None,
     )
 
     summary_path = output_dir / "summary.json"

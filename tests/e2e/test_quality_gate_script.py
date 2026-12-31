@@ -61,6 +61,23 @@ def _ci_health_ok_stdout(*, push_runs: int = 3) -> str:
     )
 
 
+def _consistency_skipped_stdout() -> str:
+    """Canned SKIPPED payload for check_workflow_consistency.py (no mirror configured)."""
+
+    return "SKIPPED: no mirror repository configured (--mirror)\n" + json.dumps(
+        {
+            "layer": "consistency",
+            "ok": False,
+            "status": "skipped",
+            "source_of_truth": ".",
+            "source": {"target": ".", "commit": "deadbeef", "file_count": 1, "files": {}},
+            "mirror": None,
+            "differences": [],
+            "detail": "no mirror repository configured (--mirror)",
+        }
+    )
+
+
 def test_run_quality_gate_passes_when_no_new_vulns(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -85,6 +102,15 @@ def test_run_quality_gate_passes_when_no_new_vulns(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ci_trigger_health":
             return module.CommandResult(
                 name=name,
@@ -140,6 +166,15 @@ def test_main_fails_on_new_vulnerability(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ci_trigger_health":
             return module.CommandResult(
                 name=name,
@@ -215,6 +250,15 @@ def test_run_quality_gate_captures_friction_on_failure(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ci_trigger_health":
             return module.CommandResult(
                 name=name,
@@ -329,6 +373,15 @@ def test_run_quality_gate_emits_report_only_hotspot_summary(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ci_trigger_health":
             return module.CommandResult(
                 name=name,
@@ -446,6 +499,15 @@ def test_run_quality_gate_can_refresh_hotspot_baseline(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ci_trigger_health":
             return module.CommandResult(
                 name=name,
@@ -510,6 +572,15 @@ def test_run_quality_gate_reports_hotspot_checks_without_failing_gate(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ci_trigger_health":
             return module.CommandResult(
                 name=name,
@@ -757,6 +828,15 @@ def test_run_quality_gate_records_skipped_step_without_counting_it_as_passed(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ci_trigger_health":
             return module.CommandResult(
                 name=name,
@@ -809,7 +889,7 @@ def test_run_quality_gate_records_skipped_step_without_counting_it_as_passed(
     assert freeze_row["passed"] is False
     assert freeze_row["returncode"] == module.SKIP_EXIT_CODE
     assert freeze_row["skip_reason"] == skip_line
-    assert summary["skipped_checks"] == ["freeze_rebuild"]
+    assert summary["skipped_checks"] == ["workflow_consistency", "freeze_rebuild"]
     assert summary["passed"] is True
     assert f"SKIPPED: freeze_rebuild did not run ({skip_line})" in capsys.readouterr().out
 
@@ -817,7 +897,7 @@ def test_run_quality_gate_records_skipped_step_without_counting_it_as_passed(
     assert "| freeze_rebuild | SKIP | 3 |" in report
     assert "### Skipped Checks (not verified)" in report
     assert f"- freeze_rebuild: {skip_line}" in report
-    assert "- Skipped checks: 1" in report
+    assert "- Skipped checks: 2" in report
 
 
 def test_run_quality_gate_fails_when_freeze_commit_missing_without_opt_in(
@@ -830,6 +910,15 @@ def test_run_quality_gate_fails_when_freeze_commit_missing_without_opt_in(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ci_trigger_health":
             return module.CommandResult(
                 name=name,
@@ -879,5 +968,5 @@ def test_run_quality_gate_fails_when_freeze_commit_missing_without_opt_in(
 
     freeze_row = next(row for row in summary["commands"] if row["name"] == "freeze_rebuild")
     assert freeze_row["status"] == "failed"
-    assert summary["skipped_checks"] == []
+    assert summary["skipped_checks"] == ["workflow_consistency"]
     assert summary["passed"] is False
