@@ -133,7 +133,33 @@ phase: bootstrap   # 或 steady
    `push=DEAD` 硬红 3、`UNVERIFIED-MAIN` 6、`STALE` 3 三者之一，而不是 0 或 5。
    这一步的 run id 与本文件第一次 bootstrap run 的 id 一起留档在下面的表格里。
 
-### 留档：门禁自身的两次 run
+### 两步结构：报告 step 与判定 step
+
+一次 `run:` 步骤只要非零就是把 job 判红，所以「既要打印 BOOTSTRAP、又要在 steady
+里阻断」不能挤在一个 step 里：那样 bootstrap 也会红，整个 bootstrap 就白开了。
+现在拆成两步（`.github/workflows/ci.yml` 的 quality job）：
+
+| step | 命令 | bootstrap | steady |
+| --- | --- | --- | --- |
+| `CI trigger health report` | `--mode report` | **exit 0**（合法 bootstrap），但同屏打印 `CI gate: NOT VERIFIED (bootstrap) — 单独记账，不计入通过数，也不按失败算`；三种情形自己非零：无载体文件 = 3、`phase` 非法/未知键 = 2、main 已承载被验证 tree 仍写 bootstrap = 3 | 打印全部结论行，exit 0（阻断交给下一步） |
+| `CI trigger health verdict` | `--mode verdict` | `if: steps.ci_trigger_health_report.outputs.phase != 'bootstrap'` 为假 → 具名跳过，job summary 写入 `skipped: bootstrap phase` | 按 liveness 阻断：`push=DEAD` → 3、`UNKNOWN` → 3 |
+
+报告 step 绿不等于绿：`NOT VERIFIED` 同时出现在日志、job summary 与
+`run_quality_gate.py` 的 not_verified 桶里；判定 step 的跳过在 UI 上是具名
+`skipped: bootstrap phase`，不是一个谁也看不见的灰勾。
+
+### bootstrap → steady 与 ruleset 的三句话
+
+1. **bootstrap 期间靠人合并**，这是既定事实，不是临时妥协：ruleset 等 steady 绿灯
+   出现之后再建，在 bootstrap 下先建 ruleset 等于把「人合并」伪装成「机器阻断」。
+2. **从 bootstrap 转 steady 的动作 = 在 PR 里删掉 `phase: bootstrap` 行**（文件里改
+   写 `phase: steady`，不许留空——留空 = 没有载体决定，报告 step 退出 3），并且该
+   PR 必须**先于 ruleset 建立**合入。
+3. **ruleset 只 require `quality` 一个 check 名**，不把报告 step（`CI main tree
+   verified` 等同层信号）设成 required，避免双红时无法判定是谁拦的；建完必须做
+   **反证**——故意让一个 PR 缺 `quality` 通过，确认 GitHub 真的拦住并留档。
+
+
 
 | 阶段 | 分支 | run id | 结论行原文 | 退出码 |
 | --- | --- | --- | --- | --- |

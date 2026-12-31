@@ -142,11 +142,39 @@ jobs:
           python -m pip install --upgrade pip setuptools>=84.1.0 wheel
           pip install -e .[dev]
 
-      # The unified gate below runs this script too; the standalone step keeps
-      # the signal visible on its own and fails loudly when main has had no
-      # push-triggered run for 7 days (or when the API is unreachable).
-      - name: CI trigger health
-        run: python scripts/check_ci_trigger_health.py --root . --json
+      # Two steps, not one. `run:` turns any non-zero exit into a failed job, so
+      # a single step that both reports `BOOTSTRAP` and blocks in `steady` would
+      # block during bootstrap as well. The report step may be green during a
+      # legitimate bootstrap but must howl when the season cannot be justified
+      # (no carrier file = exit 3, typo'd phase = exit 2, a bootstrap that
+      # outlived its reason = exit 3). The verdict step is the one that blocks,
+      # and it is skipped with a named reason instead of a grey check.
+      - name: CI trigger health report
+        id: ci_trigger_health_report
+        run: |
+          set +e
+          outputs_file="$(mktemp)"
+          python scripts/check_ci_trigger_health.py --root . --mode report \
+            --github-output "${outputs_file}"
+          code=$?
+          set -e
+          cat "${outputs_file}" >> "$GITHUB_OUTPUT"
+          phase="$(sed -n 's/^phase=//p' "${outputs_file}" | tail -n 1)"
+          if [ "${code}" -ne 0 ]; then
+            echo "CI trigger health report exited ${code}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "${phase}" = "bootstrap" ]; then
+            {
+              echo "CI trigger verdict: skipped: bootstrap phase"
+              echo "NOT VERIFIED: phase=bootstrap — blocking disabled, push=DEAD, main-tree=UNVERIFIED"
+              echo "本 PR 未被阻断是因为 bootstrap，不是因为它通过了"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "${code}"
+
+      - name: CI trigger health verdict
+        if: steps.ci_trigger_health_report.outputs.phase != 'bootstrap'
+        run: python scripts/check_ci_trigger_health.py --root . --json --mode verdict
 
       # Per-trigger liveness above can be DEGRADED (push dead, PR alive, carrier
       # decision on file). This step answers the stricter question the degraded

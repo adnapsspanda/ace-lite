@@ -31,12 +31,17 @@ def test_quality_job_runs_both_ci_liveness_steps() -> None:
     names = [str(step.get("name") or "") for step in steps]
     commands = " ".join(str(step.get("run") or "") for step in steps)
 
-    assert "CI trigger health" in names
+    # Two steps, not one: the report step may be green during a legitimate
+    # bootstrap, the verdict step is the one that blocks (and skips itself,
+    # named, during bootstrap).
+    assert "CI trigger health report" in names
+    assert "CI trigger health verdict" in names
     assert "CI main tree verified" in names
     assert "scripts/check_ci_trigger_health.py" in commands
     assert "scripts/check_main_tree_verified.py" in commands
     # Order matters: a dead channel is reported before the stricter tree check.
-    assert names.index("CI trigger health") < names.index("CI main tree verified")
+    assert names.index("CI trigger health report") < names.index("CI main tree verified")
+    assert names.index("CI trigger health verdict") < names.index("CI main tree verified")
 
 
 def test_trigger_section_still_declares_all_three_triggers() -> None:

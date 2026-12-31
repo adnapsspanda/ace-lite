@@ -1100,11 +1100,14 @@ def run_quality_gate(
         if status == "bootstrap":
             # Blocking is off because the owner recorded a legitimate bootstrap
             # season — not because anything passed. Same bucket as "unverified",
-            # its own count line, and never a silent green.
+            # its own count line, and never a silent green: the run summary and
+            # the step summary both carry "NOT VERIFIED (bootstrap)". It does
+            # not fail the gate either, because a second red step would make
+            # "bootstrap" and "broken" indistinguishable — the whole point of
+            # splitting report from verdict.
             reason = str(summary.get("not_verified_reason") or "NOT VERIFIED: bootstrap")
             bootstrap_checks.append({"name": name, "reason": reason})
             not_verified_checks.append({"name": name, "reason": reason})
-            all_required_passed = False
             print(f"NOT VERIFIED (bootstrap): {name} ({reason})")
             continue
         if status == "skipped":

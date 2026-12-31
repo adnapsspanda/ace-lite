@@ -1145,3 +1145,156 @@ def test_gate_counts_not_verified_apart_from_skipped() -> None:
     assert module._skipped_check_count(summary) == 1
     assert module._not_verified_check_count(summary) == 2
     assert not hasattr(module, "_degraded_check_count")
+
+
+# --------------------------------------------------------------------------
+# Two steps, not one: the report step's own exit codes, and the CSV split
+# --------------------------------------------------------------------------
+
+
+def test_report_mode_goes_green_on_a_legitimate_bootstrap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A green report step is allowed — silence is not: NOT VERIFIED is printed."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_bootstrap_runs(pr_tree=TREE_OTHER),
+        trees=_bootstrap_trees(pr_tree=TREE_OTHER),
+    )
+    outputs = tmp_path / "github-output"
+
+    assert (
+        _main(module, tmp_path, "--mode", "report", "--github-output", str(outputs)) == 0
+    )
+    out = capsys.readouterr().out
+    assert "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED" in out
+    assert "本 PR 未被阻断是因为 bootstrap，不是因为它通过了" in out
+    assert module.CONCLUSION_NOT_VERIFIED in out
+    assert "phase=bootstrap" in outputs.read_text(encoding="utf-8")
+
+
+def test_report_mode_without_a_carrier_file_is_no_decision_exit_3(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+    )
+
+    assert _main(module, tmp_path, "--mode", "report") == 3
+    out = capsys.readouterr().out
+    assert "CI carrier: no decision" in out
+
+
+@pytest.mark.parametrize(
+    "carrier_text",
+    [
+        "phase: park\n",
+        "phase: bootstrap\nwaivers:\n  - id: w1\n",
+        "phase: bootstrap\nbootstrap_until: 2027-01-31\n",
+    ],
+)
+def test_report_mode_with_an_illegal_phase_is_exit_2(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    carrier_text: str,
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, carrier_text)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+    )
+
+    assert _main(module, tmp_path, "--mode", "report") == 2
+    captured = capsys.readouterr()
+    assert "ci-carrier.yml" in captured.err
+    # It still reported: a red step has to say what it saw before it goes red.
+    assert "CI liveness" in captured.out or "CI static" in captured.out
+
+
+def test_report_mode_bootstrap_that_outlived_its_reason_is_exit_3(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_bootstrap_runs(pr_tree=TREE_MAIN),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+    )
+
+    assert _main(module, tmp_path, "--mode", "report") == 3
+    out = capsys.readouterr().out
+    assert (
+        "CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree"
+        in out
+    )
+    assert module.CONCLUSION_NOT_VERIFIED not in out
+
+
+def test_verdict_mode_keeps_blocking_a_dead_push_channel_in_steady(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+    )
+
+    assert _main(module, tmp_path, "--mode", "verdict") == 3
+    out = capsys.readouterr().out
+    assert "CI liveness: push=DEAD" in out
+    assert module.CONCLUSION_NOT_VERIFIED not in out
+
+
+def _quality_steps() -> list[dict[str, Any]]:
+    import yaml
+
+    workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    document = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    return list(document["jobs"]["quality"]["steps"])
+
+
+def test_ci_workflow_splits_report_and_verdict_steps() -> None:
+    steps = _quality_steps()
+    by_name = {step.get("name"): step for step in steps}
+
+    report = by_name["CI trigger health report"]
+    assert "--mode report" in str(report["run"])
+    assert report["id"] == "ci_trigger_health_report"
+    assert 'echo "CI trigger verdict: skipped: bootstrap phase"' in str(report["run"])
+    assert "NOT VERIFIED" in str(report["run"])
+
+    verdict = by_name["CI trigger health verdict"]
+    assert "--mode verdict" in str(verdict["run"])
+    # `if: false` on bootstrap, but named and readable rather than a grey check.
+    assert verdict["if"] == (
+        "steps.ci_trigger_health_report.outputs.phase != 'bootstrap'"
+    )
+
+    # The trigger section must never be touched by the two-step split.
+    workflow = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml"
+    import yaml
+
+    document = yaml.safe_load(workflow.read_text(encoding="utf-8"))
+    triggers = document.get(True) or document.get("on")
+    assert "main" in triggers["push"]["branches"]
+    assert "pull_request" in triggers
+    assert "workflow_dispatch" in triggers

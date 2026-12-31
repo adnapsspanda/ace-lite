@@ -45,6 +45,23 @@ Exit codes:
     4  UNVERIFIABLE: the selected carrier has no observable remote CI
     5  BOOTSTRAP: blocking disabled by a legitimate `phase: bootstrap`
 
+Two steps, not one. `run:` turns any non-zero exit into a failed job, so a
+single step that both reports `BOOTSTRAP` and blocks in `steady` would block
+during bootstrap as well. `--mode report` is the report step (it may go green
+during a legitimate bootstrap, and legitimately fails when the carrier cannot
+justify the season) and `--mode verdict` is the blocking step (it is skipped by
+`if:` during bootstrap, with a named reason):
+
+    report   0  the report was produced: static green and the season readable
+             1  static layer failed
+             2  `phase` invalid, empty, or an unknown key in an existing file
+             3  no carrier file at all (no decision), or `phase: bootstrap`
+                while main already carries a verified tree
+    verdict  full liveness semantics, unchanged (0 / 3 / 4 / 5)
+
+`--mode full` (the default) is the pre-existing single-step behaviour and is
+what the quality gate calls.
+
 Offline, without `gh`, or unauthenticated the static layer still runs and the
 liveness layer reports UNKNOWN with exit code 3, so an unverifiable remote can
 never look like a pass.
@@ -83,6 +100,11 @@ USAGE_EXIT = 2
 LIVENESS_EXIT = 3
 UNVERIFIABLE_EXIT = 4
 BOOTSTRAP_EXIT = 5
+
+MODE_FULL = "full"
+MODE_REPORT = "report"
+MODE_VERDICT = "verdict"
+MODES = (MODE_FULL, MODE_REPORT, MODE_VERDICT)
 
 DEFAULT_WINDOW_DAYS = 7
 DEFAULT_WORKFLOW = Path(".github/workflows/ci.yml")
@@ -128,6 +150,13 @@ CONCLUSION_BOOTSTRAP = (
     "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED"
 )
 CONCLUSION_BOOTSTRAP_NOTE = "本 PR 未被阻断是因为 bootstrap，不是因为它通过了"
+# The accounting line: a green report step must still say out loud that nothing
+# was verified. It is printed by `--mode report`, never by `--mode verdict`.
+CONCLUSION_NOT_VERIFIED = (
+    "CI gate: NOT VERIFIED (bootstrap) — 单独记账，不计入通过数，也不按失败算"
+)
+CONCLUSION_NO_DECISION = "CI carrier: no decision — {path} is missing (report step exits 3)"
+
 CONCLUSION_PULL_REQUEST_INFO = (
     "CI liveness: pull_request={status} (informational, self run excluded)"
 )
@@ -1478,7 +1507,45 @@ def build_report(
     return Report(static=static, liveness=liveness, verdict=liveness.status)
 
 
-def _print_report(*, report: Report, json_output: bool) -> None:
+def report_mode_exit_code(report: Report, *, carrier: CarrierDecision | None) -> int:
+    """The report step's own verdict: it may not block, but it may not lie.
+
+    A legitimate `phase: bootstrap` is green here on purpose (a second red step
+    would make "bootstrap" and "broken" look identical). Everything that makes
+    the season unreadable — no file, a typo'd phase, a bootstrap that outlived
+    its reason — stays non-zero, so "blocking is off" never becomes a hole
+    through which a decision-less repository slides.
+    """
+
+    if report.verdict == "static_failed":
+        return STATIC_EXIT
+    if report.liveness is None:
+        return 0
+    if report.liveness.bootstrap_invalid:
+        return LIVENESS_EXIT
+    if carrier is None or not carrier.exists:
+        return LIVENESS_EXIT
+    if report.liveness.bootstrap:
+        return 0
+    return 0
+
+
+def write_github_output(path: Path, *, phase: str, verdict: str) -> None:
+    """Append `phase` / `verdict` to `$GITHUB_OUTPUT` for the next step's `if:`."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(f"phase={phase or 'none'}\n")
+        handle.write(f"verdict={verdict}\n")
+
+
+def _print_report(
+    *,
+    report: Report,
+    json_output: bool,
+    mode: str = MODE_FULL,
+    carrier: CarrierDecision | None = None,
+) -> None:
     if json_output:
         print(json.dumps(report.to_payload(), ensure_ascii=False))
         return
@@ -1495,6 +1562,13 @@ def _print_report(*, report: Report, json_output: bool) -> None:
             print(line)
         if report.liveness.status != "ok" and report.liveness.detail:
             print(f"CI liveness detail: {report.liveness.detail}")
+    if mode == MODE_REPORT:
+        # The report step is allowed to be green during bootstrap; it is not
+        # allowed to be quiet about it.
+        if carrier is not None and not carrier.exists:
+            print(CONCLUSION_NO_DECISION.format(path=carrier.path))
+        if report.liveness is not None and report.liveness.bootstrap:
+            print(CONCLUSION_NOT_VERIFIED)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1561,7 +1635,26 @@ def main(argv: list[str] | None = None) -> int:
             "so this can never enable a silent pass there."
         ),
     )
+    parser.add_argument(
+        "--mode",
+        choices=MODES,
+        default=MODE_FULL,
+        help=(
+            "`full` (default) keeps the single-step semantics; `report` is the "
+            "non-blocking report step (green on a legitimate bootstrap, non-zero "
+            "when the season cannot be justified); `verdict` is the blocking step."
+        ),
+    )
+    parser.add_argument(
+        "--github-output",
+        default=None,
+        help=(
+            "Append `phase=` and `verdict=` to this file (pass $GITHUB_OUTPUT) so "
+            "the verdict step can skip itself with a readable reason."
+        ),
+    )
     args = parser.parse_args(argv)
+    mode = str(args.mode)
 
     if int(args.days) <= 0:
         print(f"error: --days must be positive (got {args.days})", file=sys.stderr)
@@ -1577,11 +1670,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.carrier_file
         else load_carrier_decision(root)
     )
-    if decision.error and not bool(args.skip_liveness):
+    if decision.error:
         # A season nobody can parse is not a season: refuse to guess bootstrap
-        # or steady, and do not let a typo silently keep the gate soft.
+        # or steady, and do not let a typo silently keep the gate soft. The
+        # report step still prints its lines first — a red step has to say what
+        # it saw — and then exits 2.
         print(f"error: {decision.error}", file=sys.stderr)
-        return USAGE_EXIT
+        if mode != MODE_REPORT:
+            return USAGE_EXIT
     report = build_report(
         root=root,
         workflow_path=workflow_path,
@@ -1592,7 +1688,21 @@ def main(argv: list[str] | None = None) -> int:
         expected_sha=str(args.expect_sha) if args.expect_sha else None,
         carrier_decision=decision,
     )
-    _print_report(report=report, json_output=bool(args.json_output))
+    _print_report(
+        report=report,
+        json_output=bool(args.json_output),
+        mode=mode,
+        carrier=decision,
+    )
+    if args.github_output:
+        phase = report.liveness.phase if report.liveness is not None else ""
+        write_github_output(
+            Path(str(args.github_output)), phase=str(phase), verdict=report.verdict
+        )
+    if mode == MODE_REPORT:
+        if decision.error:
+            return USAGE_EXIT
+        return report_mode_exit_code(report, carrier=decision)
     return report.exit_code
 
 
