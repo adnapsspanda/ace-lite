@@ -152,9 +152,10 @@ phase: bootstrap   # 或 steady
 
 1. **bootstrap 期间靠人合并**，这是既定事实，不是临时妥协：ruleset 等 steady 绿灯
    出现之后再建，在 bootstrap 下先建 ruleset 等于把「人合并」伪装成「机器阻断」。
-2. **从 bootstrap 转 steady 的动作 = 在 PR 里删掉 `phase: bootstrap` 行**（文件里改
-   写 `phase: steady`，不许留空——留空 = 没有载体决定，报告 step 退出 3），并且该
-   PR 必须**先于 ruleset 建立**合入。
+2. **从 bootstrap 转 steady 的动作 = 把 `.github/ci-carrier.yml` 里的 `phase: bootstrap`
+   显式改写成 `phase: steady`**（只改值，保持单一键，不加任何其他字段）。**不要删除
+   这个文件**：删文件等于「无载体决定」，报告 step 仍以退出码 3 硬红，不是回到 steady。
+   该 PR 必须**先于 ruleset 建立**合入。
 3. **ruleset 只 require `quality` 一个 check 名**，不把报告 step（`CI main tree
    verified` 等同层信号）设成 required，避免双红时无法判定是谁拦的；建完必须做
    **反证**——故意让一个 PR 缺 `quality` 通过，确认 GitHub 真的拦住并留档。
