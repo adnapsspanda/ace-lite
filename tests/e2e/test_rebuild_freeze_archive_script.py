@@ -67,12 +67,24 @@ requires_frozen_commit = pytest.mark.skipif(
 
 @requires_frozen_commit
 def test_rebuild_freeze_archive_check_verifies_expected_sha256(tmp_path: Path) -> None:
+    """Level 1 when the local zlib reproduces git's bytes, level 2 when it does not.
+
+    The verdict is toolchain-dependent (CI's zlib != this one), so the assertion is
+    on the successful outcome, not on which level achieved it; the level-1 wording
+    and the level-2 degradation are each covered explicitly below and in
+    test_rebuild_freeze_archive_check_degrades_to_content_equivalence.
+    """
     result = _run("--check", "--root", str(REPO_ROOT), "--out-dir", str(tmp_path / "out"))
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert EXPECTED_SHA256 in result.stdout
-    assert "VERDICT: byte-identical rebuild (level 1: exact bytes)" in result.stdout
+    assert "VERDICT:" in result.stdout
     assert "SKIPPED" not in result.stdout
+    if "VERDICT: byte-identical rebuild (level 1: exact bytes)" in result.stdout:
+        assert "degrading to content equivalence" not in result.stdout
+    else:
+        assert "VERDICT: byte difference, degrading to content equivalence" in result.stdout
+        assert "VERDICT: content-equivalent, byte difference is compressor/toolchain only (level 2)" in result.stdout
 
 
 @requires_frozen_commit
