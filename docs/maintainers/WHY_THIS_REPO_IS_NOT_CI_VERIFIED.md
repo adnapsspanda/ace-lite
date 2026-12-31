@@ -62,6 +62,7 @@
 | `CI gate: 锚点 (ii) 合并 push run — OK：run <id> conclusion=<结论>\| 缺失：main tip <sha7> 没有 push run` | 条件 ② 的锚点：该 tip 对应的合并 push run 及其结论。缺 (ii) 即非零 | 参与 |
 | `CI gate: 锚点 (iii) main tree — OK：<tree> \| 缺失：无法从 main tip <sha7> 推出 tree` | 条件 ② 的锚点：由该 tip 推出的 main tree 哈希。缺 (iii) 即非零 | 参与 |
 | `CI gate: 锚点陈旧 — main tip <sha> 落后于 origin/main <sha>（合并可能绕过 PR）` | 本次 PR run 观察到的 main tip 不是仓库当前最新合并：可能有一次合并绕过了 PR | 3 |
+| `CI gate: 锚点陈旧检查 — 跳过：读不到本地 main ref（锚点 (i)(ii)(iii) 取自 origin/main 远端 HEAD，本身即当前合并）` | 默认 checkout 没有 `origin/main`，陈旧检查无从比较：显式说明跳过，而不是静默通过 | 0 |
 | `CI gate: OK — steady: 三条硬性条件都成立（main tree == 已验证 PR head tree；最近合入的 PR 有 pull_request OK 记录；main tip 的合并 push run 成功）` | steady 三条硬性条件都成立 | 0 |
 | `CI gate: FAIL — steady: <原因>` | steady 至少一条硬性条件不成立 | 3 |
 | `CI gate: PENDING — steady: 判定硬性条件所依赖的 run 仍在执行，等它结束再判定` | 不成立的判断所依赖的 run 还没结束：等待，不算红 | 0 |
@@ -167,6 +168,9 @@ quality 不参与 main push，所以 main push 上出现 `test` / `docs` success
 （说明中间可能有合并绕过了 PR），打印
 `CI gate: 锚点陈旧 — main tip <sha> 落后于 origin/main <sha>（合并可能绕过 PR）`
 并以 **exit 3** 结束。三条条件全绿而锚点陈旧时，门判失败而不是成功：绿的是旧锚点。
+默认 `actions/checkout` 不取 `origin/main` 引用时，这一行改为显式打印
+`CI gate: 锚点陈旧检查 — 跳过：读不到本地 main ref（锚点 (i)(ii)(iii) 取自 origin/main 远端 HEAD，本身即当前合并）`，
+不把「没得比」装成「比过且没问题」。
 
 ### 这条口径的已知盲区（由 ruleset 承担，不由本脚本承担）
 

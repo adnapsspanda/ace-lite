@@ -184,6 +184,13 @@ CONCLUSION_ANCHOR_MAIN_TREE = "CI gate: 锚点 (iii) main tree — {status}：{d
 CONCLUSION_ANCHOR_STALE = (
     "CI gate: 锚点陈旧 — main tip {main_sha} 落后于 origin/main {latest_sha}（合并可能绕过 PR）"
 )
+# In a default actions/checkout there is no origin/main ref at all, so the stale
+# check has nothing to compare. Say so, instead of letting a silent no-op read
+# as "the staleness check ran and found nothing".
+CONCLUSION_ANCHOR_STALE_SKIPPED = (
+    "CI gate: 锚点陈旧检查 — 跳过：读不到本地 main ref"
+    "（锚点 (i)(ii)(iii) 取自 origin/main 远端 HEAD，本身即当前合并）"
+)
 ANCHOR_OK = "ok"
 ANCHOR_MISSING = "missing"
 ANCHOR_STALE = "stale"
@@ -405,6 +412,7 @@ class LivenessResult:
     anchor_observed_sha: str = ""
     anchor_latest_sha: str = ""
     anchor_stale: bool = False
+    anchor_local_ref: bool = False
 
     def channel(self, event: str) -> ChannelResult | None:
         for item in self.channels:
@@ -559,6 +567,8 @@ class LivenessResult:
                     latest_sha=self.anchor_latest_sha or "?",
                 )
             )
+        elif not self.anchor_local_ref:
+            lines.append(CONCLUSION_ANCHOR_STALE_SKIPPED)
         return lines
 
     def conclusion_line(self) -> str:
@@ -596,6 +606,7 @@ class LivenessResult:
             "anchor_observed_sha": self.anchor_observed_sha,
             "anchor_latest_sha": self.anchor_latest_sha,
             "anchor_stale": bool(self.anchor_stale),
+            "anchor_local_ref": bool(self.anchor_local_ref),
             "carrier_decision": self.carrier_decision.to_payload() if self.carrier_decision else None,
             "channels": [item.to_payload() for item in self.channels],
             "base_sha": push.base_sha if push is not None else "",
@@ -1863,6 +1874,7 @@ def _apply_steady(
     result.anchor_push_run_id = conditions.push_run_id
     result.anchor_push_run_conclusion = conditions.push_run_conclusion
     result.anchor_observed_sha = observed
+    result.anchor_local_ref = bool(observed)
     result.anchor_latest_sha = latest or ""
     result.anchor_stale = bool(observed and latest and observed != latest)
     missing: list[str] = []

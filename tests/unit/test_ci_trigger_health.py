@@ -1076,6 +1076,31 @@ def test_steady_stale_anchor_is_exit_3(
     assert module.CONCLUSION_STEADY_OK not in out
 
 
+def test_steady_stale_check_says_skipped_without_a_local_main_ref(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No `origin/main` ref (CI checkout shape): say the stale check was skipped.
+
+    A silent no-op would let readers believe the staleness check ran and found
+    nothing; the anchors then come from the remote HEAD, so the line says that.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+    )
+
+    assert _main(module, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "CI gate: 锚点陈旧检查 — 跳过：读不到本地 main ref" in out
+    assert "CI gate: 锚点陈旧 —" not in out
+
+
 def _informational_line(label: str) -> str:
     return f"CI liveness: pull_request={label} (informational, self run excluded)"
 
