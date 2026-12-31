@@ -116,11 +116,16 @@ def _fake_gh(  # type: ignore[no-untyped-def]
             raise raises
         text = " ".join(str(part) for part in command)
         if " fetch " in f" {text} ":
-            # `git fetch origin ...` moves the remote-tracking ref; without a
-            # `fetched_main_sha` it fails, exactly like an offline runner.
-            if fetch_fails or fetched_main_sha is None:
+            # `git fetch origin <refspec>` into the scratch ref. A default run
+            # fetches fine (as a networked runner does); `fetch_fails` simulates
+            # a runner where *both* attempts fail.
+            if fetch_fails:
                 return subprocess.CompletedProcess(command, 128, "", "could not fetch")
             state["fetched"] = True
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if "update-ref" in text:
+            # The gate deletes the scratch ref again before deciding.
+            state["deleted"] = True
             return subprocess.CompletedProcess(command, 0, "", "")
         if "ls-remote" in text:
             output = f"{base_sha}\trefs/heads/main\n" if base_sha else ""
@@ -129,8 +134,12 @@ def _fake_gh(  # type: ignore[no-untyped-def]
             # No local object database in a tmp_path: every tree comes from gh,
             # exactly as in CI where only the checked-out commit is present.
             # `local_main_sha` opts into a stale local `origin/main` ref so the
-            # anchor staleness check can be exercised.
-            ref_sha = fetched_main_sha if state["fetched"] else local_main_sha
+            # anchor staleness check can be exercised; the scratch ref holds
+            # `fetched_main_sha` (default: the carrier's main tip).
+            if state["fetched"]:
+                ref_sha = fetched_main_sha or base_sha or local_main_sha
+            else:
+                ref_sha = local_main_sha
             if ref_sha and "^{tree}" not in text:
                 return subprocess.CompletedProcess(command, 0, f"{ref_sha}\n", "")
             return subprocess.CompletedProcess(command, 128, "", "not a git repository")
@@ -1072,6 +1081,10 @@ def test_steady_stale_anchor_is_exit_3(
             }
         ],
         local_main_sha=OLD_SHA,
+        # The fetch confirms OLD_SHA instead of moving the ref: the checkout is
+        # not stale *relative to itself*, but the tip is behind the remote HEAD
+        # the API reports — the second way this check must fire.
+        fetched_main_sha=OLD_SHA,
         base_sha=MAIN_SHA,
     )
 
@@ -1087,19 +1100,56 @@ def test_steady_stale_anchor_is_exit_3(
     assert module.CONCLUSION_STEADY_OK not in out
 
 
-def test_steady_stale_check_reports_a_failed_fetch_instead_of_hiding_it(
+def test_steady_stale_check_fails_when_both_fetch_attempts_fail(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """No origin/main and no network: say the fetch failed, never fake a pass.
+    """No usable fetch: the remote main cannot be determined, so steady is not decided.
 
-    A silent no-op would let readers believe the staleness check ran and found
-    nothing; the explicit line names the failed refresh and the ref it kept using.
+    Falling back to "whatever ref we happen to have" would be judging on a guess:
+    a checkout with no `origin/main` and no network has no trustworthy remote tip
+    at all. The gate names the two failed attempts and blocks.
     """
 
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
     _write_carrier(tmp_path, CARRIER_STEADY)
-    _fake_gh(
+    calls = _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+        fetch_fails=True,
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 锚点陈旧检查 — 无法确定远端 main（两次 fetch 均失败）" in out
+    # No guess: neither a judged tip nor a stale/fresh verdict is printed.
+    assert "判定用 main tip" not in out
+    assert "CI gate: 锚点陈旧 —" not in out
+    assert "锚点陈旧检查 — OK" not in out
+    assert module.CONCLUSION_STEADY_OK not in out
+    # Both attempts were really made (forced refspec, then the plain one).
+    fetch_calls = [" ".join(call) for call in calls if " fetch " in f" {' '.join(call)} "]
+    assert len(fetch_calls) == 2
+    assert "refs/heads/main:refs/ace-anchor/main" in fetch_calls[0]
+    assert fetch_calls[0].lstrip().startswith("git") or " -C " in fetch_calls[0]
+
+
+def test_steady_fetches_into_a_scratch_ref_and_cleans_it_up(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The fetch never rewrites the developer's `origin/main`, and the scratch ref goes away.
+
+    A hand-run gate must not have silent side effects on someone else's refs, so
+    main is fetched into `ANCHOR_REF` and that ref is deleted again before the
+    verdict is printed.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    calls = _fake_gh(
         monkeypatch,
         module,
         runs_by_event=_steady_runs(),
@@ -1108,14 +1158,14 @@ def test_steady_stale_check_reports_a_failed_fetch_instead_of_hiding_it(
 
     assert _main(module, tmp_path) == 0
     out = capsys.readouterr().out
-    assert (
-        "CI gate: 锚点陈旧检查 — git fetch origin main 失败，origin/main 未刷新（沿用 不存在）"
-        in out
+    fetched = [" ".join(call) for call in calls if " fetch " in f" {' '.join(call)} "]
+    assert fetched
+    assert all(f"refs/heads/main:{module.ANCHOR_REF}" in call for call in fetched)
+    assert not any("refs/remotes/origin/main" in call for call in fetched)
+    assert any(
+        "update-ref" in " ".join(call) and module.ANCHOR_REF in " ".join(call) for call in calls
     )
-    assert (
-        "CI gate: 锚点陈旧检查 — 判定用 main tip aaaaaaa（来源：远端 HEAD（无本地 ref））" in out
-    )
-    assert "CI gate: 锚点陈旧 —" not in out
+    assert f"CI gate: 锚点陈旧检查 — 判定用 main tip {MAIN_SHA[:7]}（来源：fetch 后 {module.ANCHOR_REF}）" in out
 
 
 def test_steady_stale_check_fires_when_the_fetch_moves_origin_main(
@@ -1144,8 +1194,11 @@ def test_steady_stale_check_fires_when_the_fetch_moves_origin_main(
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
     assert f"CI gate: 锚点陈旧检查 — fetch 前 origin/main {OLD_SHA[:7]}" in out
-    assert f"，fetch 后 origin/main {MAIN_SHA[:7]}（已前进）" in out
-    assert f"CI gate: 锚点陈旧检查 — 判定用 main tip {MAIN_SHA[:7]}（来源：fetch 后 origin/main）" in out
+    assert f"，fetch 后 {module.ANCHOR_REF} {MAIN_SHA[:7]}（已前进）" in out
+    assert (
+        f"CI gate: 锚点陈旧检查 — 判定用 main tip {MAIN_SHA[:7]}"
+        f"（来源：fetch 后 {module.ANCHOR_REF}）" in out
+    )
     assert (
         f"CI gate: 锚点陈旧 — main tip {OLD_SHA} 落后于 origin/main {MAIN_SHA}（合并可能绕过 PR）"
         in out
