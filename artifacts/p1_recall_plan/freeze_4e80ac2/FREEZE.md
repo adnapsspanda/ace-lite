@@ -17,10 +17,10 @@ of the values below drifting after the fact.
 | `baseline_literals_probe_result.json` | Recorded probe output (9/9 queries identical) |
 | `MANIFEST.sha256` | SHA-256 of every file above plus the frozen source files |
 
-`MANIFEST.sha256` also pins `scripts/rebuild_freeze_4e80ac2.sh`. Its `src/`
-entries record the bytes at `4e80ac2`, not at the current HEAD, so
-`sha256sum -c` reports them as changed once the branch moves on; check those
-lines against a checkout of `4e80ac2` instead.
+`MANIFEST.sha256` also pins `scripts/rebuild_freeze_4e80ac2.sh` and this file.
+Every entry records the bytes at `4e80ac2`, not at the current HEAD, so
+`sha256sum -c` reports `src/`, the script and `FREEZE.md` as changed once the
+branch moves on; check those lines against a checkout of `4e80ac2` instead.
 
 The package directory and its files are marked read-only (`chmod -R a-w`). If a
 verifier needs to change something, copy it out first; do not edit in place.
@@ -52,16 +52,35 @@ Expected properties of a correct rebuild:
 - gzip at git's default level (6), no `export-ignore` rules involved.
 
 `scripts/rebuild_freeze_4e80ac2.sh --check` exits 0 only when the rebuilt bytes
-match that checksum. Exit 1 means the rebuild drifted; the script also runs as
-the `freeze_rebuild` step of `scripts/run_quality_gate.py` and as a step of the
-`test` job in `.github/workflows/ci.yml`.
+match that checksum. Exit 1 means the rebuild drifted or could not be performed;
+the script also runs as the `freeze_rebuild` step of
+`scripts/run_quality_gate.py` and as a step of the `test` job in
+`.github/workflows/ci.yml`.
+
+**A skipped check is never a pass.** If commit `4e80ac2` is missing and cannot
+be fetched, the script exits 1 (failure) by default. Only the explicit opt-in
+flag `--allow-skip-missing-commit` turns that into a skip: the script then
+prints exactly one searchable line
+
+```text
+SKIPPED: pinned commit 4e80ac2 not present (fetch unavailable)
+```
+
+and exits 3. The gate keeps the strict default; with its own opt-in flag
+(`scripts/run_quality_gate.py --allow-skip-missing-freeze-commit`, or
+`--allow-skip-missing-freeze-commit` passed to the gate run) a skipped step is
+recorded as `"status": "skipped"` with that `SKIPPED:` line in `summary.json`
+and rendered as `SKIP` plus a "Skipped Checks (not verified)" section in
+`report.md`. Exit codes are therefore: 0 verified, 1 failed, 2 usage error,
+3 skipped (opt-in only).
 
 **Shallow clones.** The check needs commit `4e80ac2` in the local object store.
 A default CI checkout (depth 1) does not have it, so the script accepts
 `--fetch`, which fetches tag `freeze/p1-recall-4e80ac2` from `origin` when the
-commit is missing; the gate and the `test` job pass `--fetch`. Without it the
-script exits 1 with the exact `git fetch origin tag freeze/p1-recall-4e80ac2`
-hint. In a raw shallow clone `tests/e2e/test_rebuild_freeze_archive_script.py`
+commit is missing; the gate and the `test` job pass `--fetch` and nothing else,
+so a clone that still cannot reach the commit fails the check instead of
+silently skipping it. Without `--fetch` the script exits 1 with the exact
+`git fetch origin tag freeze/p1-recall-4e80ac2` hint. In a raw shallow clone `tests/e2e/test_rebuild_freeze_archive_script.py`
 skips its positive case for the same reason, leaving the CI/release gate as the
 authority.
 

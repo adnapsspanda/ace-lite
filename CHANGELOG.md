@@ -8,6 +8,17 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ### Changed
 
+- **A missing pinned commit now fails the freeze check instead of skipping it.**
+  `scripts/rebuild_freeze_4e80ac2.sh --check` already exited 1 when commit
+  `4e80ac2` was absent, but the e2e positive case and any `--check` driven by
+  hand could be skipped invisibly. The script now has exactly one skip path,
+  `--allow-skip-missing-commit`: it prints
+  `SKIPPED: pinned commit 4e80ac2 not present (fetch unavailable)` and exits 3.
+  `scripts/run_quality_gate.py` treats exit 3 as `"status": "skipped"` (never a
+  pass), writes the `SKIPPED:` line into `summary.json`, and renders `SKIP` plus
+  a "Skipped Checks (not verified)" section in `report.md`; the gate itself
+  stays strict unless `--allow-skip-missing-freeze-commit` is given.
+
 - **Frozen `4e80ac2` tarball removed; rebuild is now a gate.** Removed
   `artifacts/p1_recall_plan/freeze_4e80ac2/ace-lite-4e80ac2.tar.gz` (1.49 MB, a
   plain `git archive` of `src tests pyproject.toml`) because it is

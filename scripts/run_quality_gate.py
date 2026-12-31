@@ -32,6 +32,10 @@ HOTSPOT_TARGETS = [
 
 HOTSPOT_CHECK_NAMES = ("ruff_hotspots", "mypy_hotspots")
 
+# Exit code a step uses to say "I did not run, and that is explicit". It never counts
+# as a pass: the step is recorded as skipped with its SKIPPED: line in the summary.
+SKIP_EXIT_CODE = 3
+
 MYPY_HOTSPOT_COMPANION_TARGETS = {
     "src/ace_lite/orchestrator.py": (
         "src/ace_lite/orchestrator_runtime_support_types.py",
@@ -67,6 +71,10 @@ class CommandResult:
     @property
     def passed(self) -> bool:
         return self.returncode == 0
+
+    @property
+    def skipped(self) -> bool:
+        return self.returncode == SKIP_EXIT_CODE
 
 
 def _resolve_path(*, root: Path, value: str) -> Path:
@@ -546,6 +554,11 @@ def _diff_findings(
     }
 
 
+def _skipped_check_count(summary: dict[str, Any]) -> int:
+    skipped = summary.get("skipped_checks")
+    return len(skipped) if isinstance(skipped, list) else 0
+
+
 def _build_markdown(summary: dict[str, Any]) -> str:
     commands = summary.get("commands")
     command_rows = commands if isinstance(commands, list) else []
@@ -562,6 +575,7 @@ def _build_markdown(summary: dict[str, Any]) -> str:
         "",
         f"- Generated: {summary.get('generated_at', '')}",
         f"- Passed: {bool(summary.get('passed', False))}",
+        f"- Skipped checks: {_skipped_check_count(summary)}",
         f"- Fail on new vulnerabilities: {bool(summary.get('fail_on_new_vulns', False))}",
         "",
         "## Commands",
@@ -569,17 +583,33 @@ def _build_markdown(summary: dict[str, Any]) -> str:
         "| Name | Passed | Exit Code | Elapsed (ms) |",
         "| --- | :---: | ---: | ---: |",
     ]
+    skipped_rows: list[dict[str, Any]] = []
     for row in command_rows:
         if not isinstance(row, dict):
             continue
+        status = str(row.get("status") or "").strip().lower()
+        if not status:
+            status = "passed" if bool(row.get("passed", False)) else "failed"
+        if status == "skipped":
+            skipped_rows.append(row)
         lines.append(
             "| {name} | {passed} | {code} | {elapsed:.2f} |".format(
                 name=str(row.get("name") or ""),
-                passed="PASS" if bool(row.get("passed", False)) else "FAIL",
+                passed={"passed": "PASS", "skipped": "SKIP"}.get(status, "FAIL"),
                 code=int(row.get("returncode", 0) or 0),
                 elapsed=float(row.get("elapsed_ms", 0.0) or 0.0),
             )
         )
+    if skipped_rows:
+        lines.extend(["", "### Skipped Checks (not verified)", ""])
+        for row in skipped_rows:
+            lines.append(
+                "- {name}: {reason}".format(
+                    name=str(row.get("name") or ""),
+                    reason=str(row.get("skip_reason") or "SKIPPED: no reason reported"),
+                )
+            )
+        lines.append("")
     lines.extend(
         [
             "",
@@ -716,24 +746,33 @@ def _build_markdown(summary: dict[str, Any]) -> str:
     return "\n".join(lines).strip() + "\n"
 
 
+def _skip_reason_from_stdout(stdout: str) -> str:
+    for line in str(stdout or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("SKIPPED:"):
+            return stripped
+    return ""
+
+
 def _quality_commands(
     *,
     python_exe: str,
     coverage_json_path: Path,
+    allow_skip_missing_freeze_commit: bool = False,
 ) -> list[tuple[str, list[str]]]:
+    freeze_command = [
+        "bash",
+        "scripts/rebuild_freeze_4e80ac2.sh",
+        "--check",
+        "--root",
+        ".",
+        "--fetch",
+    ]
+    if allow_skip_missing_freeze_commit:
+        freeze_command.append("--allow-skip-missing-commit")
     return [
         ("ruff", [python_exe, "-m", "ruff", "check", *RUFF_TARGETS]),
-        (
-            "freeze_rebuild",
-            [
-                "bash",
-                "scripts/rebuild_freeze_4e80ac2.sh",
-                "--check",
-                "--root",
-                ".",
-                "--fetch",
-            ],
-        ),
+        ("freeze_rebuild", freeze_command),
         (
             "skills_lint",
             [python_exe, "-m", "pytest", "-q", "tests/unit/test_skills.py", "-k", "lint"],
@@ -805,6 +844,7 @@ def run_quality_gate(
     include_hotspot_checks: bool = True,
     hotspot_paths: list[str] | None = None,
     refresh_hotspot_baseline: bool = False,
+    allow_skip_missing_freeze_commit: bool = False,
 ) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     coverage_json_path = output_dir / "coverage.json"
@@ -815,6 +855,7 @@ def run_quality_gate(
     )
 
     command_summaries: list[dict[str, Any]] = []
+    skipped_check_names: list[str] = []
     hotspot_check_summaries: list[dict[str, Any]] = []
     all_required_passed = True
     friction_events_logged = 0
@@ -853,6 +894,7 @@ def run_quality_gate(
     for name, command in _quality_commands(
         python_exe=python_exe,
         coverage_json_path=coverage_json_path,
+        allow_skip_missing_freeze_commit=allow_skip_missing_freeze_commit,
     ):
         result = _run_command(name=name, command=command, cwd=root)
         _write_command_logs(result=result, output_dir=output_dir)
@@ -862,9 +904,15 @@ def run_quality_gate(
             "returncode": result.returncode,
             "elapsed_ms": result.elapsed_ms,
             "passed": result.passed,
+            "status": "skipped" if result.skipped else ("passed" if result.passed else "failed"),
         }
+        if result.skipped:
+            skip_reason = _skip_reason_from_stdout(result.stdout)
+            summary["skip_reason"] = skip_reason
+            skipped_check_names.append(result.name)
+            print(f"SKIPPED: {result.name} did not run ({skip_reason or 'no reason reported'})")
         command_summaries.append(summary)
-        if not result.passed:
+        if not result.passed and not result.skipped:
             all_required_passed = False
             _capture_friction(
                 query=name,
@@ -1000,6 +1048,7 @@ def run_quality_gate(
         "root": str(root),
         "fail_on_new_vulns": bool(fail_on_new_vulns),
         "commands": command_summaries,
+        "skipped_checks": skipped_check_names,
         "hotspot_checks": hotspot_check_summaries,
         "pip_audit": {
             "parsed": pip_parsed,
@@ -1092,6 +1141,15 @@ def main() -> int:
         dest="capture_friction",
         help="Disable automatic friction event capture.",
     )
+    parser.add_argument(
+        "--allow-skip-missing-freeze-commit",
+        action="store_true",
+        help=(
+            "Opt in to skipping the freeze rebuild check when its pinned commit is "
+            "unavailable (offline clone). The step is then recorded as SKIPPED in the "
+            "summary instead of passing; without this flag a missing commit fails the gate."
+        ),
+    )
     parser.set_defaults(capture_friction=True, include_hotspot_checks=True)
     args = parser.parse_args()
 
@@ -1114,6 +1172,7 @@ def main() -> int:
         include_hotspot_checks=bool(args.include_hotspot_checks),
         hotspot_paths=list(args.hotspot_paths) if isinstance(args.hotspot_paths, list) else None,
         refresh_hotspot_baseline=bool(args.refresh_hotspot_baseline),
+        allow_skip_missing_freeze_commit=bool(args.allow_skip_missing_freeze_commit),
     )
 
     summary_path = output_dir / "summary.json"

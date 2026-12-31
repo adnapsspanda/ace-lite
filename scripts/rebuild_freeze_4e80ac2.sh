@@ -9,17 +9,23 @@
 #
 # Usage:
 #   scripts/rebuild_freeze_4e80ac2.sh [--check] [--root DIR] [--out-dir DIR]
-#                                     [--fetch] [--keep]
+#                                     [--fetch] [--allow-skip-missing-commit]
+#                                     [--keep]
 #
 #   --check        Rebuild and verify (default mode).
 #   --root DIR     Repository root. Defaults to the parent of this script.
 #   --out-dir DIR  Where the rebuilt archive is written. Defaults to a temp dir.
 #   --fetch        If the pinned commit is missing (e.g. a shallow/filtered CI
 #                  clone), fetch tag freeze/p1-recall-4e80ac2 from origin first.
+#   --allow-skip-missing-commit
+#                  Opt-in only: when the pinned commit cannot be obtained, print
+#                  a single "SKIPPED: ..." line and exit 3 (skipped) instead of
+#                  failing. Without this flag a missing commit is an error.
 #   --keep         Keep the default temp dir and print its path.
 #   -h, --help     Show this help.
 #
-# Exit codes: 0 = verified, 1 = verification failed, 2 = usage error.
+# Exit codes: 0 = verified, 1 = verification failed or commit unavailable,
+#             2 = usage error, 3 = skipped (only with --allow-skip-missing-commit).
 #
 # Level 1 acceptance: rebuilt sha256 equals EXPECTED_SHA256 (byte-identical).
 # Level 2 degradation: when a newer zlib emits different deflate bytes, the
@@ -40,7 +46,7 @@ EXPECTED_FILES=880
 SOURCE_TAG="freeze/p1-recall-4e80ac2"
 
 usage() {
-  sed -n '10,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '10,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -48,6 +54,7 @@ ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR=""
 KEEP=0
 FETCH=0
+ALLOW_SKIP=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -57,6 +64,7 @@ while [ "$#" -gt 0 ]; do
     --out-dir) OUT_DIR="${2:-}"; shift 2 ;;
     --out-dir=*) OUT_DIR="${1#*=}"; shift ;;
     --fetch) FETCH=1; shift ;;
+    --allow-skip-missing-commit) ALLOW_SKIP=1; shift ;;
     --keep) KEEP=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *)
@@ -104,10 +112,16 @@ if ! git -C "$ROOT" cat-file -e "${COMMIT}^{commit}" 2>/dev/null && [ "$FETCH" -
 fi
 
 if ! git -C "$ROOT" cat-file -e "${COMMIT}^{commit}" 2>/dev/null; then
+  if [ "$ALLOW_SKIP" -eq 1 ]; then
+    echo "SKIPPED: pinned commit $COMMIT_SHORT not present (fetch unavailable)"
+    exit 3
+  fi
   echo "FATAL: commit $COMMIT is not present in $ROOT" >&2
   echo "       The freeze depends on this commit staying reachable; it is pinned by tag $SOURCE_TAG." >&2
   echo "       Fetch it with: git -C \"$ROOT\" fetch origin tag $SOURCE_TAG" >&2
   echo "       Shallow CI clones can pass --fetch to let this script do that." >&2
+  echo "       A missing commit is an error on purpose: a check that did not run must not" >&2
+  echo "       look green. Only pass --allow-skip-missing-commit to record an explicit skip." >&2
   exit 1
 fi
 

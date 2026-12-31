@@ -638,3 +638,148 @@ def test_hotspot_mypy_commands_expand_runtime_and_benchmark_companions() -> None
         "ace_lite.benchmark.report_summary",
         "ace_lite.benchmark.report_observability",
     ]
+
+
+def test_quality_commands_only_pass_skip_flag_when_opted_in(tmp_path: Path) -> None:
+    module = _load_script("run_quality_gate.py")
+
+    strict = dict(
+        module._quality_commands(
+            python_exe=sys.executable,
+            coverage_json_path=tmp_path / "coverage.json",
+        )
+    )
+    lenient = dict(
+        module._quality_commands(
+            python_exe=sys.executable,
+            coverage_json_path=tmp_path / "coverage.json",
+            allow_skip_missing_freeze_commit=True,
+        )
+    )
+
+    assert "--allow-skip-missing-commit" not in strict["freeze_rebuild"]
+    assert lenient["freeze_rebuild"] == [
+        *strict["freeze_rebuild"],
+        "--allow-skip-missing-commit",
+    ]
+
+
+def test_run_quality_gate_records_skipped_step_without_counting_it_as_passed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module = _load_script("run_quality_gate.py")
+    baseline_path = tmp_path / "baseline.json"
+    baseline_path.write_text(json.dumps({"findings": []}), encoding="utf-8")
+    output_dir = tmp_path / "out"
+    skip_line = "SKIPPED: pinned commit 4e80ac2 not present (fetch unavailable)"
+
+    def fake_run_command(*, name: str, command: list[str], cwd: Path):
+        _ = (command, cwd)
+        if name == "pip_audit":
+            return module.CommandResult(
+                name=name,
+                command=["pip-audit"],
+                returncode=0,
+                stdout=json.dumps({"dependencies": []}),
+                stderr="",
+                elapsed_ms=5.0,
+            )
+        if name == "freeze_rebuild":
+            return module.CommandResult(
+                name=name,
+                command=["bash", "scripts/rebuild_freeze_4e80ac2.sh"],
+                returncode=module.SKIP_EXIT_CODE,
+                stdout=f"repo: .\n{skip_line}\n",
+                stderr="",
+                elapsed_ms=7.0,
+            )
+        return module.CommandResult(
+            name=name,
+            command=[name],
+            returncode=0,
+            stdout="ok",
+            stderr="",
+            elapsed_ms=8.0,
+        )
+
+    monkeypatch.setattr(module, "_run_command", fake_run_command)
+
+    summary = module.run_quality_gate(
+        root=tmp_path,
+        output_dir=output_dir,
+        baseline_path=baseline_path,
+        fail_on_new_vulns=True,
+        python_exe=sys.executable,
+        include_hotspot_checks=False,
+    )
+
+    freeze_row = next(row for row in summary["commands"] if row["name"] == "freeze_rebuild")
+    assert freeze_row["status"] == "skipped"
+    assert freeze_row["passed"] is False
+    assert freeze_row["returncode"] == module.SKIP_EXIT_CODE
+    assert freeze_row["skip_reason"] == skip_line
+    assert summary["skipped_checks"] == ["freeze_rebuild"]
+    assert summary["passed"] is True
+    assert f"SKIPPED: freeze_rebuild did not run ({skip_line})" in capsys.readouterr().out
+
+    report = module._build_markdown(summary)
+    assert "| freeze_rebuild | SKIP | 3 |" in report
+    assert "### Skipped Checks (not verified)" in report
+    assert f"- freeze_rebuild: {skip_line}" in report
+    assert "- Skipped checks: 1" in report
+
+
+def test_run_quality_gate_fails_when_freeze_commit_missing_without_opt_in(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script("run_quality_gate.py")
+    baseline_path = tmp_path / "baseline.json"
+    baseline_path.write_text(json.dumps({"findings": []}), encoding="utf-8")
+
+    def fake_run_command(*, name: str, command: list[str], cwd: Path):
+        _ = (command, cwd)
+        if name == "pip_audit":
+            return module.CommandResult(
+                name=name,
+                command=["pip-audit"],
+                returncode=0,
+                stdout=json.dumps({"dependencies": []}),
+                stderr="",
+                elapsed_ms=5.0,
+            )
+        if name == "freeze_rebuild":
+            return module.CommandResult(
+                name=name,
+                command=["bash", "scripts/rebuild_freeze_4e80ac2.sh"],
+                returncode=1,
+                stdout="repo: .\n",
+                stderr="FATAL: commit 4e80ac2 is not present\n",
+                elapsed_ms=7.0,
+            )
+        return module.CommandResult(
+            name=name,
+            command=[name],
+            returncode=0,
+            stdout="ok",
+            stderr="",
+            elapsed_ms=8.0,
+        )
+
+    monkeypatch.setattr(module, "_run_command", fake_run_command)
+
+    summary = module.run_quality_gate(
+        root=tmp_path,
+        output_dir=tmp_path / "out",
+        baseline_path=baseline_path,
+        fail_on_new_vulns=True,
+        python_exe=sys.executable,
+        include_hotspot_checks=False,
+    )
+
+    freeze_row = next(row for row in summary["commands"] if row["name"] == "freeze_rebuild")
+    assert freeze_row["status"] == "failed"
+    assert summary["skipped_checks"] == []
+    assert summary["passed"] is False
