@@ -923,27 +923,28 @@ class BenchmarkConfig(SharedPlanConfig):
     reward_log_path: str | None = None
 
 
-class RepoMapConfig(_StrictModel):
+class RepomapCommandConfig(RepomapConfig):
+    """Top-level ``repomap:`` section of ``.ace-lite.yml``.
+
+    ``ace-lite repomap build`` resolves ``languages``/``output_json``/
+    ``output_md`` from this section (see ``cli_app/commands/repomap.py``), so
+    the section is the shared ``RepomapConfig`` spec plus those CLI-flag
+    mirrors. It used to be a standalone ``RepoMapConfig`` model, which
+    collided with the ``RepomapConfig`` that ``SharedPlanConfig`` already
+    declares for the same key: only the casing of the class name differed,
+    the two models accepted different field sets, and the narrower one won at
+    validation time.
+    """
+
     languages: list[str] | str | None = None
     output_json: str | None = None
     output_md: str | None = None
-    budget_tokens: int | None = None
-    top_k: int | None = None
-    ranking_profile: str | None = None
-
-    @field_validator("ranking_profile", mode="before")
-    @classmethod
-    def _validate_ranking_profile(cls, value: Any) -> str | None:
-        return resolve_ranking_profile(
-            value,
-            field_name="repomap.ranking_profile",
-        )
 
 
 class AceLiteConfig(SharedPlanConfig):
     plan: SharedPlanConfig | None = None
     benchmark: BenchmarkConfig | None = None
-    repomap: RepoMapConfig | None = None
+    repomap: RepomapCommandConfig | None = None
     team: TeamConfig | None = None
     runtime: RuntimeConfig | None = None
 
@@ -979,7 +980,7 @@ __all__ = [
     "RETRIEVAL_POLICY_CHOICES",
     "AceLiteConfig",
     "BenchmarkConfig",
-    "RepoMapConfig",
+    "RepomapCommandConfig",
     "RuntimeConfig",
     "SharedPlanConfig",
     "TeamConfig",

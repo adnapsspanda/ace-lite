@@ -126,10 +126,12 @@ def plan_quick_command(
 
     # Validate parameters
     if top_k < 1 or top_k > 100:
+        # ``param`` takes a click ``Parameter``; a string there is dead weight
+        # that only type checkers see, so name the option through ``param_hint``
+        # instead and keep the range in the message itself.
         raise click.BadParameter(
             f"--top-k must be between 1 and 100, got {top_k}",
-            param="top-k",
-            param_hint="Valid range: 1 to 100",
+            param_hint="--top-k",
         )
 
     # Resolve root path
@@ -137,8 +139,7 @@ def plan_quick_command(
     if not root_path.exists():
         raise click.BadParameter(
             f"Directory does not exist: {root}",
-            param="root",
-            param_hint="Provide a valid repository root path",
+            param_hint="--root",
         )
 
     # Build plan quick payload
