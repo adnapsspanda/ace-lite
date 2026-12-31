@@ -7,6 +7,8 @@ from pydantic import ValidationError
 
 from ace_lite.config_models import (
     PluginsConfig,
+    RepomapCommandConfig,
+    RepomapConfig,
     RetrievalGroupConfig,
     RuntimeConfig,
     RuntimeCronTaskConfig,
@@ -87,3 +89,39 @@ def test_validate_cli_config_formats_nested_validation_errors() -> None:
     assert message.startswith("Invalid .ace-lite.yml configuration:")
     assert "runtime.hot_reload.poll_interval_seconds" in message
     assert "must be > 0" in message
+
+
+def test_ace_lite_config_repomap_section_keeps_shared_spec_and_cli_flag_mirrors() -> None:
+    # One class, not two differently-cased ones: the top-level ``repomap:``
+    # section is the shared ``RepomapConfig`` spec (enabled/top_k/
+    # neighbor_limit/budget_tokens/ranking_profile/signal_weights) plus the
+    # flag mirrors ``ace-lite repomap build`` resolves from config.
+    assert issubclass(RepomapCommandConfig, RepomapConfig)
+
+    payload = validate_cli_config(
+        {
+            "repomap": {
+                "enabled": False,
+                "top_k": 5,
+                "neighbor_limit": 7,
+                "budget_tokens": 333,
+                "ranking_profile": "graph",
+                "signal_weights": {"base": 0.7},
+                "languages": "python,typescript",
+                "output_json": "context-map/repomap.json",
+                "output_md": "context-map/repomap.md",
+            }
+        }
+    )
+
+    assert payload["repomap"] == {
+        "enabled": False,
+        "top_k": 5,
+        "neighbor_limit": 7,
+        "budget_tokens": 333,
+        "ranking_profile": "graph",
+        "signal_weights": {"base": 0.7},
+        "languages": "python,typescript",
+        "output_json": "context-map/repomap.json",
+        "output_md": "context-map/repomap.md",
+    }
