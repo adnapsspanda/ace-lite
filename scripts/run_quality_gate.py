@@ -4,6 +4,7 @@ import argparse
 import ast
 import json
 import math
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -35,6 +36,20 @@ HOTSPOT_CHECK_NAMES = ("ruff_hotspots", "mypy_hotspots")
 # Exit code a step uses to say "I did not run, and that is explicit". It never counts
 # as a pass: the step is recorded as skipped with its SKIPPED: line in the summary.
 SKIP_EXIT_CODE = 3
+
+# CI trigger health is its own step, always on. It reports two layers and one
+# verdict; exit code 3 there means "liveness not green" (DEAD or UNKNOWN), so
+# its status comes from the --json payload, never from the exit code alone.
+CI_TRIGGER_HEALTH_STEP = "ci_trigger_health"
+CI_TRIGGER_HEALTH_SCRIPT = "scripts/check_ci_trigger_health.py"
+CI_MAIN_TREE_STEP = "ci_main_tree_verified"
+CI_MAIN_TREE_SCRIPT = "scripts/check_main_tree_verified.py"
+
+# Mirror-vs-source workflow consistency. It runs every time and answers SKIPPED
+# (exit 3, listed in the summary) when no mirror is configured, so an absent
+# mirror is visible instead of looking like a pass.
+WORKFLOW_CONSISTENCY_STEP = "workflow_consistency"
+WORKFLOW_CONSISTENCY_SCRIPT = "scripts/check_workflow_consistency.py"
 
 MYPY_HOTSPOT_COMPANION_TARGETS = {
     "src/ace_lite/orchestrator.py": (
@@ -559,6 +574,11 @@ def _skipped_check_count(summary: dict[str, Any]) -> int:
     return len(skipped) if isinstance(skipped, list) else 0
 
 
+def _not_verified_check_count(summary: dict[str, Any]) -> int:
+    not_verified = summary.get("not_verified_checks")
+    return len(not_verified) if isinstance(not_verified, list) else 0
+
+
 def _build_markdown(summary: dict[str, Any]) -> str:
     commands = summary.get("commands")
     command_rows = commands if isinstance(commands, list) else []
@@ -576,6 +596,7 @@ def _build_markdown(summary: dict[str, Any]) -> str:
         f"- Generated: {summary.get('generated_at', '')}",
         f"- Passed: {bool(summary.get('passed', False))}",
         f"- Skipped checks: {_skipped_check_count(summary)}",
+        f"- Not verified checks: {_not_verified_check_count(summary)}",
         f"- Fail on new vulnerabilities: {bool(summary.get('fail_on_new_vulns', False))}",
         "",
         "## Commands",
@@ -595,7 +616,12 @@ def _build_markdown(summary: dict[str, Any]) -> str:
         lines.append(
             "| {name} | {passed} | {code} | {elapsed:.2f} |".format(
                 name=str(row.get("name") or ""),
-                passed={"passed": "PASS", "skipped": "SKIP"}.get(status, "FAIL"),
+                passed={
+                    "passed": "PASS",
+                    "skipped": "SKIP",
+                    "unverified": "UNVERIFIED",
+                    "bootstrap": "NOT VERIFIED",
+                }.get(status, "FAIL"),
                 code=int(row.get("returncode", 0) or 0),
                 elapsed=float(row.get("elapsed_ms", 0.0) or 0.0),
             )
@@ -607,6 +633,24 @@ def _build_markdown(summary: dict[str, Any]) -> str:
                 "- {name}: {reason}".format(
                     name=str(row.get("name") or ""),
                     reason=str(row.get("skip_reason") or "SKIPPED: no reason reported"),
+                )
+            )
+        lines.append("")
+    not_verified = summary.get("not_verified_checks")
+    not_verified_rows = not_verified if isinstance(not_verified, list) else []
+    if not_verified_rows:
+        # "Not verified" is not "failed": the check could not reach its source of
+        # truth (e.g. GitHub API offline) or the owner recorded a legitimate
+        # bootstrap season. It is counted separately so a red gate, a disabled
+        # block and an unverified remote never share a number.
+        lines.extend(["", "### Not Verified Checks", ""])
+        for row in not_verified_rows:
+            if not isinstance(row, dict):
+                continue
+            lines.append(
+                "- {name}: {reason}".format(
+                    name=str(row.get("name") or ""),
+                    reason=str(row.get("reason") or "UNVERIFIED: no reason reported"),
                 )
             )
         lines.append("")
@@ -759,6 +803,7 @@ def _quality_commands(
     python_exe: str,
     coverage_json_path: Path,
     allow_skip_missing_freeze_commit: bool = False,
+    mirror_repo: str | None = None,
 ) -> list[tuple[str, list[str]]]:
     freeze_command = [
         "bash",
@@ -772,6 +817,25 @@ def _quality_commands(
         freeze_command.append("--allow-skip-missing-commit")
     return [
         ("ruff", [python_exe, "-m", "ruff", "check", *RUFF_TARGETS]),
+        (
+            CI_TRIGGER_HEALTH_STEP,
+            [python_exe, CI_TRIGGER_HEALTH_SCRIPT, "--root", ".", "--json"],
+        ),
+        (
+            CI_MAIN_TREE_STEP,
+            [python_exe, CI_MAIN_TREE_SCRIPT, "--root", ".", "--json"],
+        ),
+        (
+            WORKFLOW_CONSISTENCY_STEP,
+            [
+                python_exe,
+                WORKFLOW_CONSISTENCY_SCRIPT,
+                "--source",
+                ".",
+                *(["--mirror", str(mirror_repo)] if mirror_repo else []),
+                "--json",
+            ],
+        ),
         ("freeze_rebuild", freeze_command),
         (
             "skills_lint",
@@ -831,6 +895,126 @@ def _quality_hotspot_commands(
     ]
 
 
+def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
+    """Map the CI trigger health payload to a gate row.
+
+    Four outcomes, deliberately distinct: passed, failed (static layer red, or a
+    channel DEAD in the steady phase), unverified (no API access) and bootstrap
+    (a legitimate `phase: bootstrap` season: blocking is off, nothing is proven).
+    Only the first counts as a pass; unverified and bootstrap both land in the
+    "not verified" bucket so they are neither silently green nor blurred into a
+    test failure. Bootstrap never becomes a *pass*: `liveness.ok` stays False.
+    """
+
+    payload = _extract_json_payload(result.stdout)
+    static_raw = payload.get("static")
+    static_section = static_raw if isinstance(static_raw, dict) else {}
+    liveness_raw = payload.get("liveness")
+    liveness_section = liveness_raw if isinstance(liveness_raw, dict) else {}
+    verdict = str(payload.get("verdict") or "").strip()
+    liveness_status = str(liveness_section.get("status") or "").strip()
+
+    if not verdict:
+        status = "failed"
+    elif verdict == "ok" and result.returncode == 0:
+        status = "passed"
+    elif liveness_status in {"unknown", "unverifiable"} or verdict == "unverifiable":
+        # No observable remote CI (or no API access): not verified, not a failure.
+        status = "unverified"
+    elif verdict == "bootstrap":
+        # A legitimate bootstrap season: blocking disabled, nothing verified.
+        # Same bucket as "unverified", never the passed count.
+        status = "bootstrap"
+    else:
+        # Static failure, DEAD, STALE — all real failures.
+        status = "failed"
+
+    record: dict[str, Any] = {
+        "name": result.name,
+        "command": result.command,
+        "returncode": result.returncode,
+        "elapsed_ms": result.elapsed_ms,
+        "passed": status == "passed",
+        "status": status,
+        "ci_trigger_health": {
+            "verdict": verdict,
+            "static_ok": bool(static_section.get("ok", False)),
+            "static_missing": static_section.get("missing") or [],
+            "liveness_ok": bool(liveness_section.get("ok", False)),
+            "liveness_status": liveness_status,
+            "liveness_provider": liveness_section.get("provider"),
+            "push_runs_7d": liveness_section.get("push_runs_7d"),
+            "base_sha": liveness_section.get("base_sha"),
+            "run_sha": liveness_section.get("run_sha"),
+            "phase": liveness_section.get("phase"),
+            "bootstrap": bool(liveness_section.get("bootstrap", False)),
+            "bootstrap_invalid": bool(liveness_section.get("bootstrap_invalid", False)),
+            "bootstrap_evidence": liveness_section.get("bootstrap_evidence"),
+            "channels": liveness_section.get("channels") or [],
+            "carrier_decision": liveness_section.get("carrier_decision"),
+        },
+    }
+    if status == "unverified":
+        conclusion = str(liveness_section.get("conclusion") or "").strip()
+        record["not_verified_reason"] = conclusion or (
+            "UNVERIFIED: CI liveness not observable (UNKNOWN/UNVERIFIABLE)"
+        )
+    if status == "bootstrap":
+        conclusion = str(liveness_section.get("conclusion") or "").strip()
+        record["not_verified_reason"] = conclusion or (
+            "NOT VERIFIED: phase=bootstrap — blocking disabled, push=DEAD, main-tree=UNVERIFIED"
+        )
+    return record
+
+
+def _main_tree_record(*, result: CommandResult) -> dict[str, Any]:
+    """Map `check_main_tree_verified.py` to a gate row.
+
+    Exit 0 with `status == ok` is the only pass. Exit 6 (UNVERIFIED-MAIN) and
+    exit 3 (STALE or an unreadable API) are red in `steady`. A *legitimate*
+    `phase: bootstrap` is the one exception, and it is an accounting exception,
+    not a pass: UNVERIFIED-MAIN is the reason the season exists, so the row lands
+    in the same `not_verified` bucket as the trigger health check — with the raw
+    conclusion line as its reason, never in the passed count.
+    """
+
+    payload = _extract_json_payload(result.stdout)
+    status_value = str(payload.get("status") or "").strip()
+    bootstrap = bool(payload.get("bootstrap", False))
+    reason = str(payload.get("conclusion") or "").strip() or (
+        "NOT VERIFIED: phase=bootstrap — blocking disabled, main-tree=UNVERIFIED"
+    )
+    record: dict[str, Any] = {
+        "name": result.name,
+        "command": result.command,
+        "returncode": result.returncode,
+        "elapsed_ms": result.elapsed_ms,
+        "passed": result.returncode == 0 and status_value == "ok",
+        "status": "passed" if result.returncode == 0 and status_value == "ok" else "failed",
+        "ci_main_tree": {
+            "status": status_value,
+            "main_sha": payload.get("main_sha"),
+            "main_tree": payload.get("main_tree"),
+            "verified_sha": payload.get("verified_sha"),
+            "verified_tree": payload.get("verified_tree"),
+            "verified_run_id": payload.get("verified_run_id"),
+            "verified_pr": payload.get("verified_pr"),
+            "ancestor_note": payload.get("ancestor_note"),
+            "conclusion": payload.get("conclusion"),
+            "phase": payload.get("phase"),
+            "bootstrap": bootstrap,
+        },
+    }
+    if bootstrap:
+        # The season is legitimate (the script only sets it when main carries no
+        # verified tree), so the row is "not verified", never "passed" and never
+        # "failed": the reason is the conclusion line itself.
+        record["status"] = "bootstrap"
+        record["passed"] = False
+        record["not_verified_reason"] = reason
+    return record
+
+
 def run_quality_gate(
     *,
     root: Path,
@@ -845,6 +1029,7 @@ def run_quality_gate(
     hotspot_paths: list[str] | None = None,
     refresh_hotspot_baseline: bool = False,
     allow_skip_missing_freeze_commit: bool = False,
+    mirror_repo: str | None = None,
 ) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     coverage_json_path = output_dir / "coverage.json"
@@ -856,6 +1041,8 @@ def run_quality_gate(
 
     command_summaries: list[dict[str, Any]] = []
     skipped_check_names: list[str] = []
+    not_verified_checks: list[dict[str, Any]] = []
+    bootstrap_checks: list[dict[str, Any]] = []
     hotspot_check_summaries: list[dict[str, Any]] = []
     all_required_passed = True
     friction_events_logged = 0
@@ -895,30 +1082,62 @@ def run_quality_gate(
         python_exe=python_exe,
         coverage_json_path=coverage_json_path,
         allow_skip_missing_freeze_commit=allow_skip_missing_freeze_commit,
+        mirror_repo=mirror_repo,
     ):
         result = _run_command(name=name, command=command, cwd=root)
         _write_command_logs(result=result, output_dir=output_dir)
-        summary = {
-            "name": result.name,
-            "command": result.command,
-            "returncode": result.returncode,
-            "elapsed_ms": result.elapsed_ms,
-            "passed": result.passed,
-            "status": "skipped" if result.skipped else ("passed" if result.passed else "failed"),
-        }
-        if result.skipped:
-            skip_reason = _skip_reason_from_stdout(result.stdout)
-            summary["skip_reason"] = skip_reason
-            skipped_check_names.append(result.name)
-            print(f"SKIPPED: {result.name} did not run ({skip_reason or 'no reason reported'})")
+        if name == CI_TRIGGER_HEALTH_STEP:
+            summary = _ci_trigger_health_record(result=result)
+        elif name == CI_MAIN_TREE_STEP:
+            summary = _main_tree_record(result=result)
+        else:
+            summary = {
+                "name": result.name,
+                "command": result.command,
+                "returncode": result.returncode,
+                "elapsed_ms": result.elapsed_ms,
+                "passed": result.passed,
+                "status": "skipped"
+                if result.skipped
+                else ("passed" if result.passed else "failed"),
+            }
+            if result.skipped:
+                skip_reason = _skip_reason_from_stdout(result.stdout)
+                summary["skip_reason"] = skip_reason
+                skipped_check_names.append(result.name)
+                print(f"SKIPPED: {result.name} did not run ({skip_reason or 'no reason reported'})")
         command_summaries.append(summary)
-        if not result.passed and not result.skipped:
+        status = str(summary.get("status") or "failed")
+        if status == "unverified":
+            reason = str(summary.get("not_verified_reason") or "UNVERIFIED: no reason reported")
+            not_verified_checks.append({"name": name, "reason": reason})
+            print(f"NOT VERIFIED: {name} ({reason})")
+            continue
+        if status == "bootstrap":
+            # Blocking is off because the owner recorded a legitimate bootstrap
+            # season — not because anything passed. Same bucket as "unverified",
+            # its own count line, and never a silent green: the run summary and
+            # the step summary both carry "NOT VERIFIED (bootstrap)". It does
+            # not fail the gate either, because a second red step would make
+            # "bootstrap" and "broken" indistinguishable — the whole point of
+            # splitting report from verdict.
+            reason = str(summary.get("not_verified_reason") or "NOT VERIFIED: bootstrap")
+            bootstrap_checks.append({"name": name, "reason": reason})
+            not_verified_checks.append({"name": name, "reason": reason})
+            print(f"NOT VERIFIED (bootstrap): {name} ({reason})")
+            continue
+        if status == "skipped":
+            # Explicitly skipped is its own bucket: not a pass, not a failure.
+            continue
+        if status != "passed":
             all_required_passed = False
             _capture_friction(
                 query=name,
                 expected="command returncode=0",
                 actual=f"returncode={result.returncode}",
-                severity="high" if name == "pytest_cov" else "medium",
+                severity="high"
+                if name in {"pytest_cov", CI_TRIGGER_HEALTH_STEP, CI_MAIN_TREE_STEP}
+                else "medium",
                 root_cause="quality_gate_command_failure",
                 manual_fix=(
                     "Inspect logs under artifacts/quality/latest/logs and fix lint/type/test/security issues."
@@ -1049,6 +1268,8 @@ def run_quality_gate(
         "fail_on_new_vulns": bool(fail_on_new_vulns),
         "commands": command_summaries,
         "skipped_checks": skipped_check_names,
+        "not_verified_checks": not_verified_checks,
+        "bootstrap_checks": bootstrap_checks,
         "hotspot_checks": hotspot_check_summaries,
         "pip_audit": {
             "parsed": pip_parsed,
@@ -1142,6 +1363,15 @@ def main() -> int:
         help="Disable automatic friction event capture.",
     )
     parser.add_argument(
+        "--mirror-repo",
+        default=os.environ.get("ACE_LITE_MIRROR_REPO") or None,
+        help=(
+            "Mirror repository (owner/repo or a local path) whose .github/workflows must "
+            "match this repo byte for byte. Default: ACE_LITE_MIRROR_REPO; when unset the "
+            "workflow_consistency step reports SKIPPED and is listed in the summary."
+        ),
+    )
+    parser.add_argument(
         "--allow-skip-missing-freeze-commit",
         action="store_true",
         help=(
@@ -1173,6 +1403,7 @@ def main() -> int:
         hotspot_paths=list(args.hotspot_paths) if isinstance(args.hotspot_paths, list) else None,
         refresh_hotspot_baseline=bool(args.refresh_hotspot_baseline),
         allow_skip_missing_freeze_commit=bool(args.allow_skip_missing_freeze_commit),
+        mirror_repo=str(args.mirror_repo) if args.mirror_repo else None,
     )
 
     summary_path = output_dir / "summary.json"

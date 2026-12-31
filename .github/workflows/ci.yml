@@ -110,9 +110,23 @@ jobs:
         run: python scripts/validate_docs_cli_snippets.py
 
   quality:
-    if: (github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-quality'))
+    # Required check = this job, on every pull_request. No label gate: a check
+    # that only runs when someone remembers to add a label means the default
+    # path has no check at all, and a skipped job is indistinguishable from a
+    # passing one in branch protection.
+    if: (github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) || (github.event_name == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 45
+
+    # The CI trigger health check reads this repository's run history through
+    # `gh api`. Job-level permissions replace the workflow defaults, so
+    # contents: read (checkout) and actions: read (runs) are both spelled out.
+    permissions:
+      contents: read
+      actions: read
+
+    env:
+      GH_TOKEN: ${{ github.token }}
 
     steps:
       - name: Checkout
@@ -127,6 +141,81 @@ jobs:
         run: |
           python -m pip install --upgrade pip setuptools>=84.1.0 wheel
           pip install -e .[dev]
+
+      # Two steps, not one. `run:` turns any non-zero exit into a failed job, so
+      # a single step that both reports `BOOTSTRAP` and blocks in `steady` would
+      # block during bootstrap as well. The report step may be green during a
+      # legitimate bootstrap but must howl when the season cannot be justified
+      # (no carrier file = exit 3, typo'd phase = exit 2, a bootstrap that
+      # outlived its reason = exit 3). The verdict step is the one that blocks,
+      # and it is skipped with a named reason instead of a grey check.
+      - name: CI trigger health report
+        id: ci_trigger_health_report
+        run: |
+          set +e
+          outputs_file="$(mktemp)"
+          python scripts/check_ci_trigger_health.py --root . --mode report \
+            --github-output "${outputs_file}"
+          code=$?
+          set -e
+          cat "${outputs_file}" >> "$GITHUB_OUTPUT"
+          phase="$(sed -n 's/^phase=//p' "${outputs_file}" | tail -n 1)"
+          if [ "${code}" -ne 0 ]; then
+            echo "CI trigger health report exited ${code}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "${phase}" = "bootstrap" ]; then
+            {
+              echo "CI trigger verdict: skipped: bootstrap phase"
+              echo "NOT VERIFIED: phase=bootstrap — blocking disabled, push=DEAD, main-tree=UNVERIFIED"
+              echo "本 PR 未被阻断是因为 bootstrap，不是因为它通过了"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "${code}"
+
+      - name: CI trigger health verdict
+        if: steps.ci_trigger_health_report.outputs.phase != 'bootstrap'
+        run: python scripts/check_ci_trigger_health.py --root . --json --mode verdict
+
+      # Per-trigger liveness above can be DEGRADED (push dead, PR alive, carrier
+      # decision on file). This step answers the stricter question the degraded
+      # status is not allowed to answer: is main's tip itself a tree that a green
+      # PR run verified? In `steady` UNVERIFIED-MAIN (exit 6) and STALE (exit 3)
+      # are hard failures — and during a *legitimate* bootstrap the conclusion
+      # line is printed unchanged but stops blocking, because "main's tip is not
+      # verified yet" is precisely the fact the season names. Same split as the
+      # trigger health pair above: report may be green, verdict blocks.
+      - name: CI main tree verified
+        id: ci_main_tree_report
+        run: |
+          set +e
+          outputs_file="$(mktemp)"
+          python scripts/check_main_tree_verified.py --root . --mode report \
+            --github-output "${outputs_file}"
+          code=$?
+          set -e
+          cat "${outputs_file}" >> "$GITHUB_OUTPUT"
+          phase="$(sed -n 's/^phase=//p' "${outputs_file}" | tail -n 1)"
+          if [ "${phase}" = "bootstrap" ]; then
+            {
+              echo "CI main tree verdict: skipped: bootstrap phase"
+              echo "NOT VERIFIED (bootstrap): ci_main_tree_verified — UNVERIFIED-MAIN is the reason this season exists"
+              echo "本 PR 未被阻断是因为 bootstrap，不是因为它通过了"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "${code}"
+
+      - name: CI main tree verdict
+        if: steps.ci_main_tree_report.outputs.phase != 'bootstrap'
+        run: python scripts/check_main_tree_verified.py --root . --json --mode verdict
+
+      # Mirror-vs-source workflow consistency. Only meaningful when a mirror
+      # repository is configured (repository variable ACE_LITE_MIRROR_REPO);
+      # with no mirror the script answers SKIPPED (exit 3), and the unified
+      # quality gate below lists that SKIPPED check in its summary instead of
+      # letting it look like a pass.
+      - name: Workflow consistency
+        if: vars.ACE_LITE_MIRROR_REPO != ''
+        run: python scripts/check_workflow_consistency.py --source . --mirror "${{ vars.ACE_LITE_MIRROR_REPO }}"
 
       - name: Run unified quality gate
         run: |

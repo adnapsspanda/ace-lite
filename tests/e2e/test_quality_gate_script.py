@@ -44,6 +44,61 @@ def test_extract_json_payload_with_prefix_noise() -> None:
     assert deps and deps[0]["name"] == "pip"
 
 
+def _ci_health_ok_stdout(*, push_runs: int = 3) -> str:
+    """Canned green payload for check_ci_trigger_health.py; never touches the network."""
+
+    return json.dumps(
+        {
+            "verdict": "ok",
+            "static": {"layer": "static", "ok": True, "missing": []},
+            "liveness": {
+                "layer": "liveness",
+                "ok": True,
+                "status": "ok",
+                "push_runs_7d": push_runs,
+            },
+        }
+    )
+
+
+def _main_tree_ok_stdout() -> str:
+    """Canned green payload for check_main_tree_verified.py; never touches the network."""
+
+    return json.dumps(
+        {
+            "layer": "main-tree",
+            "ok": True,
+            "status": "ok",
+            "main_sha": "a" * 40,
+            "main_tree": "b" * 40,
+            "verified_sha": "a" * 40,
+            "verified_tree": "b" * 40,
+            "verified_run_id": 1,
+            "verified_pr": 2,
+            "ancestor_note": "",
+            "detail": "main tip is exactly the verified PR head",
+            "conclusion": "CI gate: OK — main tip aaaaaaa 与已验证 aaaaaaa 同树/同提交",
+        }
+    )
+
+
+def _consistency_skipped_stdout() -> str:
+    """Canned SKIPPED payload for check_workflow_consistency.py (no mirror configured)."""
+
+    return "SKIPPED: no mirror repository configured (--mirror)\n" + json.dumps(
+        {
+            "layer": "consistency",
+            "ok": False,
+            "status": "skipped",
+            "source_of_truth": ".",
+            "source": {"target": ".", "commit": "deadbeef", "file_count": 1, "files": {}},
+            "mirror": None,
+            "differences": [],
+            "detail": "no mirror repository configured (--mirror)",
+        }
+    )
+
+
 def test_run_quality_gate_passes_when_no_new_vulns(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -68,6 +123,33 @@ def test_run_quality_gate_passes_when_no_new_vulns(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -114,6 +196,33 @@ def test_main_fails_on_new_vulnerability(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -180,6 +289,33 @@ def test_run_quality_gate_captures_friction_on_failure(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ruff":
             return module.CommandResult(
                 name=name,
@@ -285,6 +421,33 @@ def test_run_quality_gate_emits_report_only_hotspot_summary(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -393,6 +556,33 @@ def test_run_quality_gate_can_refresh_hotspot_baseline(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -448,6 +638,33 @@ def test_run_quality_gate_reports_hotspot_checks_without_failing_gate(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -552,6 +769,24 @@ def test_main_accepts_hotspot_path_arguments(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = cwd
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -677,6 +912,33 @@ def test_run_quality_gate_records_skipped_step_without_counting_it_as_passed(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -720,7 +982,7 @@ def test_run_quality_gate_records_skipped_step_without_counting_it_as_passed(
     assert freeze_row["passed"] is False
     assert freeze_row["returncode"] == module.SKIP_EXIT_CODE
     assert freeze_row["skip_reason"] == skip_line
-    assert summary["skipped_checks"] == ["freeze_rebuild"]
+    assert summary["skipped_checks"] == ["workflow_consistency", "freeze_rebuild"]
     assert summary["passed"] is True
     assert f"SKIPPED: freeze_rebuild did not run ({skip_line})" in capsys.readouterr().out
 
@@ -728,7 +990,7 @@ def test_run_quality_gate_records_skipped_step_without_counting_it_as_passed(
     assert "| freeze_rebuild | SKIP | 3 |" in report
     assert "### Skipped Checks (not verified)" in report
     assert f"- freeze_rebuild: {skip_line}" in report
-    assert "- Skipped checks: 1" in report
+    assert "- Skipped checks: 2" in report
 
 
 def test_run_quality_gate_fails_when_freeze_commit_missing_without_opt_in(
@@ -741,6 +1003,33 @@ def test_run_quality_gate_fails_when_freeze_commit_missing_without_opt_in(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -781,5 +1070,139 @@ def test_run_quality_gate_fails_when_freeze_commit_missing_without_opt_in(
 
     freeze_row = next(row for row in summary["commands"] if row["name"] == "freeze_rebuild")
     assert freeze_row["status"] == "failed"
-    assert summary["skipped_checks"] == []
+    assert summary["skipped_checks"] == ["workflow_consistency"]
     assert summary["passed"] is False
+
+
+def _ci_health_bootstrap_stdout() -> str:
+    """Canned bootstrap payload: blocking disabled, nothing proven."""
+
+    return (
+        "CI gate: NOT VERIFIED (bootstrap) — 单独记账, 不计入通过数, 也不按失败算\n"
+        + json.dumps(
+            {
+                "verdict": "bootstrap",
+                "static": {"layer": "static", "ok": True, "missing": []},
+                "liveness": {
+                    "layer": "liveness",
+                    "ok": False,
+                    "status": "bootstrap",
+                    "push_runs_7d": 0,
+                    "phase": "bootstrap",
+                    "bootstrap": True,
+                    "bootstrap_invalid": False,
+                    "conclusion": "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED",
+                },
+            }
+        )
+    )
+
+
+def _main_tree_bootstrap_stdout() -> str:
+    """Canned green report payload for a main tip nothing has verified yet."""
+
+    return (
+        "CI gate: UNVERIFIED-MAIN — main tip 9323676 从未出现在任何 PR run 的 head 里\n"
+        "CI gate: NOT VERIFIED (bootstrap): main-tree=unverified_main — informational, blocking disabled\n"
+        + json.dumps(
+            {
+                "layer": "main-tree",
+                "ok": False,
+                "status": "unverified_main",
+                "main_sha": "9" * 40,
+                "main_tree": "8" * 40,
+                "verified_sha": "7" * 40,
+                "verified_tree": "6" * 40,
+                "verified_run_id": 52913689605,
+                "phase": "bootstrap",
+                "bootstrap": True,
+                "bootstrap_invalid": False,
+                "conclusion": "CI gate: UNVERIFIED-MAIN — main tip 9323676 从未出现在任何 PR run 的 head 里",
+            }
+        )
+    )
+
+
+def test_run_quality_gate_passes_under_a_legitimate_bootstrap(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Green is allowed for a legitimate bootstrap, but both rows stay NOT VERIFIED."""
+
+    module = _load_script("run_quality_gate.py")
+    baseline_path = tmp_path / "baseline.json"
+    baseline_path.write_text(
+        json.dumps({"findings": [{"package": "pip", "id": "CVE-2026-1703", "fix_versions": ["26.0"]}]}),
+        encoding="utf-8",
+    )
+
+    def fake_run_command(*, name: str, command: list[str], cwd: Path):
+        _ = (command, cwd)
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=5,
+                stdout=_ci_health_bootstrap_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_bootstrap_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "workflow_consistency":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=3,
+                stdout=_consistency_skipped_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "pip_audit":
+            return module.CommandResult(
+                name=name,
+                command=["pip-audit"],
+                returncode=1,
+                stdout=_pip_payload(vuln_id="CVE-2026-1703"),
+                stderr="",
+                elapsed_ms=12.0,
+            )
+        return module.CommandResult(
+            name=name,
+            command=[name],
+            returncode=0,
+            stdout="ok",
+            stderr="",
+            elapsed_ms=8.0,
+        )
+
+    monkeypatch.setattr(module, "_run_command", fake_run_command)
+
+    summary = module.run_quality_gate(
+        root=tmp_path,
+        output_dir=tmp_path / "out",
+        baseline_path=baseline_path,
+        fail_on_new_vulns=True,
+        python_exe=sys.executable,
+        include_hotspot_checks=False,
+    )
+
+    names = [row["name"] for row in summary["not_verified_checks"]]
+    assert "ci_trigger_health" in names
+    assert "ci_main_tree_verified" in names
+    # The season explains the two rows and stops there: it fails nothing.
+    assert summary["passed"] is True
+    assert summary["not_verified_checks"]
+    main_tree_row = next(
+        row for row in summary["commands"] if row["name"] == "ci_main_tree_verified"
+    )
+    assert main_tree_row["status"] == "bootstrap"
+    assert main_tree_row["passed"] is False
+    assert "UNVERIFIED-MAIN" in main_tree_row["not_verified_reason"]

@@ -1,0 +1,1710 @@
+#!/usr/bin/env python
+"""CI trigger health check: declaration (static) + per-event liveness.
+
+Why this exists: `.github/workflows/ci.yml` already declares `push` (main,
+release/**), `pull_request` and `workflow_dispatch`, yet the repository's
+recorded history contains zero `event=push` runs — while `event=pull_request`
+runs fire within seconds of opening or updating a PR. The declaration was never
+the problem; the push mechanism is dead and the PR channel is alive. One DEAD
+line must not hide a working channel, so liveness is judged per event:
+
+    CI liveness: push=DEAD — 最近 7 天 0 次 push run on main
+    CI liveness: pull_request=OK — 最近一次 run 52913689605 (2026-12-31T06:09:49Z, conclusion=success)
+    CI liveness: pull_request=OK — 最近一次 run ... (..., conclusion=success, action=synchronize)
+    CI liveness: push=STALE — 最近 push run 为 abc1234，main 为 def5678，main 最新提交未被 CI 验证
+    CI liveness: pull_request=STALE — 最近一次 run <id> 的 head <sha7> 不是 PR 当前 head <sha7>
+    CI liveness: pull_request=FAILED — 最近一次 run <id> (<time>, conclusion=failure)
+    CI liveness: UNKNOWN — 无法访问 GitHub API
+    CI liveness: UNVERIFIABLE — <reason>
+
+Counting rules are fixed: the push channel counts only `event=push` runs on
+`branch=main` (release/** pushes and `workflow_dispatch` runs are excluded by
+the query and re-checked run by run), and the pull_request channel records the
+triggering `action` (opened / reopened / synchronize / labeled) so a labelled
+probe run can never be read as push-side activity.
+
+Static layer — parse `.github/workflows/ci.yml` and assert the three triggers
+exist: `push` including `branches: main`, `pull_request`, `workflow_dispatch`.
+Any missing item fails (exit 1) and is named.
+
+Bootstrap phase — blocking may be switched off only while the repository is in
+a *season* the code itself can verify: `.github/ci-carrier.yml` carries exactly
+one key, `phase: bootstrap|steady` (no default, no waivers, no expiry dates).
+While `bootstrap` is legitimate the gate reports, and disappears the moment the
+fact behind it changes: the phase is only legitimate while `main` does *not*
+already carry a tree that some pull_request run has verified. Once `main` does,
+the file still saying `bootstrap` is itself a failure (exit 3) — the switch
+cannot outlive its reason, and nobody has to remember to flip it.
+
+Exit codes:
+    0  both channels OK (and the static layer green)
+    1  static layer failed (a declared trigger is missing)
+    2  usage / argument error
+    3  liveness not green: DEAD, STALE, FAILED, UNKNOWN — or `phase: bootstrap`
+       while main already carries a verified tree
+    4  UNVERIFIABLE: the selected carrier has no observable remote CI
+    5  BOOTSTRAP: blocking disabled by a legitimate `phase: bootstrap`
+
+Two steps, not one. `run:` turns any non-zero exit into a failed job, so a
+single step that both reports `BOOTSTRAP` and blocks in `steady` would block
+during bootstrap as well. `--mode report` is the report step (it may go green
+during a legitimate bootstrap, and legitimately fails when the carrier cannot
+justify the season) and `--mode verdict` is the blocking step (it is skipped by
+`if:` during bootstrap, with a named reason):
+
+    report   0  the report was produced: static green and the season readable
+             1  static layer failed
+             2  `phase` invalid, empty, or an unknown key in an existing file
+             3  no carrier file at all (no decision), or `phase: bootstrap`
+                while main already carries a verified tree
+    verdict  full liveness semantics, unchanged (0 / 3 / 4 / 5)
+
+`--mode full` (the default) is the pre-existing single-step behaviour and is
+what the quality gate calls.
+
+Offline, without `gh`, or unauthenticated the static layer still runs and the
+liveness layer reports UNKNOWN with exit code 3, so an unverifiable remote can
+never look like a pass.
+
+`--json` prints one machine-readable payload (static.layer, static.ok,
+liveness.layer, liveness.ok, liveness.channels[], liveness.push_runs_7d,
+liveness.phase, liveness.bootstrap, verdict) so the quality gate can count
+"not verified", "bootstrap" and "failed" separately.
+
+Usage:
+    python scripts/check_ci_trigger_health.py --root . --json
+    python scripts/check_ci_trigger_health.py --repo owner/name --days 7
+"""
+
+from __future__ import annotations
+
+# ruff: noqa: RUF001, RUF002 (fixed liveness conclusions carry a full-width comma)
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Protocol
+
+import yaml
+
+# Exit codes. 1 is the static layer, 2 is usage, 3 is the liveness layer; the
+# liveness signal is deliberately separate so a red gate can say "remote not
+# verified" instead of blurring it into "a test failed".
+STATIC_EXIT = 1
+USAGE_EXIT = 2
+LIVENESS_EXIT = 3
+UNVERIFIABLE_EXIT = 4
+BOOTSTRAP_EXIT = 5
+
+MODE_FULL = "full"
+MODE_REPORT = "report"
+MODE_VERDICT = "verdict"
+MODES = (MODE_FULL, MODE_REPORT, MODE_VERDICT)
+
+DEFAULT_WINDOW_DAYS = 7
+DEFAULT_WORKFLOW = Path(".github/workflows/ci.yml")
+MAIN_BRANCH = "main"
+PER_PAGE = 100
+
+CONCLUSION_UNKNOWN = "CI liveness: UNKNOWN — 无法访问 GitHub API"
+CONCLUSION_UNVERIFIABLE = "CI liveness: UNVERIFIABLE — {reason}"
+
+CARRIER_GITHUB = "github-actions"
+CARRIER_NONE = "none"
+
+CHANNEL_PUSH = "push"
+CHANNEL_PULL_REQUEST = "pull_request"
+
+STATUS_OK = "ok"
+STATUS_DEAD = "dead"
+STATUS_STALE = "stale"
+STATUS_FAILED = "failed"
+# PENDING is not a verdict: a run exists for the PR head but has not finished.
+# The gate must not call that red — inside CI that run is the gate itself.
+STATUS_PENDING = "pending"
+# NONE: every pull_request run that could testify was excluded (this run itself,
+# or a sibling still executing for the same head). Not OK and not FAILED.
+STATUS_NONE = "none"
+STATUS_UNKNOWN = "unknown"
+# `bootstrap` is a season, not a pass: blocking is off until the code's own
+# legitimacy check says main already carries a verified tree.
+STATUS_BOOTSTRAP = "bootstrap"
+STATUS_BOOTSTRAP_INVALID = "bootstrap_invalid"
+STATUS_UNVERIFIABLE = "unverifiable"
+
+# `.github/ci-carrier.yml` has exactly two legal values and one key. There is no
+# waivers section and no expiry date: bootstrap ends because a fact changed, not
+# because a date passed, so a forgotten switch cannot keep the gate soft.
+CARRIER_DECISION_FILE = Path(".github/ci-carrier.yml")
+PHASE_BOOTSTRAP = "bootstrap"
+PHASE_STEADY = "steady"
+ALLOWED_PHASES = (PHASE_BOOTSTRAP, PHASE_STEADY)
+CARRIER_DECISION_KEYS = ("phase",)
+
+CONCLUSION_BOOTSTRAP = (
+    "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED"
+)
+CONCLUSION_BOOTSTRAP_NOTE = "本 PR 未被阻断是因为 bootstrap，不是因为它通过了"
+# The accounting line: a green report step must still say out loud that nothing
+# was verified. It is printed by `--mode report`, never by `--mode verdict`.
+CONCLUSION_NOT_VERIFIED = (
+    "CI gate: NOT VERIFIED (bootstrap) — 单独记账，不计入通过数，也不按失败算"
+)
+CONCLUSION_NO_DECISION = "CI carrier: no decision — {path} is missing (report step exits 3)"
+
+CONCLUSION_PULL_REQUEST_INFO = (
+    "CI liveness: pull_request={status} (informational, self run excluded)"
+)
+CONCLUSION_BOOTSTRAP_INVALID = (
+    "CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree"
+)
+
+
+@dataclass(slots=True)
+class CarrierDecision:
+    """`phase` from `.github/ci-carrier.yml`: bootstrap or steady, nothing else."""
+
+    path: str
+    exists: bool = False
+    phase: str = ""
+    error: str = ""
+
+    @property
+    def is_bootstrap(self) -> bool:
+        return bool(self.exists and not self.error and self.phase == PHASE_BOOTSTRAP)
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "exists": bool(self.exists),
+            "phase": self.phase,
+            "bootstrap": self.is_bootstrap,
+            "error": self.error,
+        }
+
+    def reason(self) -> str:
+        if not self.exists:
+            return f"carrier decision missing ({self.path})"
+        if self.error:
+            return f"carrier decision unreadable ({self.error})"
+        return f"phase={self.phase or 'empty'}"
+
+_MISSING = object()
+
+
+@dataclass(slots=True)
+class StaticResult:
+    ok: bool
+    missing: list[str] = field(default_factory=list)
+    present: list[str] = field(default_factory=list)
+    workflow_path: str = ""
+    error: str = ""
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "layer": "static",
+            "ok": bool(self.ok),
+            "workflow_path": self.workflow_path,
+            "present": list(self.present),
+            "missing": list(self.missing),
+            "error": self.error,
+        }
+
+
+@dataclass(slots=True)
+class ChannelResult:
+    """One trigger channel (push, pull_request, ...) judged on its own."""
+
+    event: str
+    status: str  # ok | dead | stale | failed | unknown
+    count_7d: int | None = None
+    latest_run_id: int | None = None
+    latest_run_at: str = ""
+    latest_conclusion: str = ""
+    latest_action: str = ""
+    head_sha: str = ""
+    base_sha: str = ""
+    detail: str = ""
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "event": self.event,
+            "status": self.status,
+            "ok": self.status in (STATUS_OK, STATUS_PENDING),
+            "count_7d": self.count_7d,
+            "latest_run_id": self.latest_run_id,
+            "latest_run_at": self.latest_run_at,
+            "latest_conclusion": self.latest_conclusion,
+            "latest_action": self.latest_action,
+            "head_sha": self.head_sha,
+            "base_sha": self.base_sha,
+            "detail": self.detail,
+        }
+
+    def conclusion_line(self, *, window_days: int) -> str:
+        if self.event == CHANNEL_PUSH:
+            if self.status == STATUS_OK:
+                return (
+                    f"CI liveness: push=OK — 最近 {int(window_days)} 天 "
+                    f"{int(self.count_7d or 0)} 次 push run on {MAIN_BRANCH}"
+                )
+            if self.status == STATUS_DEAD:
+                return (
+                    f"CI liveness: push=DEAD — 最近 {int(window_days)} 天 "
+                    f"0 次 push run on {MAIN_BRANCH}"
+                )
+            if self.status == STATUS_STALE:
+                return (
+                    f"CI liveness: push=STALE — 最近 push run 为 "
+                    f"{self.head_sha[:7] or 'unknown'}，{MAIN_BRANCH} 为 "
+                    f"{self.base_sha[:7] or 'unknown'}，main 最新提交未被 CI 验证"
+                )
+            return "CI liveness: push=UNKNOWN — 无法访问 GitHub API"
+        if self.status == STATUS_OK:
+            extras = [f"{self.latest_run_at or 'unknown time'}", f"conclusion={self.latest_conclusion or 'unknown'}"]
+            if self.latest_action:
+                extras.append(f"action={self.latest_action}")
+            return (
+                f"CI liveness: {self.event}=OK — 最近一次 run {self.latest_run_id} "
+                f"({', '.join(extras)})"
+            )
+        if self.status == STATUS_PENDING:
+            return (
+                f"CI liveness: {self.event}=PENDING — PR head "
+                f"{self.base_sha[:7] or 'unknown'} 的 run {self.latest_run_id} 仍在执行，"
+                "等它结束再判定"
+            )
+        if self.status == STATUS_DEAD:
+            return (
+                f"CI liveness: {self.event}=DEAD — 最近 {int(window_days)} 天 "
+                f"0 次 {self.event} run"
+            )
+        if self.status == STATUS_STALE:
+            return (
+                f"CI liveness: {self.event}=STALE — 最近一次 run {self.latest_run_id} 的 "
+                f"head {self.head_sha[:7] or 'unknown'} 不是 PR 当前 head "
+                f"{self.base_sha[:7] or 'unknown'}"
+            )
+        if self.status == STATUS_FAILED:
+            return (
+                f"CI liveness: {self.event}=FAILED — 最近一次 run {self.latest_run_id} "
+                f"({self.latest_run_at or 'unknown time'}, "
+                f"conclusion={self.latest_conclusion or 'unknown'})"
+            )
+        if self.status == STATUS_NONE:
+            return (
+                f"CI liveness: {self.event}=NONE — 剔除本次 run 与同 head 仍在执行的 run 后 "
+                "没有可用 run"
+            )
+        return f"CI liveness: {self.event}=UNKNOWN — 无法访问 GitHub API"
+
+    def informational_label(self) -> str:
+        """OK / FAILED / NONE: the only three labels the informational line allows.
+
+        Anything that is not a completed success or a completed failure —
+        excluded, pending, stale, unreachable — is NONE, never a soft OK.
+        """
+
+        if self.status == STATUS_OK:
+            return "OK"
+        if self.status == STATUS_FAILED:
+            return "FAILED"
+        return "NONE"
+
+
+@dataclass(slots=True)
+class LivenessResult:
+    ok: bool
+    status: str  # ok | dead | stale | failed | unknown | unverifiable | bootstrap
+    channels: list[ChannelResult] = field(default_factory=list)
+    detail: str = ""
+    repo: str = ""
+    window_days: int = DEFAULT_WINDOW_DAYS
+    provider: str = "gh"
+    carrier: str = CARRIER_GITHUB
+    carrier_decision: CarrierDecision | None = None
+    phase: str = ""
+    bootstrap: bool = False
+    bootstrap_invalid: bool = False
+    bootstrap_evidence: str = ""
+
+    def channel(self, event: str) -> ChannelResult | None:
+        for item in self.channels:
+            if item.event == event:
+                return item
+        return None
+
+    @property
+    def push(self) -> ChannelResult | None:
+        return self.channel(CHANNEL_PUSH)
+
+    @property
+    def pull_request(self) -> ChannelResult | None:
+        return self.channel(CHANNEL_PULL_REQUEST)
+
+    def conclusion_lines(self) -> list[str]:
+        if self.status == STATUS_UNVERIFIABLE:
+            return [CONCLUSION_UNVERIFIABLE.format(reason=self.detail or "所选载体没有可观测的远端 CI")]
+        if self.status == STATUS_UNKNOWN and not self.channels:
+            return [CONCLUSION_UNKNOWN]
+        lines = [item.conclusion_line(window_days=self.window_days) for item in self.channels]
+        if self.status == STATUS_UNKNOWN:
+            # The owner-facing fixed line, kept alongside the per-channel detail:
+            # "unknown" is one whole-layer verdict, never a per-trigger nuance.
+            lines.append(CONCLUSION_UNKNOWN)
+        if self.bootstrap_invalid:
+            # The switch outlived its reason: main already carries a verified
+            # tree, so `phase: bootstrap` is now a false statement.
+            return [CONCLUSION_BOOTSTRAP_INVALID]
+        if self.bootstrap:
+            # Fixed text, so nobody can reword "not blocked" into "passed". The
+            # pull_request line is printed *and* sticky: "informational" is part
+            # of the line, so a reader can see at a glance what did not judge.
+            return [
+                self.pull_request_informational_line(),
+                CONCLUSION_BOOTSTRAP,
+                CONCLUSION_BOOTSTRAP_NOTE,
+            ]
+        return lines
+
+    def pull_request_informational_line(self) -> str:
+        """The bootstrap-only pull_request line; never feeds the exit code."""
+
+        channel = self.pull_request
+        label = channel.informational_label() if channel is not None else "NONE"
+        return CONCLUSION_PULL_REQUEST_INFO.format(status=label)
+
+    def conclusion_line(self) -> str:
+        return "\n".join(self.conclusion_lines())
+
+    def to_payload(self) -> dict[str, Any]:
+        push = self.push
+        return {
+            "layer": "liveness",
+            "ok": bool(self.ok),
+            "status": self.status,
+            "push_runs_7d": push.count_7d if push is not None else None,
+            "window_days": int(self.window_days),
+            "repo": self.repo,
+            "provider": self.provider,
+            "carrier": self.carrier,
+            "phase": self.phase,
+            "bootstrap": bool(self.bootstrap),
+            "bootstrap_invalid": bool(self.bootstrap_invalid),
+            "bootstrap_evidence": self.bootstrap_evidence,
+            "carrier_decision": self.carrier_decision.to_payload() if self.carrier_decision else None,
+            "channels": [item.to_payload() for item in self.channels],
+            "base_sha": push.base_sha if push is not None else "",
+            "run_sha": push.head_sha if push is not None else "",
+            "detail": self.detail,
+            "conclusion": self.conclusion_line(),
+        }
+
+
+@dataclass(slots=True)
+class Report:
+    static: StaticResult
+    liveness: LivenessResult | None
+    # "ok" | "static_failed" | "dead" | "stale" | "failed" | "unknown" |
+    # "unverifiable" | "bootstrap" | "bootstrap_invalid"
+    verdict: str
+
+    @property
+    def exit_code(self) -> int:
+        if self.verdict == "ok":
+            return 0
+        if self.verdict == "static_failed":
+            return STATIC_EXIT
+        if self.verdict == STATUS_UNVERIFIABLE:
+            return UNVERIFIABLE_EXIT
+        if self.verdict == STATUS_BOOTSTRAP:
+            return BOOTSTRAP_EXIT
+        if self.verdict == STATUS_BOOTSTRAP_INVALID:
+            return LIVENESS_EXIT
+        return LIVENESS_EXIT
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "verdict": self.verdict,
+            "static": self.static.to_payload(),
+            "liveness": self.liveness.to_payload() if self.liveness is not None else None,
+        }
+
+
+# --------------------------------------------------------------------------
+# Static layer
+# --------------------------------------------------------------------------
+
+
+def _triggers_block(payload: dict[str, Any]) -> Any:
+    """Return the `on:` block, tolerating YAML 1.1 turning it into boolean True."""
+
+    for key in ("on", True, "On", "ON"):
+        if key in payload:
+            return payload[key]
+    return None
+
+
+def _as_trigger_keys(triggers: Any) -> dict[str, Any]:
+    if isinstance(triggers, str):
+        return {triggers: None}
+    if isinstance(triggers, list):
+        return {str(item): None for item in triggers}
+    if isinstance(triggers, dict):
+        return {str(key): value for key, value in triggers.items()}
+    return {}
+
+
+def check_static(*, workflow_path: Path) -> StaticResult:
+    path = Path(workflow_path)
+    result = StaticResult(ok=False, workflow_path=str(path))
+    if not path.exists() or not path.is_file():
+        result.missing.extend(["push", "pull_request", "workflow_dispatch"])
+        result.error = f"workflow file missing: {path}"
+        return result
+    try:
+        payload = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        result.missing.extend(["push", "pull_request", "workflow_dispatch"])
+        result.error = f"workflow yaml parse error: {exc.__class__.__name__}: {exc}"
+        return result
+    if not isinstance(payload, dict):
+        result.missing.extend(["push", "pull_request", "workflow_dispatch"])
+        result.error = "workflow yaml root is not a mapping"
+        return result
+
+    triggers = _as_trigger_keys(_triggers_block(payload))
+    if not triggers:
+        result.missing.extend(["push", "pull_request", "workflow_dispatch"])
+        result.error = "workflow has no `on:` trigger block"
+        return result
+
+    push = triggers.get("push", _MISSING)
+    if push is _MISSING:
+        result.missing.append("push")
+    elif push is None:
+        # `push:` with no filters fires on every branch, main included.
+        result.present.append(f"push (branches: {MAIN_BRANCH})")
+    elif isinstance(push, dict):
+        branches_raw = push.get("branches")
+        branches = (
+            [str(item).strip() for item in branches_raw]
+            if isinstance(branches_raw, list)
+            else []
+        )
+        if branches and MAIN_BRANCH in branches:
+            result.present.append(f"push (branches: {MAIN_BRANCH})")
+        elif branches:
+            result.missing.append(
+                f"push.branches: {MAIN_BRANCH} (declared: {', '.join(branches)})"
+            )
+        elif push:
+            # Filters such as tags/paths without branches never fire on main.
+            result.missing.append(f"push.branches: {MAIN_BRANCH} (no branches filter)")
+        else:
+            result.present.append(f"push (branches: {MAIN_BRANCH})")
+    else:
+        result.present.append(f"push (branches: {MAIN_BRANCH})")
+
+    if "pull_request" in triggers:
+        result.present.append("pull_request")
+    else:
+        result.missing.append("pull_request")
+
+    if "workflow_dispatch" in triggers:
+        result.present.append("workflow_dispatch")
+    else:
+        result.missing.append("workflow_dispatch")
+
+    result.ok = not result.missing
+    return result
+
+
+def static_conclusion_line(*, result: StaticResult) -> str:
+    if result.ok:
+        return "CI static: OK — triggers present: " + ", ".join(result.present)
+    detail = "; ".join(result.missing)
+    line = f"CI static: FAIL — 缺少触发项: {detail}"
+    if result.error:
+        line += f" ({result.error})"
+    return line
+
+
+# --------------------------------------------------------------------------
+# Liveness layer
+# --------------------------------------------------------------------------
+
+
+def _exec(command: list[str], *, timeout: float = 30.0) -> tuple[int, str, str]:
+    """Run a command; a missing binary reports as returncode 127 instead of raising."""
+
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=timeout,
+        )
+    except FileNotFoundError:
+        return 127, "", f"command not found: {command[0]}"
+    except subprocess.TimeoutExpired:
+        return 124, "", f"command timed out after {timeout:g}s: {' '.join(command)}"
+    except OSError as exc:
+        return 126, "", f"{exc.__class__.__name__}: {exc}"
+    return int(completed.returncode), str(completed.stdout or ""), str(completed.stderr or "")
+
+
+_REMOTE_RE = re.compile(r"github\.com[:/]+(?P<owner>[^/\s]+)/(?P<repo>[^/\s]+)")
+
+
+def _repo_from_git_remote() -> str | None:
+    for remote in ("origin", "upstream"):
+        code, stdout, _stderr = _exec(["git", "remote", "get-url", remote])
+        if code != 0:
+            continue
+        match = _REMOTE_RE.search(stdout.strip())
+        if match is None:
+            continue
+        repo = re.sub(r"\.git$", "", match.group("repo"))
+        return f"{match.group('owner')}/{repo}"
+    return None
+
+
+def _repo_from_gh() -> str | None:
+    code, stdout, _stderr = _exec(
+        ["gh", "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+    )
+    if code != 0:
+        return None
+    value = stdout.strip()
+    return value or None
+
+
+def resolve_repo(*, explicit: str | None = None) -> str | None:
+    if explicit and explicit.strip():
+        return explicit.strip()
+    env_value = os.environ.get("GITHUB_REPOSITORY", "").strip()
+    if env_value:
+        return env_value
+    return _repo_from_gh() or _repo_from_git_remote()
+
+
+def fetch_push_runs(*, repo: str, per_page: int = PER_PAGE) -> tuple[bool, dict[str, Any] | None, str]:
+    """Read `event=push&branch=main` runs. Returns (ok, payload, detail)."""
+
+    endpoint = f"repos/{repo}/actions/runs?event=push&branch={MAIN_BRANCH}&per_page={per_page}"
+    code, stdout, stderr = _exec(["gh", "api", endpoint])
+    if code != 0:
+        detail = (stderr or stdout).strip() or f"gh api exited {code}"
+        return False, None, detail
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        return False, None, f"gh api returned non-json output: {exc}"
+    if not isinstance(payload, dict):
+        return False, None, "gh api returned a non-object payload"
+    return True, payload, ""
+
+
+def _parse_created_at(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def recent_push_runs(
+    *,
+    payload: dict[str, Any],
+    window_days: int,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Runs that count: event=push, branch main, created inside the window."""
+
+    reference = now if isinstance(now, datetime) else datetime.now(timezone.utc)
+    cutoff = reference - timedelta(days=int(window_days))
+    runs_raw = payload.get("workflow_runs")
+    runs = runs_raw if isinstance(runs_raw, list) else []
+    kept: list[dict[str, Any]] = []
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        # The API query already filters these; re-check per run so a loosened
+        # query can never inflate the count with release/** or dispatch runs.
+        if str(run.get("event") or "") != "push":
+            continue
+        if str(run.get("head_branch") or "") != MAIN_BRANCH:
+            continue
+        created = _parse_created_at(run.get("created_at"))
+        if created is None or created < cutoff:
+            continue
+        kept.append(run)
+    return kept
+
+
+def count_recent_push_runs(
+    *,
+    payload: dict[str, Any],
+    window_days: int,
+    now: datetime | None = None,
+) -> int:
+    return len(recent_push_runs(payload=payload, window_days=window_days, now=now))
+
+
+def _newest_run(runs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    newest: dict[str, Any] | None = None
+    newest_at: datetime | None = None
+    for run in runs:
+        created = _parse_created_at(run.get("created_at"))
+        if created is None:
+            continue
+        if newest_at is None or created > newest_at:
+            newest, newest_at = run, created
+    return newest
+
+
+def _total_count(payload: dict[str, Any]) -> int | None:
+    raw = payload.get("total_count")
+    return int(raw) if isinstance(raw, int) else None
+
+
+def fetch_runs(
+    *, repo: str, event: str, branch: str | None = None, per_page: int = PER_PAGE
+) -> tuple[bool, dict[str, Any] | None, str]:
+    """Read runs for one event. Returns (ok, payload, detail)."""
+
+    endpoint = f"repos/{repo}/actions/runs?event={event}&per_page={per_page}"
+    if branch:
+        endpoint += f"&branch={branch}"
+    code, stdout, stderr = _exec(["gh", "api", endpoint])
+    if code != 0:
+        detail = (stderr or stdout).strip() or f"gh api exited {code}"
+        return False, None, detail
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        return False, None, f"gh api returned non-json output: {exc}"
+    if not isinstance(payload, dict):
+        return False, None, "gh api returned a non-object payload"
+    return True, payload, ""
+
+
+def recent_runs(
+    *,
+    payload: dict[str, Any],
+    event: str,
+    window_days: int,
+    branch: str | None = None,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Runs that count: the requested event, the requested branch, inside the window."""
+
+    reference = now if isinstance(now, datetime) else datetime.now(timezone.utc)
+    cutoff = reference - timedelta(days=int(window_days))
+    runs_raw = payload.get("workflow_runs")
+    runs = runs_raw if isinstance(runs_raw, list) else []
+    kept: list[dict[str, Any]] = []
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        # The API query already filters these; re-check per run so a loosened
+        # query can never inflate a count with other events or branches.
+        if str(run.get("event") or "") != event:
+            continue
+        if branch is not None and str(run.get("head_branch") or "") != branch:
+            continue
+        created = _parse_created_at(run.get("created_at"))
+        if created is None or created < cutoff:
+            continue
+        kept.append(run)
+    return kept
+
+
+def _pr_head_sha(run: dict[str, Any]) -> str:
+    """Head SHA the PR pointed at when the run was created (API `pull_requests`)."""
+
+    pulls = run.get("pull_requests")
+    if not isinstance(pulls, list) or not pulls:
+        return ""
+    first = pulls[0]
+    if not isinstance(first, dict):
+        return ""
+    head = first.get("head")
+    if not isinstance(head, dict):
+        return ""
+    return str(head.get("sha") or "").strip()
+
+
+def _push_channel(
+    *,
+    carrier: LivenessProvider,
+    repo: str,
+    window_days: int,
+    now: datetime | None,
+    expected_sha: str | None,
+    check_sha: bool,
+) -> ChannelResult:
+    ok, payload, detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PUSH, branch=MAIN_BRANCH)
+    if not ok or payload is None:
+        return ChannelResult(event=CHANNEL_PUSH, status=STATUS_UNKNOWN, detail=detail)
+    runs = recent_runs(payload=payload, event=CHANNEL_PUSH, window_days=window_days, branch=MAIN_BRANCH, now=now)
+    total = _total_count(payload)
+    if not runs:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_DEAD,
+            count_7d=0,
+            detail=(
+                f"0 push runs on {MAIN_BRANCH} in the last {int(window_days)}d "
+                f"(api total_count={total if total is not None else 'unknown'})"
+            ),
+        )
+    newest = _newest_run(runs) or {}
+    run_sha = str(newest.get("head_sha") or "").strip()
+    run_created = str(newest.get("created_at") or "").strip()
+    base_sha = (expected_sha or "").strip()
+    count = len(runs)
+    if not check_sha:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_OK,
+            count_7d=count,
+            latest_run_id=newest.get("id") if isinstance(newest.get("id"), int) else None,
+            latest_run_at=run_created,
+            latest_conclusion=str(newest.get("conclusion") or ""),
+            head_sha=run_sha,
+            base_sha=base_sha,
+            detail=f"{count} push runs on {MAIN_BRANCH} in the last {int(window_days)}d (sha check off)",
+        )
+    sha_detail = ""
+    if not base_sha:
+        base_sha, sha_detail = carrier.resolve_base_sha(repo=repo)
+    if not base_sha:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_UNKNOWN,
+            count_7d=count,
+            latest_run_at=run_created,
+            head_sha=run_sha,
+            detail=(
+                f"{count} push runs in the last {int(window_days)}d but the current "
+                f"{MAIN_BRANCH} sha is unknown: {sha_detail or 'unresolved'}"
+            ),
+        )
+    if not run_sha:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_UNKNOWN,
+            count_7d=count,
+            latest_run_at=run_created,
+            base_sha=base_sha,
+            detail=f"newest push run has no head_sha; {MAIN_BRANCH} is {base_sha[:7]}",
+        )
+    matching = [item for item in runs if str(item.get("head_sha") or "").strip() == base_sha]
+    if matching:
+        # A run of main's current tip anywhere in the window is the proof; an
+        # older run inside the window must not make a verified tip look stale.
+        verified = _newest_run(matching) or {}
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_OK,
+            count_7d=count,
+            latest_run_id=verified.get("id") if isinstance(verified.get("id"), int) else None,
+            latest_run_at=str(verified.get("created_at") or ""),
+            latest_conclusion=str(verified.get("conclusion") or ""),
+            head_sha=base_sha,
+            base_sha=base_sha,
+            detail=(
+                f"{count} push runs on {MAIN_BRANCH} in the last {int(window_days)}d; "
+                f"one of them is {base_sha[:7]}"
+            ),
+        )
+    if run_sha != base_sha:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_STALE,
+            count_7d=count,
+            latest_run_at=run_created,
+            head_sha=run_sha,
+            base_sha=base_sha,
+            detail=(
+                f"newest push run {run_sha[:7]} ({run_created or 'unknown time'}) is not "
+                f"{MAIN_BRANCH} {base_sha[:7]}: main has moved past the last verified commit"
+            ),
+        )
+    return ChannelResult(
+        event=CHANNEL_PUSH,
+        status=STATUS_OK,
+        count_7d=count,
+        latest_run_id=newest.get("id") if isinstance(newest.get("id"), int) else None,
+        latest_run_at=run_created,
+        latest_conclusion=str(newest.get("conclusion") or ""),
+        head_sha=run_sha,
+        base_sha=base_sha,
+        detail=f"{count} push runs on {MAIN_BRANCH} in the last {int(window_days)}d, newest {run_sha[:7]}",
+    )
+
+
+# Run statuses GitHub reports before a run has a verdict. A run in one of these
+# states cannot testify about itself.
+IN_FLIGHT_STATUSES = ("queued", "in_progress", "waiting", "requested", "pending")
+
+
+def _github_run_id() -> str:
+    """The run id of the job calling us, when CI gives us one."""
+
+    return str(os.environ.get("GITHUB_RUN_ID") or "").strip()
+
+
+def _current_head_sha(runs: list[dict[str, Any]]) -> str:
+    """The PR head this check is running for: CI's hint first, then the runs."""
+
+    hinted = str(os.environ.get("GITHUB_HEAD_SHA") or "").strip()
+    if hinted:
+        return hinted
+    if not runs:
+        return ""
+    return _pr_head_sha(_newest_run(runs) or {})
+
+
+def _run_key(run: dict[str, Any]) -> str:
+    return str(run.get("id") or "").strip()
+
+
+def self_excluded_runs(
+    runs: list[dict[str, Any]], *, current_head: str, github_run_id: str
+) -> list[dict[str, Any]]:
+    """Runs that may not testify about this gate.
+
+    Exclusion is precise, not "stop looking at the channel": the self-reference
+    is identifiable (its run id, its head), so it is named and skipped instead
+    of blinding the whole channel.
+
+    - the run executing this check (`$GITHUB_RUN_ID`) is never evidence about
+      itself, whatever its status;
+    - a run for the current head that has not completed yet has no verdict to
+      offer, and reading its emptiness as failure makes the gate fail on the
+      very run that asks the question.
+    """
+
+    excluded: list[dict[str, Any]] = []
+    for item in runs:
+        run_id = _run_key(item)
+        head = str(item.get("head_sha") or "").strip()
+        is_this_run = bool(github_run_id) and run_id == github_run_id
+        is_executing_sibling = (
+            bool(current_head) and head == current_head and _still_executing(item)
+        )
+        if is_this_run or is_executing_sibling:
+            excluded.append(item)
+    return excluded
+
+
+def _still_executing(run: dict[str, Any]) -> bool:
+    """No verdict yet: in-flight status, or no status and no conclusion."""
+
+    status = str(run.get("status") or "").strip()
+    if status in IN_FLIGHT_STATUSES:
+        return True
+    return not status and not str(run.get("conclusion") or "").strip()
+
+
+def _pending_runs_for_current_head(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Runs that are still executing for the newest PR head we can see."""
+
+    if not runs:
+        return []
+    newest = _newest_run(runs) or {}
+    pr_head = _pr_head_sha(newest)
+    if not pr_head:
+        return []
+    return [
+        item
+        for item in runs
+        if not str(item.get("conclusion") or "").strip()
+        and str(item.get("head_sha") or "").strip() == pr_head
+    ]
+
+
+def _pending_result(pending: list[dict[str, Any]], *, runs: list[dict[str, Any]]) -> ChannelResult:
+    newest = _newest_run(pending) or {}
+    run_id = newest.get("id") if isinstance(newest.get("id"), int) else None
+    head_sha = str(newest.get("head_sha") or "").strip()
+    return ChannelResult(
+        event=CHANNEL_PULL_REQUEST,
+        status=STATUS_PENDING,
+        count_7d=len(runs),
+        latest_run_id=run_id,
+        latest_run_at=str(newest.get("created_at") or "").strip(),
+        head_sha=head_sha,
+        base_sha=head_sha,
+        detail=f"run {run_id} for {head_sha[:7]} is still executing",
+    )
+
+
+def _pull_request_channel(
+    *,
+    carrier: LivenessProvider,
+    repo: str,
+    window_days: int,
+    now: datetime | None,
+    informational: bool = False,
+) -> ChannelResult:
+    """Judge the pull_request channel — minus the runs that would judge themselves.
+
+    `informational=True` is the bootstrap reading: the same exclusion and the
+    same judgement, but "no usable run" becomes NONE instead of DEAD, because
+    during bootstrap this line is printed and never decides the exit code.
+    """
+
+    ok, payload, detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
+    if not ok or payload is None:
+        return ChannelResult(event=CHANNEL_PULL_REQUEST, status=STATUS_UNKNOWN, detail=detail)
+    runs = recent_runs(payload=payload, event=CHANNEL_PULL_REQUEST, window_days=window_days, now=now)
+    # One exclusion rule, used by both seasons: bootstrap prints the result,
+    # steady judges with it. Never two copies of "which run is me".
+    current_head = _current_head_sha(runs)
+    excluded_ids = {
+        _run_key(item)
+        for item in self_excluded_runs(
+            runs, current_head=current_head, github_run_id=_github_run_id()
+        )
+    }
+    visible = [item for item in runs if _run_key(item) not in excluded_ids]
+    # PENDING is still read from every run, not from `visible`: an in-progress
+    # run for the current head is exactly what steady must wait for.
+    pending = _pending_runs_for_current_head(runs)
+    if not visible:
+        if informational:
+            return ChannelResult(
+                event=CHANNEL_PULL_REQUEST,
+                status=STATUS_NONE,
+                count_7d=0,
+                detail=(
+                    f"{len(excluded_ids)} pull_request run(s) excluded as self-reference; "
+                    "no usable run left"
+                ),
+            )
+        if pending:
+            return _pending_result(pending, runs=runs)
+        detail = (
+            f"{len(runs)} pull_request run(s) in the last {int(window_days)}d, none usable"
+            if runs
+            else f"0 pull_request runs in the last {int(window_days)}d"
+        )
+        return ChannelResult(
+            event=CHANNEL_PULL_REQUEST,
+            status=STATUS_DEAD,
+            count_7d=0 if not runs else len(runs),
+            detail=detail,
+        )
+    completed = [item for item in visible if str(item.get("conclusion") or "").strip()]
+    if not completed:
+        if pending:
+            return _pending_result(pending, runs=runs)
+        return ChannelResult(
+            event=CHANNEL_PULL_REQUEST,
+            status=STATUS_DEAD if not informational else STATUS_NONE,
+            count_7d=len(visible),
+            detail=(
+                f"{len(visible)} pull_request run(s) in the last {int(window_days)}d, "
+                "none completed yet"
+            ),
+        )
+    newest = _newest_run(completed) or {}
+    run_id = newest.get("id") if isinstance(newest.get("id"), int) else None
+    run_at = str(newest.get("created_at") or "").strip()
+    conclusion = str(newest.get("conclusion") or "").strip()
+    action = str(newest.get("event") or "").strip()
+    # `event` on the run object is "pull_request"; the triggering action lives on
+    # the run's `name`/`display_title` only for humans, so record what we can.
+    for key in ("pull_request",):
+        extra = newest.get(key)
+        if isinstance(extra, dict):
+            action = str(extra.get("action") or action).strip()
+    head_sha = str(newest.get("head_sha") or "").strip()
+    pr_head = _pr_head_sha(newest)
+    base = {
+        "event": CHANNEL_PULL_REQUEST,
+        "count_7d": len(runs),
+        "latest_run_id": run_id,
+        "latest_run_at": run_at,
+        "latest_conclusion": conclusion,
+        "latest_action": action,
+        "head_sha": head_sha,
+    }
+    if pr_head and head_sha and pr_head != head_sha and pending:
+        # The PR head moved and a run for the new head is already executing: that
+        # is CI being alive, not a stale verdict. Judging it here would fail the
+        # gate on the very run that asks the question.
+        return _pending_result(pending, runs=runs)
+    if pr_head and head_sha and pr_head != head_sha:
+        return ChannelResult(
+            **base,
+            status=STATUS_STALE,
+            base_sha=pr_head,
+            detail=(
+                f"newest pull_request run {run_id} covered {head_sha[:7]} but the PR head is "
+                f"{pr_head[:7]}: push another commit to re-validate"
+            ),
+        )
+    if conclusion != "success":
+        return ChannelResult(
+            **base,
+            status=STATUS_FAILED,
+            detail=f"newest pull_request run {run_id} concluded {conclusion or 'unknown'}",
+        )
+    return ChannelResult(
+        **base,
+        status=STATUS_OK,
+        detail=f"newest completed pull_request run {run_id} ({run_at or 'unknown time'}) is green",
+    )
+
+
+# --------------------------------------------------------------------------
+# Liveness providers (the carrier)
+# --------------------------------------------------------------------------
+
+
+class LivenessProvider(Protocol):
+    """Carrier interface: what remote CI, if any, can be observed.
+
+    Splitting the carrier out keeps the check from being hard-wired to GitHub.
+    A local-only gate selects `NullProvider` and gets UNVERIFIABLE (exit 4)
+    instead of a crash or a silent pass; a future carrier (GitLab, Buildkite,
+    a recorded run log) only has to implement these methods.
+    """
+
+    name: str
+    carrier: str
+
+    def fetch_runs(
+        self, *, repo: str, event: str, branch: str | None = None, per_page: int = PER_PAGE
+    ) -> tuple[bool, dict[str, Any] | None, str]: ...
+
+    def resolve_base_sha(self, *, repo: str) -> tuple[str | None, str]: ...
+
+
+@dataclass(slots=True)
+class GhProvider:
+    """GitHub Actions through the `gh` CLI."""
+
+    root: Path | None = None
+    name: str = "gh"
+    carrier: str = CARRIER_GITHUB
+
+    def fetch_runs(
+        self, *, repo: str, event: str, branch: str | None = None, per_page: int = PER_PAGE
+    ) -> tuple[bool, dict[str, Any] | None, str]:
+        return fetch_runs(repo=repo, event=event, branch=branch, per_page=per_page)
+
+    def fetch_push_runs(
+        self, *, repo: str, per_page: int = PER_PAGE
+    ) -> tuple[bool, dict[str, Any] | None, str]:
+        return self.fetch_runs(repo=repo, event=CHANNEL_PUSH, branch=MAIN_BRANCH, per_page=per_page)
+
+    def resolve_base_sha(self, *, repo: str) -> tuple[str | None, str]:
+        """Current `main` SHA: git ls-remote first (offline git repo), then the API."""
+
+        if isinstance(self.root, Path):
+            code, stdout, stderr = _exec(
+                ["git", "-C", str(self.root), "ls-remote", "origin", "refs/heads/main"]
+            )
+            if code == 0:
+                for line in stdout.splitlines():
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].endswith("refs/heads/main"):
+                        return parts[0].strip(), ""
+            else:
+                _ = stderr
+        code, stdout, stderr = _exec(
+            ["gh", "api", f"repos/{repo}/commits/{MAIN_BRANCH}", "--jq", ".sha"]
+        )
+        if code != 0:
+            detail = (stderr or stdout).strip() or f"gh api exited {code}"
+            return None, f"cannot read {MAIN_BRANCH} sha: {detail}"
+        sha = stdout.strip().splitlines()[0].strip() if stdout.strip() else ""
+        if not sha:
+            return None, f"cannot read {MAIN_BRANCH} sha: empty response"
+        return sha, ""
+
+
+@dataclass(slots=True)
+class NullProvider:
+    """No observable remote CI (local-only gate): answers UNVERIFIABLE."""
+
+    reason: str = "所选载体没有可观测的远端 CI（本地门禁）"
+    name: str = "none"
+    carrier: str = CARRIER_NONE
+
+    def fetch_runs(
+        self, *, repo: str, event: str, branch: str | None = None, per_page: int = PER_PAGE
+    ) -> tuple[bool, dict[str, Any] | None, str]:
+        _ = (repo, event, branch, per_page)
+        return False, None, self.reason
+
+    def resolve_base_sha(self, *, repo: str) -> tuple[str | None, str]:
+        _ = repo
+        return None, self.reason
+
+
+def select_provider(*, name: str = "gh", root: Path | None = None) -> LivenessProvider:
+    if name == "none":
+        return NullProvider()
+    return GhProvider(root=root)
+
+
+def _local_tree(*, root: Path | None, rev: str) -> str:
+    """Tree SHA of `rev`, from the local object database when it is there."""
+
+    if root is None or not rev:
+        return ""
+    code, stdout, _stderr = _exec(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{rev}^{{tree}}"])
+    return stdout.strip() if code == 0 else ""
+
+
+def _commit_tree(*, root: Path | None, repo: str, sha: str) -> str:
+    tree = _local_tree(root=root, rev=sha)
+    if tree:
+        return tree
+    code, stdout, _stderr = _exec(
+        ["gh", "api", f"repos/{repo}/git/commits/{sha}", "--jq", ".tree.sha"]
+    )
+    if code != 0:
+        return ""
+    return stdout.strip().splitlines()[0].strip() if stdout.strip() else ""
+
+
+def _main_tip_tree(*, root: Path | None, carrier: LivenessProvider, repo: str) -> tuple[str, str, str]:
+    """(main_sha, main_tree, detail) — local git first, then the carrier."""
+
+    for ref in ("origin/main", "main"):
+        sha = ""
+        if root is not None:
+            code, stdout, _stderr = _exec(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", ref])
+            sha = stdout.strip() if code == 0 else ""
+        if not sha:
+            continue
+        tree = _local_tree(root=root, rev=sha) or _commit_tree(root=None, repo=repo, sha=sha)
+        if tree:
+            return sha, tree, ""
+    main_sha, detail = carrier.resolve_base_sha(repo=repo)
+    if not main_sha:
+        return "", "", detail or "cannot read main sha"
+    tree = _commit_tree(root=root, repo=repo, sha=main_sha)
+    if not tree:
+        return main_sha, "", f"cannot read tree of main {main_sha[:7]}"
+    return main_sha, tree, ""
+
+
+def _bootstrap_legitimacy(
+    *, carrier: LivenessProvider, repo: str, root: Path | None
+) -> tuple[str, str]:
+    """Has main already absorbed a pull_request-verified commit/tree?
+
+    Returns ("legit"|"not-legit"|"unknown", detail). "legit" means `phase:
+    bootstrap` has outlived its reason: main's tree equals the tree of some PR
+    head, or main's tip is a SHA a PR run actually carried.
+    """
+
+    main_sha, main_tree, detail = _main_tip_tree(root=root, carrier=carrier, repo=repo)
+    if not main_sha:
+        return "unknown", detail or "cannot read main tip"
+    ok, payload, fetch_detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
+    if not ok or payload is None:
+        return "unknown", fetch_detail or "cannot read pull_request runs"
+    raw = payload.get("workflow_runs")
+    runs = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    heads: list[str] = []
+    for run in runs:
+        sha = str(run.get("head_sha") or "").strip()
+        if sha and sha not in heads:
+            heads.append(sha)
+    if not heads:
+        return "not-legit", "no pull_request run head recorded yet"
+    if main_sha in heads:
+        return "legit", f"main tip {main_sha[:7]} is a PR run head"
+    if not main_tree:
+        return "unknown", f"cannot read tree of main {main_sha[:7]}"
+    looked = 0
+    for sha in heads:
+        tree = _commit_tree(root=root, repo=repo, sha=sha)
+        if not tree:
+            continue
+        looked += 1
+        if tree == main_tree:
+            return "legit", f"main tree {main_tree[:7]} equals PR head {sha[:7]}"
+    if not looked:
+        return "unknown", "cannot read the tree of any PR head"
+    return "not-legit", f"main tree {main_tree[:7]} differs from {looked} PR head tree(s)"
+
+
+def _apply_bootstrap(
+    result: LivenessResult,
+    *,
+    carrier: LivenessProvider,
+    repo: str,
+    root: Path | None,
+) -> None:
+    """Bootstrap turns blocking off — but only while the code says it is legal."""
+
+    decision = result.carrier_decision
+    result.phase = decision.phase if decision is not None else ""
+    verdict, evidence = _bootstrap_legitimacy(carrier=carrier, repo=repo, root=root)
+    result.bootstrap_evidence = evidence
+    if verdict == "unknown":
+        # Cannot prove the season is over, and cannot claim it is legitimate
+        # either: unverified is the honest answer.
+        result.status = STATUS_UNKNOWN
+        result.ok = False
+        result.bootstrap = False
+        result.detail = f"cannot verify bootstrap legitimacy: {evidence}"
+        return
+    if verdict == "legit":
+        result.status = STATUS_BOOTSTRAP_INVALID
+        result.ok = False
+        result.bootstrap = False
+        result.bootstrap_invalid = True
+        result.detail = evidence
+        return
+    push = result.push
+    if push is not None and push.status == STATUS_DEAD:
+        # The pull_request channel is still evaluated — it just does not vote.
+        # Its own run is named and excluded (see `self_excluded_runs`), so the
+        # gate can report "what the PR channel looks like right now" without
+        # letting the run that asks the question answer it. Bootstrap only ever
+        # softens "push never runs"; a live push channel makes `phase: bootstrap`
+        # illegitimate above, and a STALE/FAILED push channel stays red.
+        informational = _pull_request_channel(
+            carrier=carrier,
+            repo=repo,
+            window_days=result.window_days,
+            now=None,
+            informational=True,
+        )
+        result.channels = [
+            item for item in result.channels if item.event != CHANNEL_PULL_REQUEST
+        ] + [informational]
+        result.status = STATUS_BOOTSTRAP
+        # Neither a pass nor a failure: its own bucket (exit 5). `ok` stays False
+        # so no summary can ever add it to the passed count.
+        result.ok = False
+        result.bootstrap = True
+        result.detail = f"bootstrap (phase={result.phase}): blocking disabled — {evidence}"
+        return
+    # Anything else on the push channel keeps its own verdict: bootstrap only
+    # ever softens "push never runs", never a real red.
+    result.detail = f"bootstrap not applicable (push={getattr(result.push, 'status', 'missing')}): {evidence}"
+
+
+def load_carrier_decision(root: Path | None = None) -> CarrierDecision:
+    """Read `.github/ci-carrier.yml`: is the gate in its bootstrap season?
+
+    The file records a season, not a permission slip. It only ever turns
+    blocking off, never an unverified main tip green, and it stops being legal
+    the moment main carries a verified tree — see `_bootstrap_legitimacy`.
+    """
+
+    base = Path(root) if root is not None else Path.cwd()
+    return read_carrier_decision(base / CARRIER_DECISION_FILE)
+
+
+def read_carrier_decision(path: Path) -> CarrierDecision:
+    decision = CarrierDecision(path=str(path))
+    if not path.is_file():
+        return decision
+    decision.exists = True
+    try:
+        payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        decision.error = f"{exc.__class__.__name__}: {exc}"
+        return decision
+    if not isinstance(payload, dict):
+        decision.error = "ci-carrier.yml is not a mapping"
+        return decision
+    unknown = sorted(str(key) for key in payload if key not in CARRIER_DECISION_KEYS)
+    if unknown:
+        # A key nobody reads is a typo, not a decision: accepting it would let
+        # `decided-at:` spell itself into an "approved" carrier silently.
+        decision.error = "unknown key(s) in ci-carrier.yml: " + ", ".join(unknown)
+        return decision
+    phase = str(payload.get("phase") or "").strip()
+    if phase not in ALLOWED_PHASES:
+        # Never silently read "bootstrap" out of a typo, and never fall back to
+        # steady either: an unreadable season is a configuration error.
+        decision.error = (
+            f"phase must be {' or '.join(ALLOWED_PHASES)} in ci-carrier.yml "
+            f"(got {phase or 'empty'})"
+        )
+        return decision
+    decision.phase = phase
+    return decision
+
+
+def _overall_status(channels: list[ChannelResult], *, carrier_decision: CarrierDecision | None) -> tuple[str, bool, bool, str]:
+    """Fold per-channel statuses into (status, ok, degraded, detail).
+
+    `degraded` is kept for call compatibility and is always False: the only
+    non-blocking season is `phase: bootstrap`, decided above this fold.
+    """
+
+    by_event = {item.event: item for item in channels}
+    push = by_event.get(CHANNEL_PUSH)
+    pull = by_event.get(CHANNEL_PULL_REQUEST)
+    if any(item.status == STATUS_UNKNOWN for item in channels):
+        unknown = [item for item in channels if item.status == STATUS_UNKNOWN]
+        # Carry the carrier's own words: "401 Bad credentials" is the one detail
+        # that tells an operator whether to log in or to look at the network.
+        causes = "; ".join(f"{item.event}: {item.detail}" for item in unknown if item.detail)
+        detail = f"cannot read GitHub API ({', '.join(item.event for item in unknown)})"
+        return STATUS_UNKNOWN, False, False, f"{detail}: {causes}" if causes else detail
+    statuses = {item.event: item.status for item in channels}
+    if push is not None and push.status == STATUS_DEAD:
+        # No file excuses a dead push channel any more: only a *legitimate*
+        # bootstrap season does, and that is decided by `_bootstrap_legitimacy`.
+        reason = (
+            carrier_decision.reason()
+            if carrier_decision is not None
+            else f"carrier decision missing ({CARRIER_DECISION_FILE})"
+        )
+        pull_status = pull.status if pull is not None else "missing"
+        return (
+            STATUS_DEAD,
+            False,
+            False,
+            f"push channel dead ({reason}), pull_request={pull_status}: hard red",
+        )
+    if all(item.status in (STATUS_OK, STATUS_PENDING) for item in channels):
+        return STATUS_OK, True, False, "all channels live: " + ", ".join(
+            f"{event}={status}" for event, status in sorted(statuses.items())
+        )
+    for candidate in (STATUS_DEAD, STATUS_STALE, STATUS_FAILED):
+        if candidate in statuses.values():
+            dead = [event for event, status in sorted(statuses.items()) if status == candidate]
+            return candidate, False, False, f"{candidate} channel(s): {', '.join(dead)}"
+    return STATUS_UNKNOWN, False, False, "no channel usable: " + ", ".join(
+        f"{event}={status}" for event, status in sorted(statuses.items())
+    )
+
+
+def check_liveness(
+    *,
+    repo: str | None,
+    window_days: int = DEFAULT_WINDOW_DAYS,
+    now: datetime | None = None,
+    provider: LivenessProvider | None = None,
+    expected_sha: str | None = None,
+    check_sha: bool = True,
+    carrier_decision: CarrierDecision | None = None,
+) -> LivenessResult:
+    carrier = provider if provider is not None else GhProvider()
+    window = int(window_days)
+    if carrier.carrier == CARRIER_NONE:
+        return LivenessResult(
+            ok=False,
+            status=STATUS_UNVERIFIABLE,
+            detail=str(getattr(carrier, "reason", "") or "no observable remote CI"),
+            repo=repo or "",
+            window_days=window,
+            provider=carrier.name,
+            carrier=carrier.carrier,
+            carrier_decision=carrier_decision,
+        )
+    if not repo:
+        return LivenessResult(
+            ok=False,
+            status=STATUS_UNKNOWN,
+            detail="cannot resolve owner/repo (no --repo, GITHUB_REPOSITORY or git remote)",
+            window_days=window,
+            provider=carrier.name,
+            carrier=carrier.carrier,
+            carrier_decision=carrier_decision,
+        )
+    channels = [
+        _push_channel(
+            carrier=carrier,
+            repo=repo,
+            window_days=window,
+            now=now,
+            expected_sha=expected_sha,
+            check_sha=check_sha,
+        ),
+        _pull_request_channel(carrier=carrier, repo=repo, window_days=window, now=now),
+    ]
+    status, ok, degraded, detail = _overall_status(channels, carrier_decision=carrier_decision)
+    result = LivenessResult(
+        ok=ok,
+        status=status,
+        channels=channels,
+        detail=detail,
+        repo=repo,
+        window_days=window,
+        provider=carrier.name,
+        carrier=carrier.carrier,
+        carrier_decision=carrier_decision,
+    )
+    _ = degraded  # the fold still reports it; bootstrap is the only soft season
+    if carrier_decision is not None and carrier_decision.is_bootstrap:
+        _apply_bootstrap(result, carrier=carrier, repo=repo, root=getattr(carrier, "root", None))
+    return result
+
+
+# --------------------------------------------------------------------------
+# Report / CLI
+# --------------------------------------------------------------------------
+
+
+def build_report(
+    *,
+    root: Path,
+    workflow_path: Path | None = None,
+    repo: str | None = None,
+    window_days: int = DEFAULT_WINDOW_DAYS,
+    now: datetime | None = None,
+    skip_liveness: bool = False,
+    provider: LivenessProvider | None = None,
+    expected_sha: str | None = None,
+    carrier_decision: CarrierDecision | None = None,
+) -> Report:
+    resolved_workflow = (
+        Path(workflow_path)
+        if isinstance(workflow_path, Path)
+        else Path(root) / DEFAULT_WORKFLOW
+    )
+    static = check_static(workflow_path=resolved_workflow)
+    if not static.ok:
+        return Report(static=static, liveness=None, verdict="static_failed")
+    if skip_liveness:
+        return Report(static=static, liveness=None, verdict="ok")
+    resolved_provider = (
+        provider if provider is not None else GhProvider(root=Path(root))
+    )
+    decision = carrier_decision if carrier_decision is not None else load_carrier_decision(Path(root))
+    liveness = check_liveness(
+        repo=resolve_repo(explicit=repo),
+        window_days=window_days,
+        now=now,
+        provider=resolved_provider,
+        expected_sha=expected_sha,
+        carrier_decision=decision,
+    )
+    return Report(static=static, liveness=liveness, verdict=liveness.status)
+
+
+def report_mode_exit_code(report: Report, *, carrier: CarrierDecision | None) -> int:
+    """The report step's own verdict: it may not block, but it may not lie.
+
+    A legitimate `phase: bootstrap` is green here on purpose (a second red step
+    would make "bootstrap" and "broken" look identical). Everything that makes
+    the season unreadable — no file, a typo'd phase, a bootstrap that outlived
+    its reason — stays non-zero, so "blocking is off" never becomes a hole
+    through which a decision-less repository slides.
+    """
+
+    if report.verdict == "static_failed":
+        return STATIC_EXIT
+    if report.liveness is None:
+        return 0
+    if report.liveness.bootstrap_invalid:
+        return LIVENESS_EXIT
+    if carrier is None or not carrier.exists:
+        return LIVENESS_EXIT
+    if report.liveness.bootstrap:
+        return 0
+    return 0
+
+
+def write_github_output(path: Path, *, phase: str, verdict: str) -> None:
+    """Append `phase` / `verdict` to `$GITHUB_OUTPUT` for the next step's `if:`."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(f"phase={phase or 'none'}\n")
+        handle.write(f"verdict={verdict}\n")
+
+
+def _print_report(
+    *,
+    report: Report,
+    json_output: bool,
+    mode: str = MODE_FULL,
+    carrier: CarrierDecision | None = None,
+) -> None:
+    if json_output:
+        print(json.dumps(report.to_payload(), ensure_ascii=False))
+        return
+    print(static_conclusion_line(result=report.static))
+    if report.static.missing:
+        print("CI static missing: " + ", ".join(report.static.missing))
+    if report.liveness is None:
+        if report.verdict == "static_failed":
+            print("CI liveness: NOT RUN — static layer failed first")
+        else:
+            print("CI liveness: SKIPPED — --skip-liveness")
+    else:
+        for line in report.liveness.conclusion_lines():
+            print(line)
+        if report.liveness.status != "ok" and report.liveness.detail:
+            print(f"CI liveness detail: {report.liveness.detail}")
+    if mode == MODE_REPORT:
+        # The report step is allowed to be green during bootstrap; it is not
+        # allowed to be quiet about it.
+        if carrier is not None and not carrier.exists:
+            print(CONCLUSION_NO_DECISION.format(path=carrier.path))
+        if report.liveness is not None and report.liveness.bootstrap:
+            print(CONCLUSION_NOT_VERIFIED)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Two-layer CI trigger health check: static workflow declaration plus "
+            "recent push-run liveness against the GitHub API."
+        )
+    )
+    parser.add_argument("--root", default=".", help="Repository root path.")
+    parser.add_argument(
+        "--workflow",
+        default=None,
+        help=f"Workflow file to inspect (default: <root>/{DEFAULT_WORKFLOW.as_posix()}).",
+    )
+    parser.add_argument(
+        "--repo",
+        default=None,
+        help="owner/repo for the liveness query (default: GITHUB_REPOSITORY, gh, git remote).",
+    )
+    parser.add_argument(
+        "--days",
+        type=int,
+        default=DEFAULT_WINDOW_DAYS,
+        help=f"Liveness window in days (default: {DEFAULT_WINDOW_DAYS}).",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Print the machine-readable payload (static/liveness/verdict) to stdout.",
+    )
+    parser.add_argument(
+        "--provider",
+        choices=("gh", "none"),
+        default="gh",
+        help=(
+            "Liveness carrier: `gh` (GitHub Actions, default) or `none` "
+            "(local-only gate: reports UNVERIFIABLE with exit 4)."
+        ),
+    )
+    parser.add_argument(
+        "--expect-sha",
+        default=None,
+        help=(
+            "Expected current main SHA (default: git ls-remote origin, then the API). "
+            "The newest push run must carry exactly this sha to count as OK."
+        ),
+    )
+    parser.add_argument(
+        "--carrier-file",
+        default=None,
+        help=(
+            "Carrier decision file (default: <root>/.github/ci-carrier.yml). "
+            "It holds one key, phase: bootstrap|steady. bootstrap disables blocking "
+            "only while main does not already carry a PR-verified tree."
+        ),
+    )
+    parser.add_argument(
+        "--skip-liveness",
+        action="store_true",
+        help=(
+            "Static layer only. Debug aid; the quality gate always runs both layers, "
+            "so this can never enable a silent pass there."
+        ),
+    )
+    parser.add_argument(
+        "--mode",
+        choices=MODES,
+        default=MODE_FULL,
+        help=(
+            "`full` (default) keeps the single-step semantics; `report` is the "
+            "non-blocking report step (green on a legitimate bootstrap, non-zero "
+            "when the season cannot be justified); `verdict` is the blocking step."
+        ),
+    )
+    parser.add_argument(
+        "--github-output",
+        default=None,
+        help=(
+            "Append `phase=` and `verdict=` to this file (pass $GITHUB_OUTPUT) so "
+            "the verdict step can skip itself with a readable reason."
+        ),
+    )
+    args = parser.parse_args(argv)
+    mode = str(args.mode)
+
+    if int(args.days) <= 0:
+        print(f"error: --days must be positive (got {args.days})", file=sys.stderr)
+        return USAGE_EXIT
+
+    root = Path(str(args.root)).expanduser().resolve()
+    workflow_path = (
+        Path(str(args.workflow)).expanduser().resolve() if args.workflow else None
+    )
+
+    decision = (
+        read_carrier_decision(Path(str(args.carrier_file)))
+        if args.carrier_file
+        else load_carrier_decision(root)
+    )
+    if decision.error:
+        # A season nobody can parse is not a season: refuse to guess bootstrap
+        # or steady, and do not let a typo silently keep the gate soft. The
+        # report step still prints its lines first — a red step has to say what
+        # it saw — and then exits 2.
+        print(f"error: {decision.error}", file=sys.stderr)
+        if mode != MODE_REPORT:
+            return USAGE_EXIT
+    report = build_report(
+        root=root,
+        workflow_path=workflow_path,
+        repo=args.repo,
+        window_days=int(args.days),
+        skip_liveness=bool(args.skip_liveness),
+        provider=select_provider(name=str(args.provider), root=root),
+        expected_sha=str(args.expect_sha) if args.expect_sha else None,
+        carrier_decision=decision,
+    )
+    _print_report(
+        report=report,
+        json_output=bool(args.json_output),
+        mode=mode,
+        carrier=decision,
+    )
+    if args.github_output:
+        phase = report.liveness.phase if report.liveness is not None else ""
+        write_github_output(
+            Path(str(args.github_output)), phase=str(phase), verdict=report.verdict
+        )
+    if mode == MODE_REPORT:
+        if decision.error:
+            return USAGE_EXIT
+        return report_mode_exit_code(report, carrier=decision)
+    return report.exit_code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
