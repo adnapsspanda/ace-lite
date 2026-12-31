@@ -43,9 +43,15 @@
 | --- | --- | --- |
 | `CI static: OK — triggers present: push (branches: main), pull_request, workflow_dispatch` | 声明齐全 | 0 |
 | `CI static: FAIL — ...` | 少声明，行内点名缺哪一项 | 1 |
-| `CI liveness: push=OK — 最近 7 天 N 次 push run on main` | 7 天内有 `event=push&branch=main` 的 run，且其中一次就是 `origin/main` 当前 SHA | 0 |
-| `CI liveness: push=DEAD — 最近 7 天 0 次 push run on main` | 7 天内没有 `event=push&branch=main` 的 run | 3 |
-| `CI liveness: push=STALE — 最近 push run 为 <sha7>，main 为 <sha7>，main 最新提交未被 CI 验证` | 有 push run，但跑的不是 main 现在这个提交 | 3 |
+| `CI liveness: push=OK — 最近 7 天 N 次 push run on main` | 7 天内有 `event=push&branch=main` 的 run，且其中一次就是 `origin/main` 当前 SHA（bootstrap / 无载体决定时） | 0 |
+| `CI liveness: push=DEAD — 最近 7 天 0 次 push run on main` | 7 天内没有 `event=push&branch=main` 的 run（bootstrap / 无载体决定时） | 3 |
+| `CI liveness: push=STALE — 最近 push run 为 <sha7>，main 为 <sha7>，main 最新提交未被 CI 验证` | 有 push run，但跑的不是 main 现在这个提交（bootstrap / 无载体决定时） | 3 |
+| `CI liveness: push=OK \| DEAD \| STALE (informational, 不进退出码) — fork 仓不支持 push 触发；本仓策略 = 所有变更经 PR + ruleset 强制` | **仅 steady**：push 通道照事实打印，并带上这句固定原因文案；不参与退出码 | 不影响 |
+| `CI gate: 条件 1/2 main tree — OK \| MISMATCH \| UNKNOWN：<detail>` | **仅 steady**硬性条件 ①：main tree == 某个绿 PR run 验证过的 head tree（main tip 本身就是绿 PR head 也算 OK） | 参与 |
+| `CI gate: 条件 2/2 pull_request — OK \| FAILED \| ...：<detail>` | **仅 steady**硬性条件 ②：pull_request 通道在最近一次合入的 PR 上有 OK 记录 | 参与 |
+| `CI gate: OK — steady: main tree == 已验证 PR head tree，pull_request 有 OK 记录（push 仅 informational）` | steady 两条硬性条件都成立 | 0 |
+| `CI gate: FAIL — steady: <原因>` | steady 至少一条硬性条件不成立 | 3 |
+| `CI gate: PENDING — steady: 当前 head 的 PR run 仍在执行，等它结束再判定两条硬性条件` | steady 下当前 head 的 run 还没结束（在 CI 里就是这道检查自己）：等待，不算红 | 0 |
 | `CI liveness: pull_request=OK \| DEAD \| FAILED \| STALE — ...` | PR 通道独立判定：最近一次 run 绿、无 run、最近一次红、PR head 已前进 | 0 / 3 |
 | `CI liveness: pull_request=PENDING — PR head <sha> 的 run <id> 仍在执行...` | 当前 head 的 run 还没结束（在 CI 里就是这道检查自己的 run）：既不算绿也不算红，不计入失败 | 0 |
 | `CI liveness: pull_request=OK \| FAILED \| NONE (informational, self run excluded)` | **仅 bootstrap**：PR 通道照查，但剔除 `$GITHUB_RUN_ID` 本次 run 与同 head 仍在执行的 run 后再判定；`NONE` = 剔除后没有可用 run。该行只供人看，不参与退出码（bootstrap 仍是 5） | 5 |
@@ -73,7 +79,41 @@ main 之后又前进了 20 个提交也照样绿——那不是验证，是记�
 **为什么 DEAD 不是 0，也不是 degraded**：一个通道死了就是死了；活性层不允许被
 降级成 report-only，静态层也不允许顶替它。唯一会把「阻断」关掉的机制是
 `phase: bootstrap`，而它只在代码自己算出来的事实成立时才有效——不是一张纸，
-也不是一个开关。
+也不是一个开关。steady 不是这条规则的例外，而是把投票权从 push 挪到别处，见下一节。
+
+## steady 的两条硬性条件（2026-12-31 口径修订）
+
+arch 推翻了上一版「steady 下 push=DEAD 就是硬红」的口径。现在 steady 的硬性条件
+收敛为**两条，并且只有这两条能影响退出码**：
+
+1. **main tree == 已验证 PR head tree**（只认 `conclusion=success` 的 PR run；
+   main tip 本身就是某个绿 PR head 也算成立）。结论行
+   `CI gate: 条件 1/2 main tree — OK | MISMATCH | UNKNOWN：<detail>`。
+2. **pull_request 通道在最近一次合入的 PR 上有 OK 记录**。结论行
+   `CI gate: 条件 2/2 pull_request — OK | FAILED | ...：<detail>`。
+
+**push 通道在 steady 下是 informational：不进退出码**，只打印一行固定文案
+
+```
+CI liveness: push=DEAD (informational, 不进退出码) — fork 仓不支持 push 触发；本仓策略 = 所有变更经 PR + ruleset 强制
+```
+
+理由（也是代码注释里的理由）：**fork 仓结构性不会恢复 push run**。这个仓库的
+parent 是 `z2m2020/ace-lite`，探针已经证明同一份 YAML 在非 fork 仓 9 秒触发、在
+本仓 7 分钟 0 次。于是 steady 下的 `push=DEAD` 硬红 = **永久红**；永久红的唯一
+后果是所有人学会绕过它——那等于把「声明存在但没生效」换个更贵的版本重演一遍。
+直接 push 到 main 由 **ruleset** 拦，不由一条永远红的检查假装拦。
+
+**这行的语义只有两个**：bootstrap 期间 `push=DEAD` 仍是
+`NOT VERIFIED (bootstrap)` 的证据行（结论 `CI gate: BOOTSTRAP — ...`，退出码 5，
+语义不变）；steady 期间它是 informational（退出码由上面两条决定）。
+
+> **删除 phase 文件不是退出 bootstrap 的方式，它是无决策，仍 exit 3。**
+> 同上，删除也不是「进入 steady」的方式：`phase` 只能显式改写值。
+
+PENDING 例外保持原样：steady 下当前 head 的 PR run 还在跑（在 CI 里就是这道检查
+自己的 run）时，结论行是 `CI gate: PENDING — steady: ...`，退出码 0——等它结束，
+既不算绿也不算红。
 
 ## `phase` 与 bootstrap 生命周期（方案 B 硬版）
 
@@ -130,8 +170,11 @@ phase: bootstrap   # 或 steady
    `steady`。不允许「先合了再说」——合并提交里仍写着 `bootstrap`，代码的自校验
    （main 已承载被验证过的 tree）会让后续每个 PR 都退出 3。
 3. **改回后立刻验**：提交 `phase: steady` 的那个 PR 的 run 必须证明 steady 口径成立：
-   `push=DEAD` 硬红 3、`UNVERIFIED-MAIN` 6、`STALE` 3 三者之一，而不是 0 或 5。
-   这一步的 run id 与本文件第一次 bootstrap run 的 id 一起留档在下面的表格里。
+   `push` 那行是 `informational` 且**整体 exit 0**（两条硬性条件都成立），或者诚实说出
+   哪一条没成立——`CI gate: 条件 1/2 main tree — MISMATCH`（exit 3）、
+   `CI gate: PENDING — steady`（exit 0，等当前 head 的 run 结束）。不再是
+   「push=DEAD 硬红 3」。这一步的 run id 与本文件第一次 bootstrap run 的 id 一起
+   留档在下面的表格里。
 
 ### 两步结构：报告 step 与判定 step
 
@@ -142,7 +185,7 @@ phase: bootstrap   # 或 steady
 | step | 命令 | bootstrap | steady |
 | --- | --- | --- | --- |
 | `CI trigger health report` | `--mode report` | **exit 0**（合法 bootstrap），但同屏打印 `CI gate: NOT VERIFIED (bootstrap) — 单独记账，不计入通过数，也不按失败算`；三种情形自己非零：无载体文件 = 3、`phase` 非法/未知键 = 2、main 已承载被验证 tree 仍写 bootstrap = 3 | 打印全部结论行，exit 0（阻断交给下一步） |
-| `CI trigger health verdict` | `--mode verdict` | `if: steps.ci_trigger_health_report.outputs.phase != 'bootstrap'` 为假 → 具名跳过，job summary 写入 `skipped: bootstrap phase` | 按 liveness 阻断：`push=DEAD` → 3、`UNKNOWN` → 3 |
+| `CI trigger health verdict` | `--mode verdict` | `if: steps.ci_trigger_health_report.outputs.phase != 'bootstrap'` 为假 → 具名跳过，job summary 写入 `skipped: bootstrap phase` | 只按两条硬性条件阻断：条件 ① main tree 不成立 → 3、条件 ② pull_request 无 OK 记录 → 3、`UNKNOWN` → 3；`push` 行 informational，不参与 |
 
 报告 step 绿不等于绿：`NOT VERIFIED` 同时出现在日志、job summary 与
 `run_quality_gate.py` 的 not_verified 桶里；判定 step 的跳过在 UI 上是具名
@@ -155,6 +198,7 @@ phase: bootstrap   # 或 steady
 2. **从 bootstrap 转 steady 的动作 = 把 `.github/ci-carrier.yml` 里的 `phase: bootstrap`
    显式改写成 `phase: steady`**（只改值，保持单一键，不加任何其他字段）。**不要删除
    这个文件**：删文件等于「无载体决定」，报告 step 仍以退出码 3 硬红，不是回到 steady。
+   **删除 phase 文件不是退出 bootstrap 的方式，它是无决策，仍 exit 3。**
    该 PR 必须**先于 ruleset 建立**合入。
 3. **ruleset 只 require `quality` 一个 check 名**，不把报告 step（`CI main tree
    verified` 等同层信号）设成 required，避免双红时无法判定是谁拦的；建完必须做
@@ -165,10 +209,13 @@ phase: bootstrap   # 或 steady
 | 阶段 | 分支 | run id | 结论行原文 | 退出码 |
 | --- | --- | --- | --- | --- |
 | bootstrap（PR #1） | `feat/ci-trigger-health` | 见 PR #1 描述 | `CI liveness: pull_request=... (informational, self run excluded)` + `CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED` | 5 |
-| steady 验证 | `ci-carrier-steady` | 见该 PR 描述 | `CI liveness: push=DEAD — 最近 7 天 0 次 push run on main` | 3 |
+| steady 验证（新口径） | `ci-carrier-steady` | PENDING-EVIDENCE | PENDING-EVIDENCE | 0 |
 
-`phase: steady` 时：`push=DEAD` 硬红 3，`UNVERIFIED-MAIN` 6，`STALE` 3，
-`UNKNOWN` 3。任何机制都不得把未验证的 main tip 变成绿。
+`phase: steady` 时退出码只由两条硬性条件决定：main tree 必须 == 已验证（绿）PR head
+tree（不成立 → 3，`check_main_tree_verified.py` 另外给出 `UNVERIFIED-MAIN` 6 /
+`STALE` 3），pull_request 通道必须在最近一次合入的 PR 上有 OK 记录（不成立 → 3），
+读不到 API 是 `UNKNOWN` 3。`push=DEAD` 在 steady 下只是一行 informational，不进退出码。
+任何机制都不得把未验证的 main tip 变成绿。
 
 > 历史遗留：`run-quality` 标签曾用来手工触发 quality job，现在代码里已不再引用，
 > 也不再需要；标签本身的删除等 owner 处理。

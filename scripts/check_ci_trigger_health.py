@@ -164,6 +164,31 @@ CONCLUSION_BOOTSTRAP_INVALID = (
     "CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree"
 )
 
+# steady's one fixed sentence about the push channel. A fork repository does not
+# structurally recover `push` runs, so a hard red here would be a permanent red —
+# and a permanent red is a red everybody learns to route around. Direct pushes to
+# main are refused by the ruleset; the gate does not pretend to refuse them with a
+# check that can never go green. The line stays printed: the fact is reported, it
+# just does not vote.
+PUSH_INFORMATIONAL_REASON = "fork 仓不支持 push 触发；本仓策略 = 所有变更经 PR + ruleset 强制"
+CONCLUSION_PUSH_INFORMATIONAL = (
+    "CI liveness: push={status} (informational, 不进退出码) — " + PUSH_INFORMATIONAL_REASON
+)
+# steady has exactly two hard conditions; these are their lines.
+CONCLUSION_STEADY_CONDITION_MAIN_TREE = "CI gate: 条件 1/2 main tree — {status}：{detail}"
+CONCLUSION_STEADY_CONDITION_PULL_REQUEST = "CI gate: 条件 2/2 pull_request — {status}：{detail}"
+CONCLUSION_STEADY_OK = (
+    "CI gate: OK — steady: main tree == 已验证 PR head tree，pull_request 有 OK 记录"
+    "（push 仅 informational）"
+)
+CONCLUSION_STEADY_FAIL = "CI gate: FAIL — steady: {reasons}"
+CONCLUSION_STEADY_PENDING = (
+    "CI gate: PENDING — steady: 当前 head 的 PR run 仍在执行，等它结束再判定两条硬性条件"
+)
+CONDITION_OK = "ok"
+CONDITION_MISMATCH = "mismatch"
+CONDITION_UNKNOWN = "unknown"
+
 
 @dataclass(slots=True)
 class CarrierDecision:
@@ -177,6 +202,10 @@ class CarrierDecision:
     @property
     def is_bootstrap(self) -> bool:
         return bool(self.exists and not self.error and self.phase == PHASE_BOOTSTRAP)
+
+    @property
+    def is_steady(self) -> bool:
+        return bool(self.exists and not self.error and self.phase == PHASE_STEADY)
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -332,6 +361,12 @@ class LivenessResult:
     bootstrap: bool = False
     bootstrap_invalid: bool = False
     bootstrap_evidence: str = ""
+    # steady bookkeeping: the push channel reports, it does not vote; the two
+    # hard conditions are recorded by name so a reader can see which one failed.
+    push_informational: bool = False
+    main_tree_status: str = ""
+    main_tree_detail: str = ""
+    pull_request_status: str = ""
 
     def channel(self, event: str) -> ChannelResult | None:
         for item in self.channels:
@@ -352,6 +387,10 @@ class LivenessResult:
             return [CONCLUSION_UNVERIFIABLE.format(reason=self.detail or "所选载体没有可观测的远端 CI")]
         if self.status == STATUS_UNKNOWN and not self.channels:
             return [CONCLUSION_UNKNOWN]
+        if self.push_informational:
+            # steady: the push channel is printed first and labelled, so nobody
+            # has to guess why a dead push did not turn the gate red.
+            return self.steady_conclusion_lines()
         lines = [item.conclusion_line(window_days=self.window_days) for item in self.channels]
         if self.status == STATUS_UNKNOWN:
             # The owner-facing fixed line, kept alongside the per-channel detail:
@@ -379,6 +418,42 @@ class LivenessResult:
         label = channel.informational_label() if channel is not None else "NONE"
         return CONCLUSION_PULL_REQUEST_INFO.format(status=label)
 
+    def steady_conclusion_lines(self) -> list[str]:
+        """steady: push informational, then the two hard conditions that vote."""
+
+        push = self.push
+        push_label = push.status.upper() if push is not None else "UNKNOWN"
+        lines = [CONCLUSION_PUSH_INFORMATIONAL.format(status=push_label)]
+        pull = self.pull_request
+        if pull is not None:
+            lines.append(pull.conclusion_line(window_days=self.window_days))
+        else:
+            lines.append(f"CI liveness: {CHANNEL_PULL_REQUEST}=UNKNOWN — 无法访问 GitHub API")
+        if self.status == STATUS_OK and self.main_tree_status == STATUS_PENDING:
+            lines.append(CONCLUSION_STEADY_PENDING)
+            return lines
+        lines.append(
+            CONCLUSION_STEADY_CONDITION_MAIN_TREE.format(
+                status=self.main_tree_status.upper() or "UNKNOWN",
+                detail=self.main_tree_detail or "main tree 未与任何绿 PR head tree 比对",
+            )
+        )
+        if self.pull_request_status == STATUS_OK:
+            pull_detail = pull.detail if pull is not None and pull.detail else "pull_request 通道判定"
+        else:
+            pull_detail = "最近一次合入的 PR 没有 OK 记录"
+        lines.append(
+            CONCLUSION_STEADY_CONDITION_PULL_REQUEST.format(
+                status=self.pull_request_status.upper() or "UNKNOWN",
+                detail=pull_detail,
+            )
+        )
+        if self.ok:
+            lines.append(CONCLUSION_STEADY_OK)
+        else:
+            lines.append(CONCLUSION_STEADY_FAIL.format(reasons=self.detail or "see the lines above"))
+        return lines
+
     def conclusion_line(self) -> str:
         return "\n".join(self.conclusion_lines())
 
@@ -397,6 +472,10 @@ class LivenessResult:
             "bootstrap": bool(self.bootstrap),
             "bootstrap_invalid": bool(self.bootstrap_invalid),
             "bootstrap_evidence": self.bootstrap_evidence,
+            "push_informational": bool(self.push_informational),
+            "main_tree_status": self.main_tree_status,
+            "main_tree_detail": self.main_tree_detail,
+            "pull_request_status": self.pull_request_status,
             "carrier_decision": self.carrier_decision.to_payload() if self.carrier_decision else None,
             "channels": [item.to_payload() for item in self.channels],
             "base_sha": push.base_sha if push is not None else "",
@@ -1313,6 +1392,113 @@ def _apply_bootstrap(
     result.detail = f"bootstrap not applicable (push={getattr(result.push, 'status', 'missing')}): {evidence}"
 
 
+def _main_tree_condition(
+    *, carrier: LivenessProvider, repo: str, root: Path | None
+) -> tuple[str, str]:
+    """steady condition 1: main's tree is a tree a *green* PR run verified.
+
+    Returns ("ok"|"mismatch"|"unknown", detail). Only runs that concluded
+    `success` count — a red or cancelled head verifies nothing, and "success on
+    the same tree" is the squash case the main-tree check exists for.
+    """
+
+    main_sha, main_tree, detail = _main_tip_tree(root=root, carrier=carrier, repo=repo)
+    if not main_sha:
+        return CONDITION_UNKNOWN, detail or "cannot read main tip"
+    ok, payload, fetch_detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
+    if not ok or payload is None:
+        return CONDITION_UNKNOWN, fetch_detail or "cannot read pull_request runs"
+    raw = payload.get("workflow_runs")
+    runs = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    heads: list[str] = []
+    for run in runs:
+        if str(run.get("conclusion") or "").strip() != "success":
+            continue
+        sha = str(run.get("head_sha") or "").strip()
+        if sha and sha not in heads:
+            heads.append(sha)
+    if not heads:
+        return CONDITION_MISMATCH, "no pull_request run concluded success, so no verified head tree exists"
+    if main_sha in heads:
+        return CONDITION_OK, f"main tip {main_sha[:7]} 本身是一次绿 PR run 的 head"
+    if not main_tree:
+        return CONDITION_UNKNOWN, f"cannot read tree of main {main_sha[:7]}"
+    looked = 0
+    for sha in heads:
+        tree = _commit_tree(root=root, repo=repo, sha=sha)
+        if not tree:
+            continue
+        looked += 1
+        if tree == main_tree:
+            return CONDITION_OK, f"main tree {main_tree[:7]} == 绿 PR head {sha[:7]} 的 tree"
+    if not looked:
+        return CONDITION_UNKNOWN, "cannot read the tree of any green PR head"
+    return (
+        CONDITION_MISMATCH,
+        f"main tree {main_tree[:7]} 与 {looked} 个绿 PR head tree 都不同",
+    )
+
+
+def _apply_steady(
+    result: LivenessResult,
+    *,
+    carrier: LivenessProvider,
+    repo: str,
+    root: Path | None,
+) -> None:
+    """steady: exactly two hard conditions decide the exit code, nothing else.
+
+    ① main tree == 已验证 PR head tree（被绿 PR run 验证过的那棵树）；
+    ② pull_request 通道在最近一次合入的 PR 上有 OK 记录。
+
+    The push channel is informational here, and stays informational on purpose:
+    a fork repository does not structurally recover `push` runs (see
+    `PUSH_INFORMATIONAL_REASON`), so a hard red on it would be a permanent red —
+    a red everybody learns to route around, i.e. "the declaration exists but
+    never fires" re-shipped in a more expensive costume. Direct pushes to main
+    are refused by the ruleset, not by a check that can never go green.
+    """
+
+    decision = result.carrier_decision
+    result.phase = decision.phase if decision is not None else PHASE_STEADY
+    result.push_informational = True
+    pull = result.pull_request
+    pull_status = pull.status if pull is not None else STATUS_DEAD
+    result.pull_request_status = pull_status
+    if pull is not None and pull.status == STATUS_PENDING:
+        # A run for this head is still executing. Inside CI that run *is* this
+        # gate, so waiting must not read as red — and condition 1 cannot be
+        # settled before the run it is waiting on finishes.
+        result.status = STATUS_OK
+        result.ok = True
+        result.main_tree_status = STATUS_PENDING
+        result.main_tree_detail = "pull_request run for the current head is still executing"
+        result.detail = f"steady: pull_request=PENDING, push={getattr(result.push, 'status', 'missing')} (informational)"
+        return
+    condition, evidence = _main_tree_condition(carrier=carrier, repo=repo, root=root)
+    result.main_tree_status = condition
+    result.main_tree_detail = evidence
+    failures: list[str] = []
+    if condition != CONDITION_OK:
+        failures.append(f"条件 1/2 main tree={condition.upper()}（{evidence}）")
+    if pull_status != STATUS_OK:
+        failures.append(
+            f"条件 2/2 pull_request={pull_status.upper()}（最近一次合入的 PR 没有 OK 记录）"
+        )
+    if failures:
+        unknown = condition == CONDITION_UNKNOWN or pull_status == STATUS_UNKNOWN
+        result.status = STATUS_UNKNOWN if unknown else STATUS_DEAD
+        result.ok = False
+        result.detail = "steady 硬性条件未满足： " + "；".join(failures)
+        return
+    result.status = STATUS_OK
+    result.ok = True
+    result.detail = (
+        f"steady: 条件 1/2 main tree OK（{evidence}），条件 2/2 pull_request=OK，"
+        f"push={getattr(result.push, 'status', 'missing')} (informational)"
+    )
+
+
 def load_carrier_decision(root: Path | None = None) -> CarrierDecision:
     """Read `.github/ci-carrier.yml`: is the gate in its bootstrap season?
 
@@ -1376,8 +1562,10 @@ def _overall_status(channels: list[ChannelResult], *, carrier_decision: CarrierD
         return STATUS_UNKNOWN, False, False, f"{detail}: {causes}" if causes else detail
     statuses = {item.event: item.status for item in channels}
     if push is not None and push.status == STATUS_DEAD:
-        # No file excuses a dead push channel any more: only a *legitimate*
-        # bootstrap season does, and that is decided by `_bootstrap_legitimacy`.
+        # This fold is the *pre-season* verdict: with no carrier decision (or a
+        # bootstrap one) a dead push channel is hard red. steady replaces it —
+        # see `_apply_steady`, where push is informational and only the two hard
+        # conditions vote. Missing/unreadable carrier stays hard red here.
         reason = (
             carrier_decision.reason()
             if carrier_decision is not None
@@ -1462,6 +1650,10 @@ def check_liveness(
     _ = degraded  # the fold still reports it; bootstrap is the only soft season
     if carrier_decision is not None and carrier_decision.is_bootstrap:
         _apply_bootstrap(result, carrier=carrier, repo=repo, root=getattr(carrier, "root", None))
+    elif carrier_decision is not None and carrier_decision.is_steady:
+        # steady supersedes the push-dead fold above: from here on the exit code
+        # is decided by the two hard conditions only.
+        _apply_steady(result, carrier=carrier, repo=repo, root=getattr(carrier, "root", None))
     return result
 
 
