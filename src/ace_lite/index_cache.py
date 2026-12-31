@@ -14,7 +14,12 @@ from pathlib import Path, PurePosixPath
 from time import monotonic
 from typing import Any
 
-from ace_lite.indexer import DEFAULT_EXCLUDE_DIRS, build_index, update_index
+from ace_lite.indexer import (
+    DEFAULT_EXCLUDE_DIRS,
+    build_index,
+    finalize_index_payload,
+    update_index,
+)
 from ace_lite.parsers.languages import normalize_languages, supported_extensions
 from ace_lite.subprocess_utils import run_capture_output
 
@@ -302,8 +307,14 @@ def detect_changed_files_from_git(*, root_dir: str | Path) -> list[str]:
             _GIT_STATUS_MEMORY_CACHE[cache_key] = (now, list(cached[1]))
             return list(cached[1])
 
+    # `--untracked-files=all` is load-bearing: without it git collapses a whole
+    # new untracked directory into a single ``dir/`` row. That row carries no
+    # indexable suffix, so `_filter_index_changed_files` dropped it and the
+    # untracked files inside never reached the index -- while the refresh still
+    # reported a clean `cache_only` status. Full builds always saw those files,
+    # so the incremental path silently diverged from `build_index`.
     returncode, stdout, _stderr, timed_out = run_capture_output(
-        ["git", "status", "--porcelain", "-z"],
+        ["git", "status", "--porcelain", "-z", "--untracked-files=all"],
         cwd=root,
         timeout_seconds=_git_timeout_seconds(),
         env_overrides={"GIT_TERMINAL_PROMPT": "0"},
@@ -744,6 +755,39 @@ def _filter_effective_index_changes(
     return effective
 
 
+def _prune_missing_index_entries(
+    *, root_dir: Path, index_files: dict[str, Any]
+) -> list[str]:
+    """Drop entries whose file no longer exists in the worktree.
+
+    Removing or renaming an *untracked* file leaves no row in ``git status``
+    (git never knew the old path), so a changed-file merge alone cannot notice
+    the loss: the stale entry kept matching queries long after the file was
+    gone. An existence check is the only signal available for those paths.
+    """
+
+    pruned: list[str] = []
+    for raw_path in list(index_files.keys()):
+        path = str(raw_path or "")
+        relative = PurePosixPath(path)
+        if not path or relative.is_absolute() or any(part == ".." for part in relative.parts):
+            continue
+        if (root_dir / Path(*relative.parts)).exists():
+            continue
+        index_files.pop(raw_path, None)
+        pruned.append(path)
+    return pruned
+
+
+def _attach_pruned_files(
+    info: dict[str, Any], pruned_files: Iterable[str]
+) -> dict[str, Any]:
+    count = len(list(pruned_files))
+    if count:
+        info["pruned_files"] = count
+    return info
+
+
 def _resolve_imported_paths(
     *,
     source_path: str,
@@ -1006,6 +1050,28 @@ def build_or_refresh_index(
 
     if changed_files_detected is None:
         changed_files_detected = detect_changed_files_from_git(root_dir=root_dir)
+
+    # Removing or renaming an untracked file leaves no `git status` row at all
+    # (git never versioned the old path), so a changed-file merge cannot see the
+    # loss and the stale entry keeps matching queries. An existence check is the
+    # only available signal, and it must run on every incremental pass of a git
+    # worktree -- the same condition the changed-file detection depends on.
+    index_files_existing = cache.get("files")
+    pruned_files: list[str] = []
+    if _resolve_git_dir(root=Path(root_dir)) is not None:
+        pruned_files = _prune_missing_index_entries(
+            root_dir=Path(root_dir).resolve(),
+            index_files=index_files_existing
+            if isinstance(index_files_existing, dict)
+            else {},
+        )
+    if pruned_files:
+        cache = finalize_index_payload(cache)
+        cache["aceignore"] = dict(aceignore_state)
+        if current_sha is not None:
+            cache["git_head_sha"] = current_sha
+        save_index_cache(payload=cache, cache_path=cache_path)
+
     if not changed_files_detected:
         if stale_cache_reused:
             cache = _sync_cache_metadata_if_needed(
@@ -1014,7 +1080,10 @@ def build_or_refresh_index(
                 aceignore_state=aceignore_state,
                 current_sha=current_sha,
             )
-        return cache, {"cache_hit": True, "mode": "cache_only", "changed_files": 0}
+        return cache, _attach_pruned_files(
+            {"cache_hit": True, "mode": "cache_only", "changed_files": 0},
+            pruned_files,
+        )
 
     if any(_is_ignore_state_path(str(item or "")) for item in changed_files_detected):
         if _aceignore_state_changed(cache=cache, root_dir=root_dir):
@@ -1042,13 +1111,16 @@ def build_or_refresh_index(
                 aceignore_state=aceignore_state,
                 current_sha=current_sha,
             )
-            return cache, {
-                "cache_hit": True,
-                "mode": "cache_only",
-                "changed_files": 0,
-                "changed_files_detected": 1,
-                "reason": "aceignore_unchanged",
-            }
+            return cache, _attach_pruned_files(
+                {
+                    "cache_hit": True,
+                    "mode": "cache_only",
+                    "changed_files": 0,
+                    "changed_files_detected": 1,
+                    "reason": "aceignore_unchanged",
+                },
+                pruned_files,
+            )
 
     changed_files_index = _filter_index_changed_files(
         changed_files=changed_files_detected, languages=languages
@@ -1060,13 +1132,16 @@ def build_or_refresh_index(
             aceignore_state=aceignore_state,
             current_sha=current_sha,
         )
-        return cache, {
-            "cache_hit": True,
-            "mode": "cache_only",
-            "changed_files": 0,
-            "changed_files_detected": len(changed_files_detected),
-            "reason": "non_indexable_changes",
-        }
+        return cache, _attach_pruned_files(
+            {
+                "cache_hit": True,
+                "mode": "cache_only",
+                "changed_files": 0,
+                "changed_files_detected": len(changed_files_detected),
+                "reason": "non_indexable_changes",
+            },
+            pruned_files,
+        )
 
     index_files = cache.get("files", {}) if isinstance(cache.get("files"), dict) else {}
     effective_changed_files = _filter_effective_index_changes(
@@ -1081,19 +1156,27 @@ def build_or_refresh_index(
             aceignore_state=aceignore_state,
             current_sha=current_sha,
         )
-        return cache, {
-            "cache_hit": True,
-            "mode": "cache_only",
-            "changed_files": 0,
-            "changed_files_detected": len(changed_files_detected),
-            "reason": "worktree_dirty_no_effective_changes",
-        }
+        return cache, _attach_pruned_files(
+            {
+                "cache_hit": True,
+                "mode": "cache_only",
+                "changed_files": 0,
+                "changed_files_detected": len(changed_files_detected),
+                "reason": "worktree_dirty_no_effective_changes",
+            },
+            pruned_files,
+        )
     expanded_changed_files, reverse_added = expand_changed_files_with_reverse_dependencies(
         changed_files=effective_changed_files,
         index_files=index_files,
         max_depth=_reverse_dep_depth(),
         max_extra=_reverse_dep_max_extra(),
     )
+
+    pre_indexed_paths = set(index_files.keys())
+    added_files = [
+        path for path in expanded_changed_files if path not in pre_indexed_paths
+    ]
 
     refreshed = update_index(
         cache,
@@ -1110,12 +1193,14 @@ def build_or_refresh_index(
         "mode": "incremental_update",
         "changed_files": len(expanded_changed_files),
     }
+    if added_files:
+        info["added_files"] = len(added_files)
     if stale_cache_reused:
         info["sha_bridge"] = True
     if reverse_added > 0:
         info["changed_files_detected"] = len(changed_files_detected)
         info["reverse_dependencies_added"] = int(reverse_added)
-    return refreshed, info
+    return refreshed, _attach_pruned_files(info, pruned_files)
 
 
 __all__ = [
