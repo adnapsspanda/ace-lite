@@ -621,6 +621,55 @@ def test_pull_request_channel_failed_is_reported_per_event(
     assert "CI liveness: pull_request=FAILED" in out
 
 
+def test_in_progress_run_is_not_counted_as_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The gate must not judge its own still-running pull_request run.
+
+    Inside CI the newest run is the one executing the check itself: no
+    conclusion yet. Treating that as failure made every PR red by construction.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _green_push_7d(),
+            "pull_request": _payload(
+                [
+                    _run(event="pull_request", branch="feat/x", run_id=999),  # in progress
+                    _run(event="pull_request", branch="feat/x", conclusion="success", run_id=202),
+                ]
+            ),
+        },
+    )
+
+    assert _main(module, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "CI liveness: pull_request=OK — 最近一次 run 202" in out
+
+
+def test_only_in_progress_runs_is_not_a_pass(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _green_push_7d(),
+            "pull_request": _payload([_run(event="pull_request", branch="feat/x", run_id=999)]),
+        },
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "pull_request=DEAD" in out
+
+
 def test_pull_request_head_moved_after_run_is_stale(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -784,7 +784,21 @@ def _pull_request_channel(
             count_7d=0,
             detail=f"0 pull_request runs in the last {int(window_days)}d",
         )
-    newest = _newest_run(runs) or {}
+    # A run that is still executing has no conclusion yet. Judging it as failed
+    # makes the gate fail on its own in-progress run — the check would see itself
+    # and call itself red, on every PR, forever.
+    completed = [item for item in runs if str(item.get("conclusion") or "").strip()]
+    if not completed:
+        return ChannelResult(
+            event=CHANNEL_PULL_REQUEST,
+            status=STATUS_DEAD,
+            count_7d=0,
+            detail=(
+                f"{len(runs)} pull_request run(s) in the last {int(window_days)}d, "
+                "none completed yet"
+            ),
+        )
+    newest = _newest_run(completed) or {}
     run_id = newest.get("id") if isinstance(newest.get("id"), int) else None
     run_at = str(newest.get("created_at") or "").strip()
     conclusion = str(newest.get("conclusion") or "").strip()
@@ -825,7 +839,7 @@ def _pull_request_channel(
     return ChannelResult(
         **base,
         status=STATUS_OK,
-        detail=f"newest pull_request run {run_id} ({run_at or 'unknown time'}) is green",
+        detail=f"newest completed pull_request run {run_id} ({run_at or 'unknown time'}) is green",
     )
 
 
