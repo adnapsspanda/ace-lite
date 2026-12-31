@@ -1411,12 +1411,17 @@ def _apply_bootstrap(
     result.detail = f"bootstrap not applicable (push={getattr(result.push, 'status', 'missing')}): {evidence}"
 
 
-def _last_merged_pr(*, repo: str) -> tuple[str, str, str]:
-    """(head_sha, label, detail) of the most recently merged PR into main.
+def _last_merged_pr(*, repo: str) -> tuple[int | None, str, str, str]:
+    """(number, head_sha, merge_commit, detail) of the most recently merged PR.
 
-    An empty ``head_sha`` means "cannot read", and the caller must treat that as
-    unknown rather than as a pass: the whole point of condition 2 is that a merge
-    is established from the PR channel, not inferred from main's tip.
+    Condition ② is pinned to three facts about *this* PR (see
+    `_pull_request_condition`): (a) its number is readable, (b) its head ran
+    green on the `pull_request` channel, and (c) its merge commit *is* main's
+    tip — so "the most recently merged PR" cannot be satisfied by an older,
+    already-verified merge. An empty ``head_sha`` means "cannot read", and the
+    caller must treat that as unknown rather than as a pass: the whole point of
+    condition ② is that a merge is established from the PR channel, not inferred
+    from main's tip.
     """
 
     code, stdout, stderr = _exec(
@@ -1426,17 +1431,18 @@ def _last_merged_pr(*, repo: str) -> tuple[str, str, str]:
             MERGED_PRS_ENDPOINT.format(repo=repo),
             "--jq",
             '[.[] | select(.merged_at != null)'
-            " | {number: .number, head: .head.sha, merged_at: .merged_at}]",
+            " | {number: .number, head: .head.sha, merged_at: .merged_at,"
+            " merge_commit: .merge_commit_sha}]",
         ]
     )
     if code != 0:
-        return "", "", (stderr.strip() or "cannot list merged pull requests")
+        return None, "", "", (stderr.strip() or "cannot list merged pull requests")
     try:
         rows = json.loads(stdout or "[]")
     except json.JSONDecodeError:
-        return "", "", "cannot parse the merged pull request list"
+        return None, "", "", "cannot parse the merged pull request list"
     if not isinstance(rows, list):
-        return "", "", "cannot parse the merged pull request list"
+        return None, "", "", "cannot parse the merged pull request list"
     best: dict[str, Any] | None = None
     for row in rows:
         if not isinstance(row, dict):
@@ -1446,12 +1452,89 @@ def _last_merged_pr(*, repo: str) -> tuple[str, str, str]:
         if not sha or merged_at is None:
             continue
         if best is None or merged_at > best["merged_at"]:
-            best = {"merged_at": merged_at, "head": sha, "number": row.get("number")}
+            best = {
+                "merged_at": merged_at,
+                "head": sha,
+                "number": row.get("number"),
+                "merge_commit": str(row.get("merge_commit") or "").strip(),
+            }
     if best is None:
-        return "", "", "main 还没有合入过任何 PR"
+        return None, "", "", "main 还没有合入过任何 PR"
     number = best["number"]
+    return (
+        number if isinstance(number, int) else None,
+        str(best["head"]),
+        str(best["merge_commit"]),
+        "",
+    )
+
+
+def _pull_request_condition(
+    *,
+    carrier: LivenessProvider,
+    repo: str,
+    main_sha: str,
+    number: int | None,
+    head_sha: str,
+    merge_commit: str,
+    lookup_detail: str,
+) -> tuple[str, str]:
+    """Condition ②, pinned to three sub-conditions that are reported by letter.
+
+    (a) the number of the most recently merged PR is readable — the reverse
+        lookup from main's tip;
+    (b) that PR's head SHA carries a `pull_request` run that concluded success
+        (the run id and head SHA are printed, not summarised);
+    (c) that PR's merge commit *is* main's tip, which is what makes it "the most
+        recent merge" instead of any historical merged PR that happens to be
+        green.
+
+    Missing any one of them is a hard failure that names the letter, so a red
+    line always says which fact could not be established.
+    """
+
     label = f"#{number} " if isinstance(number, int) else ""
-    return str(best["head"]), label, ""
+    if not isinstance(number, int) or not head_sha:
+        # (a) failed, so (b) has no subject and (c) has nothing to compare.
+        return CONDITION_FAILED, (
+            f"(a) 无法从 main tip {main_sha[:7] if main_sha else '?'} 反查出对应的已合入 PR："
+            f"{lookup_detail or 'no merged pull request'}"
+        )
+    ok, payload, detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
+    if not ok or payload is None:
+        return CONDITION_UNKNOWN, f"(b) cannot read pull_request runs：{detail}"
+    raw = payload.get("workflow_runs")
+    runs = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    ours = [
+        item
+        for item in runs
+        if str(item.get("event") or "") == CHANNEL_PULL_REQUEST
+        and str(item.get("head_sha") or "").strip() == head_sha
+    ]
+    green = [item for item in ours if str(item.get("conclusion") or "").strip() == "success"]
+    facts = [f"(a) 合入 PR {label}".rstrip()]
+    failures: list[str] = []
+    if green:
+        facts.append(f"(b) head {head_sha[:7]} 有 OK run {green[0].get('id')}")
+    elif any(_still_executing(item) for item in ours):
+        facts.append(f"(b) head {head_sha[:7]} 的 run 仍在执行")
+    else:
+        failures.append(f"(b) 合入 PR {label}head {head_sha[:7]} 在 pull_request 通道没有 OK 记录")
+    if not merge_commit:
+        failures.append(f"(c) 合入 PR {label}的 merge commit 读不到，无法证明它就是 main tip")
+    elif main_sha and merge_commit != main_sha:
+        failures.append(
+            f"(c) 合入 PR {label}的 merge commit {merge_commit[:7]} != main tip {main_sha[:7]}"
+            "（main 在那之后又前进过）"
+        )
+    else:
+        facts.append(f"(c) merge commit {merge_commit[:7]} == main tip")
+    if failures:
+        return CONDITION_FAILED, "；".join(facts + failures)
+    if any(_still_executing(item) for item in ours) and not green:
+        return CONDITION_PENDING, "；".join(facts)
+    return CONDITION_OK, "；".join(facts)
+
 
 
 def _push_condition(
@@ -1520,7 +1603,8 @@ def _steady_conditions(
     """
 
     main_sha, main_tree, main_detail = _main_tip_tree(root=root, carrier=carrier, repo=repo)
-    pr_head, pr_label, pr_lookup_detail = _last_merged_pr(repo=repo)
+    pr_number, pr_head, pr_merge, pr_lookup_detail = _last_merged_pr(repo=repo)
+    pr_label = f"#{pr_number} " if isinstance(pr_number, int) else ""
     if not main_sha:
         main_condition = (CONDITION_UNKNOWN, main_detail or "cannot read main tip")
     elif not pr_head:
@@ -1544,31 +1628,15 @@ def _steady_conditions(
                 f"的 tree {merged_tree[:7]}",
             )
 
-    ok, payload, runs_detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
-    if not pr_head:
-        pull_condition = (CONDITION_UNKNOWN, pr_lookup_detail)
-    elif not ok or payload is None:
-        pull_condition = (CONDITION_UNKNOWN, runs_detail or "cannot read pull_request runs")
-    else:
-        raw = payload.get("workflow_runs")
-        runs = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
-        ours = [item for item in runs if str(item.get("head_sha") or "").strip() == pr_head]
-        green = [item for item in ours if str(item.get("conclusion") or "").strip() == "success"]
-        if green:
-            pull_condition = (
-                CONDITION_OK,
-                f"合入 PR {pr_label}head {pr_head[:7]} 有 OK run {green[0].get('id')}",
-            )
-        elif any(_still_executing(item) for item in ours):
-            pull_condition = (
-                CONDITION_PENDING,
-                f"合入 PR {pr_label}head {pr_head[:7]} 的 run 仍在执行",
-            )
-        else:
-            pull_condition = (
-                CONDITION_FAILED,
-                f"最近一次合入的 PR {pr_label}head {pr_head[:7]} 没有 OK 记录",
-            )
+    pull_condition = _pull_request_condition(
+        carrier=carrier,
+        repo=repo,
+        main_sha=main_sha,
+        number=pr_number,
+        head_sha=pr_head,
+        merge_commit=pr_merge,
+        lookup_detail=pr_lookup_detail,
+    )
     return (*main_condition, *pull_condition, *_push_condition(
         carrier=carrier, repo=repo, main_sha=main_sha
     ))

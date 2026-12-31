@@ -97,11 +97,23 @@ informational」。**最终口径**：steady 的硬性条件回到**三条，只
 
 1. **main tree == 最近一次合入的 PR 的 head tree**。结论行
    `CI gate: 条件 1/3 main tree — OK | MISMATCH | UNKNOWN：<detail>`。
-2. **那个 PR 在 pull_request 通道上有 OK 记录**（`conclusion=success` 的 run）。
-   结论行
-   `CI gate: 条件 2/3 pull_request — OK | FAILED | UNKNOWN：<detail>`，OK 时
-   detail 里带 run id，例如
-   `OK：合入 PR #1 head 29167d1 有 OK run 52928827180`。
+2. **最近一次合入的那个 PR 在 pull_request 通道上有 OK 记录**。这一条被钉成三条
+   可验证子条件，**缺一条即非零退出，并在结论行里点名缺的是哪条**：
+
+   - **(a) 反查**：从 main tip 反查出对应的 PR 编号（squash 提交信息里的 `(#N)`，
+     或 `gh pr list --state merged --json number,mergeCommit` 里
+     `mergeCommit == main tip` 的那一条）。反查不到就是
+     `(a) 无法从 main tip <sha7> 反查出对应的已合入 PR`。
+   - **(b) 通道证据**：该 PR 的 **head SHA** 上必须有一条 `event=pull_request`
+     且 `conclusion=success` 的 run，结论行把 **run id 与 head_sha 一起打印**，
+     不许只写「有 OK 记录」。
+   - **(c) 确属最近那一次**：该 PR 的 **merge commit 必须等于 main tip**。否则
+     main 在它之后又前进过，它是历史而不是「最近一次合入」——不点名 (c) 就会
+     让任意一个历史已绿 PR 蒙混过关。
+
+   结论行 `CI gate: 条件 2/3 pull_request — OK | FAILED | UNKNOWN：<detail>`，
+   OK 时 detail 形如
+   `(a) 合入 PR #1；(b) head 29167d1 有 OK run 52928827180；(c) merge commit cd8b150 == main tip`。
 3. **main tip 那次合并对应的 push run 成功**。结论行
    `CI gate: 条件 3/3 push — OK：main tip <sha7> 的合并 push run <id> 成功`。
    判据是**这个提交**的 push run（`event=push` + `head_branch=main` +
@@ -116,6 +128,22 @@ PR 通道**看见过**这份内容，③ 证明 main 的前进路径本身**真�
 **为什么 ③ 不写成「最近 24 小时有 run」**：那种判法只证明「这个仓库还有心跳」，
 不证明「main 现在这个提交被验证过」。判据必须落在提交上，与
 `check_main_tree_verified.py` 的 STALE 逻辑同源。
+
+### 这条口径的已知盲区（由 ruleset 承担，不由本脚本承担）
+
+② 锚在「最近一次合入的 PR」上，因此它有一个必须写明的盲区：**若 PR 通道将来
+静默失效，本脚本不会变红**——最近一次合并发生在失效之前，它手里的证据仍然是
+真的。那时挡住变更的是 ruleset（合并根本完成不了），这道风险由 ruleset 承担，
+不由本脚本承担。脚本的职责是「报告通道当前可验证的证据」，**不是「独立证明通道
+活着」**；把后者也压给脚本，只会得到一条永远红或永远假的检查。
+
+### 踩坑记录：门在评自己同类的 run 时会假红
+
+2026-12-31 实测：run `52933480785` 那一次以 **exit 3** 结束。原因是当时的口径
+让 steady 去看「本 PR 自己的 run」，而那条 run 就是门自己——它在跑的时候被自己
+判成非绿。这是**实测教训**，也是现在 ①②③ 全部锚在「最近合入的 PR」与「main
+tip」上、`_still_executing` 的 run 一律按 PENDING 等而不是按红判的直接原因：
+自我指涉的判定必须被结构性排除，不能靠窗口或时间差绕。
 
 **为什么撤销「push 降级为 informational」**：那一版的理由是「fork 仓结构性不产生
 push run」——**这个说法是过度外推，已从文档与注释删除**。它依据的是合并前的 7 天
@@ -161,6 +189,21 @@ workflow_dispatch 的 run 全部正常。也就是说，**沉默是 push 事件�
 （候选：仓库级 Actions 开关在 08:16 前后被重新启用，或 GitHub 在那之后才登记
 push 触发器）。要判定它得再往 main 直推一次，本任务不允许，因此这里**只记录事实、
 不给推断**。
+
+同一时刻按 (a)(b)(c) 三条逐项查证的结果（2026-12-31 实测，命令原文见下）：
+
+- (a) 被推的 `release/x` 分支上确实带着 `ci.yml`（从 main 分出，`push.branches`
+  含 `release/**`）；
+- (b) `gh api repos/adnapsspanda/ace-lite/actions/workflows` 里
+  `ci | .github/workflows/ci.yml | active`，workflow 是启用的；
+- (c) `actions/permissions` = `{"enabled":true,"allowed_actions":"all",
+  "sha_pinning_required":false}`（`actions/permissions/access` 对公开仓返回 422
+  「Access policy only applies to internal and private repositories.」，该维度对
+  本仓不适用）。
+
+也就是说，决定性的证据是实验本身：`release/**` 命中就产生 run（`release/x` →
+`52935740531`），不命中就不产生（`probe/x` → 0 run）。**「fork 不支持 push」已被
+本仓自己的 run 否掉，不再作为任何判据的理由。**
 
 
 > **删除 phase 文件不是退出 bootstrap 的方式，它是无决策，仍 exit 3。**
@@ -239,7 +282,7 @@ phase: bootstrap   # 或 steady
 | step | 命令 | bootstrap | steady |
 | --- | --- | --- | --- |
 | `CI trigger health report` | `--mode report` | **exit 0**（合法 bootstrap），但同屏打印 `CI gate: NOT VERIFIED (bootstrap) — 单独记账，不计入通过数，也不按失败算`；三种情形自己非零：无载体文件 = 3、`phase` 非法/未知键 = 2、main 已承载被验证 tree 仍写 bootstrap = 3 | 打印全部结论行，exit 0（阻断交给下一步） |
-| `CI trigger health verdict` | `--mode verdict` | `if: steps.ci_trigger_health_report.outputs.phase != 'bootstrap'` 为假 → 具名跳过，job summary 写入 `skipped: bootstrap phase` | 只按三条硬性条件阻断：① main tree 不成立 → 3、② pull_request 无 OK 记录 → 3、③ main tip 没有成功的合并 push run → 3；`UNKNOWN` → 3 |
+| `CI trigger health verdict` | `--mode verdict` | `if: steps.ci_trigger_health_report.outputs.phase != 'bootstrap'` 为假 → 具名跳过，job summary 写入 `skipped: bootstrap phase` | 只按三条硬性条件阻断：① main tree 不成立 → 3、② 最近合入 PR 的 (a) 反查 / (b) pull_request OK run / (c) merge commit == main tip 缺任一条 → 3、③ main tip 没有成功的合并 push run → 3；`UNKNOWN` → 3 |
 
 报告 step 绿不等于绿：`NOT VERIFIED` 同时出现在日志、job summary 与
 `run_quality_gate.py` 的 not_verified 桶里；判定 step 的跳过在 UI 上是具名

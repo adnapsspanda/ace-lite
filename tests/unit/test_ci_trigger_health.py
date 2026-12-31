@@ -138,6 +138,7 @@ def _fake_gh(  # type: ignore[no-untyped-def]
                         "number": 1,
                         "head": PR_HEAD_SHA,
                         "merged_at": "2026-12-31T00:00:00Z",
+                        "merge_commit": MAIN_SHA,
                     }
                 ]
             return subprocess.CompletedProcess(command, 0, json.dumps(rows), "")
@@ -809,7 +810,12 @@ def test_steady_without_a_green_record_on_the_merged_pr_is_nonzero(
         },
         trees={MAIN_SHA: TREE_MAIN, PR_HEAD_SHA: TREE_OTHER, OTHER_SHA: TREE_MAIN},
         merged_prs=[
-            {"number": 2, "head": OTHER_SHA, "merged_at": "2026-12-31T01:00:00Z"}
+            {
+                "number": 2,
+                "head": OTHER_SHA,
+                "merged_at": "2026-12-31T01:00:00Z",
+                "merge_commit": MAIN_SHA,
+            }
         ],
     )
 
@@ -819,6 +825,70 @@ def test_steady_without_a_green_record_on_the_merged_pr_is_nonzero(
     assert "CI gate: 条件 2/3 pull_request — FAILED" in out
     assert "CI gate: 条件 3/3 push — OK" in out
     assert "没有 OK 记录" in out
+    assert f"(b) 合入 PR #2 head {OTHER_SHA[:7]} 在 pull_request 通道没有 OK 记录" in out
+    assert module.CONCLUSION_STEADY_OK not in out
+
+
+def test_steady_without_a_merged_pr_to_look_up_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Condition ②(a): no merged PR can be read back from main's tip.
+
+    Without a number there is no subject for (b) and nothing to compare in (c),
+    so the line must say (a) rather than blaming the PR channel for a run it was
+    never asked about.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+        merged_prs=[],
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 条件 2/3 pull_request — FAILED" in out
+    assert f"(a) 无法从 main tip {MAIN_SHA[:7]} 反查出对应的已合入 PR" in out
+    assert module.CONCLUSION_STEADY_OK not in out
+
+
+def test_steady_with_a_merge_commit_that_is_not_main_tip_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Condition ②(c): a green merged PR that is *not* the merge behind main's tip.
+
+    The PR channel's record is real (its head ran green), but main has moved on
+    since, so this PR is history rather than "the most recent merge". Accepting it
+    would let any old verified merge stand in for the current tip.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+        merged_prs=[
+            {
+                "number": 4,
+                "head": PR_HEAD_SHA,
+                "merged_at": "2026-12-31T00:30:00Z",
+                "merge_commit": OLD_SHA,
+            }
+        ],
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 条件 2/3 pull_request — FAILED" in out
+    assert f"(c) 合入 PR #4 的 merge commit {OLD_SHA[:7]} != main tip {MAIN_SHA[:7]}" in out
     assert module.CONCLUSION_STEADY_OK not in out
 
 
@@ -1560,7 +1630,9 @@ def test_verdict_mode_votes_on_all_three_steady_conditions(
             "pull_request": _green_pr_7d(),
         },
         trees={MAIN_SHA: TREE_MAIN},
-        merged_prs=[{"number": 3, "head": MAIN_SHA, "merged_at": "2026-12-31T02:00:00Z"}],
+        merged_prs=[
+            {"number": 3, "head": MAIN_SHA, "merged_at": "2026-12-31T02:00:00Z", "merge_commit": MAIN_SHA}
+        ],
     )
 
     assert _main(module, tmp_path, "--mode", "verdict") == 3
@@ -1588,7 +1660,9 @@ def test_verdict_mode_passes_when_the_merge_push_run_is_green(
             "pull_request": _green_pr_7d(),
         },
         trees={MAIN_SHA: TREE_MAIN},
-        merged_prs=[{"number": 3, "head": MAIN_SHA, "merged_at": "2026-12-31T02:00:00Z"}],
+        merged_prs=[
+            {"number": 3, "head": MAIN_SHA, "merged_at": "2026-12-31T02:00:00Z", "merge_commit": MAIN_SHA}
+        ],
     )
 
     assert _main(module, tmp_path, "--mode", "verdict") == 0
