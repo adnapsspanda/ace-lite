@@ -35,27 +35,106 @@
 
 ## 门禁怎么说话
 
-`scripts/check_ci_trigger_health.py` 分两层，结论行格式固定：
+`scripts/check_ci_trigger_health.py` 分两层，每个事件各打一条结论行，
+`scripts/check_main_tree_verified.py` 再答一道更严的问题：main 现在的 tip 本身
+是不是被绿 PR 验证过的那棵树。
 
 | 结论行 | 含义 | 退出码 |
 | --- | --- | --- |
-| `CI liveness: OK — 最近 7 天 N 次 push run` | 7 天内有 push run，且**最新一次 push run 的 `head_sha` 等于 `origin/main` 当前 SHA** | 0 |
-| `CI liveness: DEAD — 最近 7 天 0 次 push run，远端未验证` | 7 天内没有 `event=push` 且 `branch=main` 的 run | 3 |
-| `CI liveness: STALE — 最近 push run 为 <sha7>，origin/main 为 <sha7>，main 最新提交未被 CI 验证` | 有 push run，但跑的不是 main 现在这个提交 | 3 |
-| `CI liveness: UNKNOWN — 无法访问 GitHub API` | `gh` 缺失、未登录、API 报错、或读不到 `origin/main` | 3 |
+| `CI static: OK — triggers present: push (branches: main), pull_request, workflow_dispatch` | 声明齐全 | 0 |
+| `CI static: FAIL — ...` | 少声明，行内点名缺哪一项 | 1 |
+| `CI liveness: push=OK — 最近 7 天 N 次 push run on main` | 7 天内有 `event=push&branch=main` 的 run，且其中一次就是 `origin/main` 当前 SHA | 0 |
+| `CI liveness: push=DEAD — 最近 7 天 0 次 push run on main` | 7 天内没有 `event=push&branch=main` 的 run | 3 |
+| `CI liveness: push=STALE — 最近 push run 为 <sha7>，main 为 <sha7>，main 最新提交未被 CI 验证` | 有 push run，但跑的不是 main 现在这个提交 | 3 |
+| `CI liveness: pull_request=OK \| DEAD \| FAILED \| STALE — ...` | PR 通道独立判定：最近一次 run 绿、无 run、最近一次红、PR head 已前进 | 0 / 3 |
+| `CI liveness: push=UNKNOWN — 无法访问 GitHub API` | `gh` 缺失、未登录、API 报错、或读不到 `origin/main` | 3 |
+| `CI liveness: UNKNOWN — 无法访问 GitHub API` | 同上，整层汇总（任何通道读不到都算未验证） | 3 |
 | `CI liveness: UNVERIFIABLE — <原因>` | 所选载体没有可观测的远端 CI（例如本地门禁 `--provider none`） | 4 |
+| `CI liveness: DEGRADED — push 通道失效已按 carrier=<x> 留档，整体不判为通过` | push 死、PR 活，且 `.github/ci-carrier.yml` 有 owner 留档 | 5 |
+| `CI gate: OK — main tip <sha7> 与已验证 <sha7> 同树/同提交` | main 的 tip（或同树 squash）就是绿 PR run 的 head | 0 |
+| `CI gate: STALE — main tip <sha7> tree <tsha7> 与所有已验证 tree 都不同` | 验证过别的东西，main 的内容已经漂移 | 3 |
+| `CI gate: UNVERIFIED-MAIN — main tip <sha7> 从未出现在任何 PR run 的 head 里` | main 的 tip 从来没被 PR 跑过 | 6 |
 
-静态层（`CI static: ...`）只回答「声明在不在」，失败退出码 1；参数错误 2。
-`release/**` 的 push、`workflow_dispatch`、`pull_request` 一律不计入活性计数：
-查询条件就是 `event=push&branch=main`，并且逐条再校验 `event` / `head_branch` /
+退出码分得很细，是因为它们的修法不同：1 改 YAML，3 让远端真的跑一次，
+4 换个能看见远端的载体，5 说明「按 owner 决定的载体在跑但 push 已死」，
+6 说明「main 的前进路径根本没走过 PR」。参数错误是 2。
+
+`release/**` 的 push、`workflow_dispatch` 一律不计入活性计数：查询条件就是
+`event=push&branch=main`，并且逐条再校验 `event` / `head_branch` /
 `created_at` / `head_sha`。
 
 **为什么必须比对 SHA**：7 天里只要有一次旧 run，按「计数 ≥ 1」就算 OK 的话，
 main 之后又前进了 20 个提交也照样绿——那不是验证，是记分牌。STALE 就是为这种
 「看起来验证过、其实验证的是旧提交」准备的。
 
+**为什么 DEAD 不是 0，也不是 degraded**：一个通道死了就是死了。只有在
+`.github/ci-carrier.yml` 里写下 `carrier: pr-only` / `mirror` / `local` 加 `decided_at`
+（且没有未知键）之后，整体才降到 DEGRADED（5）——不判通过，也不混进失败计数。
+UNKNOWN / UNVERIFIABLE / 静态层红 / main tip 未验证都不能被 degraded 吸收：
+载体决定只能解释「为什么没有 push run」，永远不能解释「main 这个 tip 验证过」。
+
 活性层**不允许**被降级成 report-only，也不允许静态层顶替它。是否降级必须由 owner
 写进台账条目再改，代码里没有这个开关。
+
+## bootstrap 例外（草案，尚未实现）
+
+现状有一处自锁：required check = `quality`，而本 PR 要引入的正是这道门禁本身。
+按当前规则，这个 PR 合并前的状态必然是「push 通道死 + main tip 未验证」，
+于是 `quality` 在自己的 PR 上必红，等于把「修门禁的 PR」挡在门外。
+
+这是 **bootstrap 期**问题，不是门禁该放宽的信号。可选的两种机制（arch 二选一，
+都还没实现；在选定之前，入口行为保持现状，不许临场改判定）：
+
+### 方案 A：`ci-carrier.yml` 增加 `waivers:` 段落 + 到期日
+
+```yaml
+carrier: pr-only
+decided_at: 2026-12-31T00:00:00Z
+note: push 通道失效，PR 通道是记录载体
+waivers:
+  - id: bootstrap-gate-001
+    scope: main-tree-unverified
+    reason: 引入这道门禁的 PR 自己无法满足它
+    expires_at: 2027-01-14T00:00:00Z
+    refs: [PR#1]
+```
+
+- 只对**白名单里的失败类别**生效：`main-tree-unverified`（以及 `push-dead`
+  已被 `carrier` 覆盖）。`UNKNOWN`、`UNVERIFIABLE`、静态层红、`STALE` 一律不可
+  豁免——前两者是「看不见」，后两者是「看见了不对」，四种都不该被一张纸放过。
+- 到期即恢复红：`expires_at` 过了就等同 waiver 不存在，且结论行里印出
+  `waiver bootstrap-gate-001 已过期`。有效期上限建议 14 天，超过直接判参数错。
+- 防滥用：waiver 必须带 `id` + `reason` + `expires_at` + `refs`，缺一即视为
+  无 waiver；每个 waiver 的 id 一旦用过不可续期（续期要换新 id，留下痕迹）；
+  门禁在结论行原样打印 waiver id 和到期时间，任何 review 都能看到这次绿是
+  谁批的、到哪天为止；`waivers` 段落的存在只把 verdict 从 6/3 变成
+  `WAIVED`（新的独立结论行 + 独立计数），**不变 0**，也就是 required check 仍
+  需要 owner 手工确认，而不是自动放行。
+- 代价：`ci-carrier.yml` 变成「能改判定」的文件，它本身必须走 owner review，
+  并且要防止「一次 waiver 到处复用」。
+
+### 方案 B：`phase: bootstrap` 字段，bootstrap 期只报 degraded 不阻断
+
+```yaml
+phase: bootstrap          # 或 stable
+bootstrap_until: 2027-01-14T00:00:00Z
+```
+
+- 当 `phase: bootstrap` 且未过期时，main-tree 的 `UNVERIFIED-MAIN`（6）按
+  DEGRADED 处理：结论行改成 `CI gate: BOOTSTRAP — main tip 未验证，phase=bootstrap
+  截止 <date>`，退出码 5，门禁摘要进 degraded 桶，不算通过也不算失败。
+- 好处：不需要 waivers 列表，语义是全局的「这个仓库还在建门禁」。
+- 防滥用：`bootstrap_until` 必填且有硬上限（建议 30 天）；过期后 `phase` 字段
+  直接判参数错（而不是静默忽略），逼着有人来删；`phase: bootstrap` 期间
+  `quality` 的结论行必须带上 `phase=bootstrap`，避免日后有人把它当成普通绿；
+  只有 `UNVERIFIED-MAIN` 可被降级，`STALE`/`UNKNOWN`/`UNVERIFIABLE`/静态层红
+  仍然阻断；并且 bootstrap 期内禁止把 `quality` 设成 required（这一点只能靠
+  仓库设置保证，脚本无法自证）。
+- 代价：`phase` 是全局开关，一旦有人忘了它，整个仓库长期停在「不阻断」状态；
+  方案 A 的粒度更细但更啰嗦。
+
+两者共同的前提：**任何 waiver/phase 都不能让 `main` 的 tip 在没有一次绿 run 的
+情况下变成 0。** 它们只能把「红」改成「明示的未验证」，把判断权交回 owner。
 
 ## 镜像仓：谁才是唯一真相源
 
