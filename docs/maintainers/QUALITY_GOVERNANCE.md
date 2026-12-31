@@ -6,7 +6,11 @@ Establish a repeatable quality gate for `ace-lite-engine` that combines:
 
 - linting (`ruff`)
 - skill metadata linting (`pytest -q tests/unit/test_skills.py -k lint`)
-- type checks (`mypy`)
+- type checks (`mypy`) - invocation contract, pinned checker version, and the
+  reported-but-not-blocking `scripts/` and `tests/` baselines are documented in
+  `docs/maintainers/TYPECHECK.md`. The blocking check is `python -m mypy` from
+  the repository root; an absolute path from outside the repository swaps the
+  configuration and is not a valid result.
 - security scanning (`bandit`)
 - dependency auditing (`pip-audit`)
 - coverage-enforced tests (`pytest --cov`)
