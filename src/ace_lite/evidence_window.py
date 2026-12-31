@@ -1054,9 +1054,9 @@ def build_evidence_block(
             add_necessary(item, necessary, necessary_seen)
     ranked_limit = max(0, int(reserve_ranked_files))
     for rel in candidates[:ranked_limit]:
-        item = primary_by_path.get(rel)
-        if item is not None:
-            add_necessary(item, necessary, necessary_seen)
+        ranked_item = primary_by_path.get(rel)
+        if ranked_item is not None:
+            add_necessary(ranked_item, necessary, necessary_seen)
 
     # A tiny budget cannot reserve more snippets than it has headers for.
     max_slots = max(1, limit // max(64, int(reserve_bytes)))
