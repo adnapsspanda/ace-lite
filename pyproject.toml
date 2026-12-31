@@ -27,7 +27,11 @@ dev = [
   "pytest>=8.0",
   "pytest-cov>=5.0",
   "ruff>=0.6.0",
-  "mypy>=1.11.0",
+  # Pinned to the exact checker release CI resolves, with an upper bound: a new
+  # mypy minor can add or drop errors on an unchanged tree, which makes the
+  # repository-root result incomparable with CI. `scripts/check_mypy_version.py`
+  # fails `make typecheck` when the installed version drifts from this pin.
+  "mypy>=2.5.0,<2.6",
   "types-PyYAML>=6.0",
   "bandit>=1.7.9",
   "pip-audit>=2.7.3"
@@ -82,6 +86,20 @@ disallow_untyped_defs = true
 disallow_incomplete_defs = true
 check_untyped_defs = true
 warn_unused_ignores = true
+
+# Deliberately narrow, not a global allow-list: `orjson` and `psutil` are
+# optional/diagnostic dependencies that are never declared in
+# `dependencies`/`optional-dependencies` and are always imported inside
+# `try/except ImportError` (src/ace_lite/codec.py:110,
+# src/ace_lite/performance_benchmark.py:310 and :383). Without this override the
+# global `ignore_missing_imports = true` is the only thing hiding them, so a
+# stricter run reports them as errors. Exempting the two modules by name keeps
+# the tree-wide flag as it is and keeps every future undeclared import an error.
+# Adding a module here needs the same justification: optional or diagnostic,
+# never on a main runtime path, and never declared as a runtime dependency.
+[[tool.mypy.overrides]]
+module = ["orjson", "psutil"]
+ignore_missing_imports = true
 
 [tool.bandit]
 targets = ["src/ace_lite"]

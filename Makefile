@@ -1,4 +1,4 @@
-.PHONY: update install test
+.PHONY: update install test typecheck
 
 update:
 	git pull
@@ -12,3 +12,10 @@ install:
 test:
 	python -m pytest -q
 
+# Type check the tree the way CI does: from the repository root, with the mypy
+# version pinned in pyproject.toml. Renaming or relocating this target is not a
+# formality - running mypy on an absolute path from outside the repository
+# silently swaps the configuration and reports errors that do not exist. See
+# docs/maintainers/TYPECHECK.md.
+typecheck:
+	bash scripts/typecheck.sh
