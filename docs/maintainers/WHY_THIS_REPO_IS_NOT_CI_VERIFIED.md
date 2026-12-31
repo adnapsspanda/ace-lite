@@ -58,6 +58,10 @@
 | `CI gate: 条件 1/3 main tree — OK \| MISMATCH \| UNKNOWN：<detail>` | **仅 steady**硬性条件 ①：main tree == 最近一次合入的 PR 的 head tree（squash 合入时两者同树） | 参与 |
 | `CI gate: 条件 2/3 pull_request — OK \| FAILED \| UNKNOWN：<detail>` | **仅 steady**硬性条件 ②：那个合入的 PR 在 pull_request 通道上有 OK 记录；OK 时 detail 带 run id | 参与 |
 | `CI gate: 条件 3/3 push — OK \| FAILED \| PENDING \| UNKNOWN：main tip <sha7> 的合并 push run <id> 成功` | **仅 steady**硬性条件 ③：**main tip 那次合并对应的 push run** 成功。判据是「这个提交的 push run」，不是「最近 24 小时有 run」，也不是任何窗口计数 | 参与 |
+| `CI gate: 锚点 (i) main tip — OK：<sha>（短 <sha7>）\| 缺失：读不到 main tip` | **仅 steady**：条件 ② 的锚点三行随结论行一起打印。缺 (i) 即非零 | 参与 |
+| `CI gate: 锚点 (ii) 合并 push run — OK：run <id> conclusion=<结论>\| 缺失：main tip <sha7> 没有 push run` | 条件 ② 的锚点：该 tip 对应的合并 push run 及其结论。缺 (ii) 即非零 | 参与 |
+| `CI gate: 锚点 (iii) main tree — OK：<tree> \| 缺失：无法从 main tip <sha7> 推出 tree` | 条件 ② 的锚点：由该 tip 推出的 main tree 哈希。缺 (iii) 即非零 | 参与 |
+| `CI gate: 锚点陈旧 — main tip <sha> 落后于 origin/main <sha>（合并可能绕过 PR）` | 本次 PR run 观察到的 main tip 不是仓库当前最新合并：可能有一次合并绕过了 PR | 3 |
 | `CI gate: OK — steady: 三条硬性条件都成立（main tree == 已验证 PR head tree；最近合入的 PR 有 pull_request OK 记录；main tip 的合并 push run 成功）` | steady 三条硬性条件都成立 | 0 |
 | `CI gate: FAIL — steady: <原因>` | steady 至少一条硬性条件不成立 | 3 |
 | `CI gate: PENDING — steady: 判定硬性条件所依赖的 run 仍在执行，等它结束再判定` | 不成立的判断所依赖的 run 还没结束：等待，不算红 | 0 |
@@ -128,6 +132,41 @@ PR 通道**看见过**这份内容，③ 证明 main 的前进路径本身**真�
 **为什么 ③ 不写成「最近 24 小时有 run」**：那种判法只证明「这个仓库还有心跳」，
 不证明「main 现在这个提交被验证过」。判据必须落在提交上，与
 `check_main_tree_verified.py` 的 STALE 逻辑同源。
+
+## steady 的判定发生在哪
+
+这一节回答一个最容易读错的位置问题：**这套判定发生在每个 PR 的
+`pull_request` run 里，不发生在 main push 里**。arch 决定的 (A) 口径里，
+quality 不参与 main push，所以 main push 上出现 `test` / `docs` success、
+`quality` skipped 是正常配置，而不是「门被跳过判定」的证据。
+
+- **判定发生在每个 PR 的 `pull_request` run**。① ② ③ 三条硬性条件、以及下面
+  的锚点行与锚点陈旧检查，都在这个 run 里算、并决定这个 run 的退出码。
+- **main push 只负责证明「合并真的发生过」**，也就是条件 ② 的锚点：合并后的
+  push run 存在且 `conclusion=success`。这次 main push run 是 **52940784319**
+  （`test` 与 `docs` success、`quality` skipped 属正常）。它在 main push 上不再
+  重跑一遍三点判定，因此**main push 的一身绿不能读成「门验过了」**——它只说明
+  「有东西被合进 main 了」。
+- **条件 ① 只有在「main tree == 最近合入 PR 的 head tree」之后才有区分力**。
+  PR #3 合入之后，main tree 就等于 PR #3 的 head tree；也正是从下一个 PR 起，
+  ① 才开始真正有区分力（能区分「main 的内容就是被 PR 验证过的内容」与
+  「main 又漂移了」）。对着**第一个** PR run 的 ① 犯迷糊是误解：那时 main 尚未
+  承载任何 PR 验证过的树，① 还没有可比对的落点。
+- **`workflow_dispatch` 是「维护者怀疑锚点陈旧时的手动复核入口」**。它不承担
+  常规判定，只在怀疑「本 PR run 观察到的 main tip 已经不是仓库当前最新合并」时
+  手动触发一次复核。
+
+为了让这些锚点**在 PR run 的输出里可见**，steady 下每个结论行之后都会打印三行
+锚点（缺一即非零退出，并在行内点名缺哪项）：
+
+- `CI gate: 锚点 (i) main tip — OK：<完整 sha>（短 <sha7>）`
+- `CI gate: 锚点 (ii) 合并 push run — OK：run <id> conclusion=<结论>`
+- `CI gate: 锚点 (iii) main tree — OK：<tree 哈希>`
+
+并印一行**锚点陈旧检查**：若本次 PR run 观察到的 main tip 落后于 `origin/main`
+（说明中间可能有合并绕过了 PR），打印
+`CI gate: 锚点陈旧 — main tip <sha> 落后于 origin/main <sha>（合并可能绕过 PR）`
+并以 **exit 3** 结束。三条条件全绿而锚点陈旧时，门判失败而不是成功：绿的是旧锚点。
 
 ### 这条口径的已知盲区（由 ruleset 承担，不由本脚本承担）
 

@@ -96,6 +96,7 @@ def _fake_gh(  # type: ignore[no-untyped-def]
     base_sha_returncode: int = 0,
     trees: dict[str, str] | None = None,
     merged_prs: list[dict[str, Any]] | None = None,
+    local_main_sha: str | None = None,
 ) -> list[list[str]]:
     """Fake every external process, routing `actions/runs` by the event in the URL.
 
@@ -117,6 +118,10 @@ def _fake_gh(  # type: ignore[no-untyped-def]
         if "rev-parse" in text:
             # No local object database in a tmp_path: every tree comes from gh,
             # exactly as in CI where only the checked-out commit is present.
+            # `local_main_sha` opts into a stale local `origin/main` ref so the
+            # anchor staleness check can be exercised.
+            if local_main_sha and "^{tree}" not in text:
+                return subprocess.CompletedProcess(command, 0, f"{local_main_sha}\n", "")
             return subprocess.CompletedProcess(command, 128, "", "not a git repository")
         if "commits/main" in text:
             output = f"{base_sha}\n" if base_sha else ""
@@ -940,6 +945,135 @@ def test_steady_ignores_a_red_run_on_the_open_pr_itself(
     assert "CI gate: 条件 2/3 pull_request — OK" in out
     assert "CI gate: 条件 3/3 push — OK" in out
     assert module.CONCLUSION_STEADY_OK in out
+
+
+def test_steady_anchor_missing_main_tip_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Anchor (i): with no readable main tip the anchor names (i) and blocks.
+
+    A reader who only saw the condition lines might think "no tips compared"
+    means "nothing to compare"; the anchor line has to say the anchor is absent.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+        base_sha=None,
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 锚点 (i) main tip — 缺失" in out
+    assert "缺 (i) main tip" in out
+
+
+def test_steady_anchor_missing_merge_push_run_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Anchor (ii): no push run for the tip means the anchor names (ii) and blocks."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload([_run(event="push", sha=OLD_SHA, conclusion="success", run_id=302)]),
+            "pull_request": _steady_runs()["pull_request"],
+        },
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert f"CI gate: 锚点 (ii) 合并 push run — 缺失：main tip {MAIN_SHA[:7]} 没有 push run" in out
+    assert "缺 (ii) 合并 push run" in out
+
+
+def test_steady_anchor_missing_main_tree_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Anchor (iii): an unreadable tree for the tip names (iii) and blocks."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        # No tree for main's tip: only the PR head's tree is readable.
+        trees={PR_HEAD_SHA: TREE_MAIN},
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert f"CI gate: 锚点 (iii) main tree — 缺失：无法从 main tip {MAIN_SHA[:7]} 推出 tree" in out
+    assert "缺 (iii) main tree" in out
+
+
+def test_steady_stale_anchor_is_exit_3(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The observed main tip lags origin/main: a merge may have bypassed the PR.
+
+    All three conditions are anchored on the *observed* tip, so they can be
+    perfectly green while that tip is already history. The staleness line names
+    both tips and the gate exits 3 instead of certifying a stale anchor.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload(
+                [_run(event="push", sha=OLD_SHA, conclusion="success", run_id=301)]
+            ),
+            "pull_request": _payload(
+                [
+                    _run(
+                        event="pull_request",
+                        branch="feat/x",
+                        conclusion="success",
+                        run_id=202,
+                        sha=PR_HEAD_SHA,
+                    )
+                ]
+            ),
+        },
+        trees={OLD_SHA: TREE_MAIN, PR_HEAD_SHA: TREE_MAIN},
+        merged_prs=[
+            {
+                "number": 5,
+                "head": PR_HEAD_SHA,
+                "merged_at": "2026-12-31T03:00:00Z",
+                "merge_commit": OLD_SHA,
+            }
+        ],
+        local_main_sha=OLD_SHA,
+        base_sha=MAIN_SHA,
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 条件 1/3 main tree — OK" in out
+    assert "CI gate: 条件 2/3 pull_request — OK" in out
+    assert "CI gate: 条件 3/3 push — OK" in out
+    assert (
+        f"CI gate: 锚点陈旧 — main tip {OLD_SHA} 落后于 origin/main {MAIN_SHA}（合并可能绕过 PR）"
+        in out
+    )
+    assert module.CONCLUSION_STEADY_OK not in out
 
 
 def _informational_line(label: str) -> str:

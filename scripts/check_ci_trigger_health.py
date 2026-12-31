@@ -176,6 +176,22 @@ CONCLUSION_STEADY_FAIL = "CI gate: FAIL — steady: {reasons}"
 CONCLUSION_STEADY_PENDING = (
     "CI gate: PENDING — steady: 判定硬性条件所依赖的 run 仍在执行，等它结束再判定"
 )
+# The anchors behind condition ② are printed on every PR run, one line each, so
+# a stale/missing anchor cannot hide behind an otherwise green condition line.
+CONCLUSION_ANCHOR_MAIN_TIP = "CI gate: 锚点 (i) main tip — {status}：{detail}"
+CONCLUSION_ANCHOR_PUSH_RUN = "CI gate: 锚点 (ii) 合并 push run — {status}：{detail}"
+CONCLUSION_ANCHOR_MAIN_TREE = "CI gate: 锚点 (iii) main tree — {status}：{detail}"
+CONCLUSION_ANCHOR_STALE = (
+    "CI gate: 锚点陈旧 — main tip {main_sha} 落后于 origin/main {latest_sha}（合并可能绕过 PR）"
+)
+ANCHOR_OK = "ok"
+ANCHOR_MISSING = "missing"
+ANCHOR_STALE = "stale"
+ANCHOR_STATUS_LABELS = {
+    ANCHOR_OK: "OK",
+    ANCHOR_MISSING: "缺失",
+    ANCHOR_STALE: "陈旧",
+}
 CONDITION_OK = "ok"
 CONDITION_MISMATCH = "mismatch"
 CONDITION_UNKNOWN = "unknown"
@@ -377,6 +393,18 @@ class LivenessResult:
     # the merge itself — not about "some run in the last N days".
     push_condition_status: str = ""
     push_condition_detail: str = ""
+    # Anchor visibility for condition ②, printed on every steady (PR) run:
+    # (i) main tip, (ii) the push run that carries that tip, (iii) its tree.
+    # Missing any one of them is a hard failure that names the letter.
+    anchor_status: str = ""
+    anchor_missing: list[str] = field(default_factory=list)
+    anchor_main_sha: str = ""
+    anchor_main_tree: str = ""
+    anchor_push_run_id: str = ""
+    anchor_push_run_conclusion: str = ""
+    anchor_observed_sha: str = ""
+    anchor_latest_sha: str = ""
+    anchor_stale: bool = False
 
     def channel(self, event: str) -> ChannelResult | None:
         for item in self.channels:
@@ -455,6 +483,7 @@ class LivenessResult:
                 or "main tip 的合并 push run 未确认成功",
             ),
         ]
+        lines.extend(self.anchor_conclusion_lines())
         statuses = (
             self.main_tree_status,
             self.pull_request_condition_status,
@@ -467,6 +496,69 @@ class LivenessResult:
             lines.append(CONCLUSION_STEADY_OK)
         else:
             lines.append(CONCLUSION_STEADY_FAIL.format(reasons=self.detail or "see the lines above"))
+        return lines
+
+    def anchor_conclusion_lines(self) -> list[str]:
+        """The three anchor lines for condition ②, plus the staleness check.
+
+        Printed on every steady run, next to the condition lines, so a reader
+        cannot mistake "three greens" for "the anchors behind them are visible".
+        Each missing anchor is named by its letter in the line itself.
+        """
+
+        main_sha = self.anchor_main_sha
+        short = main_sha[:7] if main_sha else "?"
+        lines: list[str] = []
+        if main_sha:
+            lines.append(
+                CONCLUSION_ANCHOR_MAIN_TIP.format(
+                    status=ANCHOR_STATUS_LABELS[ANCHOR_OK],
+                    detail=f"{main_sha}（短 {short}）",
+                )
+            )
+        else:
+            lines.append(
+                CONCLUSION_ANCHOR_MAIN_TIP.format(
+                    status=ANCHOR_STATUS_LABELS[ANCHOR_MISSING],
+                    detail="读不到 main tip",
+                )
+            )
+        if self.anchor_push_run_id:
+            conclusion = self.anchor_push_run_conclusion or "unknown"
+            lines.append(
+                CONCLUSION_ANCHOR_PUSH_RUN.format(
+                    status=ANCHOR_STATUS_LABELS[ANCHOR_OK],
+                    detail=f"run {self.anchor_push_run_id} conclusion={conclusion}",
+                )
+            )
+        else:
+            lines.append(
+                CONCLUSION_ANCHOR_PUSH_RUN.format(
+                    status=ANCHOR_STATUS_LABELS[ANCHOR_MISSING],
+                    detail=f"main tip {short} 没有 push run",
+                )
+            )
+        if self.anchor_main_tree:
+            lines.append(
+                CONCLUSION_ANCHOR_MAIN_TREE.format(
+                    status=ANCHOR_STATUS_LABELS[ANCHOR_OK],
+                    detail=self.anchor_main_tree,
+                )
+            )
+        else:
+            lines.append(
+                CONCLUSION_ANCHOR_MAIN_TREE.format(
+                    status=ANCHOR_STATUS_LABELS[ANCHOR_MISSING],
+                    detail=f"无法从 main tip {short} 推出 tree",
+                )
+            )
+        if self.anchor_stale:
+            lines.append(
+                CONCLUSION_ANCHOR_STALE.format(
+                    main_sha=self.anchor_observed_sha or "?",
+                    latest_sha=self.anchor_latest_sha or "?",
+                )
+            )
         return lines
 
     def conclusion_line(self) -> str:
@@ -495,6 +587,15 @@ class LivenessResult:
             "pull_request_condition_detail": self.pull_request_condition_detail,
             "push_condition_status": self.push_condition_status,
             "push_condition_detail": self.push_condition_detail,
+            "anchor_status": self.anchor_status,
+            "anchor_missing": list(self.anchor_missing),
+            "anchor_main_sha": self.anchor_main_sha,
+            "anchor_main_tree": self.anchor_main_tree,
+            "anchor_push_run_id": self.anchor_push_run_id,
+            "anchor_push_run_conclusion": self.anchor_push_run_conclusion,
+            "anchor_observed_sha": self.anchor_observed_sha,
+            "anchor_latest_sha": self.anchor_latest_sha,
+            "anchor_stale": bool(self.anchor_stale),
             "carrier_decision": self.carrier_decision.to_payload() if self.carrier_decision else None,
             "channels": [item.to_payload() for item in self.channels],
             "base_sha": push.base_sha if push is not None else "",
@@ -1539,8 +1640,13 @@ def _pull_request_condition(
 
 def _push_condition(
     *, carrier: LivenessProvider, repo: str, main_sha: str
-) -> tuple[str, str]:
+) -> tuple[str, str, str, str]:
     """Condition ③: the push run that carries main's current tip concluded green.
+
+    Returns (status, detail, run_id, conclusion). The run id/conclusion are the
+    anchor that condition ②'s visibility block prints: "the merge push run for
+    this tip" must be nameable even when it is red or still running, otherwise a
+    missing anchor would look the same as a green one.
 
     The criterion is deliberately *the merge that produced main*, not "there was
     a push run in the last 24h/7d": a window answers "did anything happen",
@@ -1556,9 +1662,9 @@ def _push_condition(
 
     ok, payload, detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PUSH, branch=MAIN_BRANCH)
     if not ok or payload is None:
-        return CONDITION_UNKNOWN, detail or "cannot read push runs"
+        return CONDITION_UNKNOWN, detail or "cannot read push runs", "", ""
     if not main_sha:
-        return CONDITION_UNKNOWN, "cannot read main tip"
+        return CONDITION_UNKNOWN, "cannot read main tip", "", ""
     raw = payload.get("workflow_runs")
     runs = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
     ours = [
@@ -1569,22 +1675,73 @@ def _push_condition(
         and str(item.get("head_sha") or "").strip() == main_sha
     ]
     green = [item for item in ours if str(item.get("conclusion") or "").strip() == "success"]
+    subject = green[0] if green else (ours[0] if ours else None)
+    run_id = str(subject.get("id")) if subject is not None else ""
+    conclusion = (
+        str(subject.get("conclusion") or subject.get("status") or "unknown")
+        if subject is not None
+        else ""
+    )
     if green:
         return (
             CONDITION_OK,
             f"main tip {main_sha[:7]} 的合并 push run {green[0].get('id')} 成功",
+            run_id,
+            conclusion,
         )
     if any(_still_executing(item) for item in ours):
-        return CONDITION_PENDING, f"main tip {main_sha[:7]} 的 push run 仍在执行"
+        return (
+            CONDITION_PENDING,
+            f"main tip {main_sha[:7]} 的 push run 仍在执行",
+            run_id,
+            conclusion,
+        )
     return (
         CONDITION_FAILED,
         f"main tip {main_sha[:7]} 没有成功的 push run：main tip 的合并对应 push run 未成功",
+        run_id,
+        conclusion,
     )
+
+
+@dataclass(slots=True)
+class SteadyConditions:
+    """The three hard conditions plus the raw anchors condition ② stands on."""
+
+    main_sha: str = ""
+    main_tree: str = ""
+    main_status: str = CONDITION_UNKNOWN
+    main_detail: str = ""
+    pull_status: str = CONDITION_UNKNOWN
+    pull_detail: str = ""
+    push_status: str = CONDITION_UNKNOWN
+    push_detail: str = ""
+    push_run_id: str = ""
+    push_run_conclusion: str = ""
+
+
+def _observed_local_main_tip(*, root: Path | None) -> str:
+    """main's tip as *this* working copy sees it (`origin/main`, then `main`).
+
+    This is the tip the steady conditions are anchored on. A stale local ref is
+    the one way a PR run can observe an older main than the repository's current
+    one, which is exactly what the staleness check below looks for.
+    """
+
+    if root is None:
+        return ""
+    for ref in ("origin/main", MAIN_BRANCH):
+        code, stdout, _stderr = _exec(
+            ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", ref]
+        )
+        if code == 0 and stdout.strip():
+            return stdout.strip()
+    return ""
 
 
 def _steady_conditions(
     *, carrier: LivenessProvider, repo: str, root: Path | None
-) -> tuple[str, str, str, str, str, str]:
+) -> SteadyConditions:
     """The three hard conditions of `phase: steady` as (status, detail) pairs.
 
     ① main tree == the tree of the most recently merged PR's head;
@@ -1637,9 +1794,21 @@ def _steady_conditions(
         merge_commit=pr_merge,
         lookup_detail=pr_lookup_detail,
     )
-    return (*main_condition, *pull_condition, *_push_condition(
+    push_status, push_detail, push_run_id, push_run_conclusion = _push_condition(
         carrier=carrier, repo=repo, main_sha=main_sha
-    ))
+    )
+    return SteadyConditions(
+        main_sha=main_sha,
+        main_tree=main_tree,
+        main_status=main_condition[0],
+        main_detail=main_condition[1],
+        pull_status=pull_condition[0],
+        pull_detail=pull_condition[1],
+        push_status=push_status,
+        push_detail=push_detail,
+        push_run_id=push_run_id,
+        push_run_conclusion=push_run_conclusion,
+    )
 
 
 def _apply_steady(
@@ -1669,15 +1838,48 @@ def _apply_steady(
     result.steady = True
     pull = result.pull_request
     result.pull_request_status = pull.status if pull is not None else STATUS_DEAD
-    main_status, main_detail, pull_status, pull_detail, push_status, push_detail = (
-        _steady_conditions(carrier=carrier, repo=repo, root=root)
-    )
+    conditions = _steady_conditions(carrier=carrier, repo=repo, root=root)
+    main_status = conditions.main_status
+    main_detail = conditions.main_detail
+    pull_status = conditions.pull_status
+    pull_detail = conditions.pull_detail
+    push_status = conditions.push_status
+    push_detail = conditions.push_detail
     result.main_tree_status = main_status
     result.main_tree_detail = main_detail
     result.pull_request_condition_status = pull_status
     result.pull_request_condition_detail = pull_detail
     result.push_condition_status = push_status
     result.push_condition_detail = push_detail
+
+    # Anchor visibility (arch 要求 (A)): condition ② stands on three facts, and
+    # they are printed on every PR run so a green condition line cannot be read
+    # as "the anchors were checked". A missing anchor names its letter.
+    observed = _observed_local_main_tip(root=root)
+    latest, latest_detail = carrier.resolve_base_sha(repo=repo)
+    _ = latest_detail
+    result.anchor_main_sha = conditions.main_sha
+    result.anchor_main_tree = conditions.main_tree
+    result.anchor_push_run_id = conditions.push_run_id
+    result.anchor_push_run_conclusion = conditions.push_run_conclusion
+    result.anchor_observed_sha = observed
+    result.anchor_latest_sha = latest or ""
+    result.anchor_stale = bool(observed and latest and observed != latest)
+    missing: list[str] = []
+    if not conditions.main_sha:
+        missing.append("(i) main tip")
+    if not conditions.push_run_id:
+        missing.append("(ii) 合并 push run")
+    if not conditions.main_tree:
+        missing.append("(iii) main tree")
+    result.anchor_missing = missing
+    if missing:
+        result.anchor_status = ANCHOR_MISSING
+    elif result.anchor_stale:
+        result.anchor_status = ANCHOR_STALE
+    else:
+        result.anchor_status = ANCHOR_OK
+
     statuses = (main_status, pull_status, push_status)
     if CONDITION_PENDING in statuses:
         # The run that would settle a condition is still executing — inside CI
@@ -1693,8 +1895,16 @@ def _apply_steady(
         failures.append(f"条件 2/3 pull_request={pull_status.upper()}（{pull_detail}）")
     if push_status != CONDITION_OK:
         failures.append(f"条件 3/3 push={push_status.upper()}（{push_detail}）")
+    if missing:
+        failures.append(
+            "条件 2/3 的锚点不可见：缺 " + "、".join(missing) + "（缺一项即不成立）"
+        )
+    if result.anchor_stale:
+        failures.append(
+            f"锚点陈旧：main tip {observed} 落后于 origin/main {latest}（合并可能绕过 PR）"
+        )
     if failures:
-        unknown = CONDITION_UNKNOWN in statuses
+        unknown = CONDITION_UNKNOWN in statuses and not missing and not result.anchor_stale
         result.status = STATUS_UNKNOWN if unknown else STATUS_DEAD
         result.ok = False
         result.detail = "steady 硬性条件未满足： " + "；".join(failures)
