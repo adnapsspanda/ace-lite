@@ -35,9 +35,18 @@ How generated and temporary files are kept out (why widening to untracked is sti
   `DEFAULT_EXCLUDE_DIRS` (`.git`, `.venv`, `node_modules`, `build`, `dist`, `artifacts`, …)
   are applied to the changed paths, so editors' swap files, logs, archives and binaries never
   qualify.
-- No size cap and no binary sniffing are added: that would diverge from full-build
-  behaviour, which has none. Filter by ignore rules instead; large generated trees belong in
-  `.gitignore` / `.aceignore`.
+- A per-file size ceiling (5 MB, `ACE_LITE_INDEX_MAX_FILE_BYTES`) is applied identically by
+  the full build and by the incremental refresh. It exists because parsing cost is worse than
+  linear in file size: a single 14.6 MB generated `.py` file took a refresh from ~0.6 s to
+  16.7 s and 1.41 GB peak RSS (~97x amplification). Files above the ceiling are skipped,
+  counted in the payload (`skipped_large_files`, `max_file_bytes`) and warned about on stderr.
+  `ACE_LITE_INDEX_MAX_FILE_BYTES=0` restores the old unlimited behaviour.
+- Scale check (5000 new untracked files, 2000 of them indexable `.py`, plus 3000 `.js` files
+  in a `node_modules/` directory that no ignore file mentions): refresh 0.63–0.81 s / 73.4 MB
+  peak RSS versus 0.63–0.66 s / 73.4 MB for the same files already tracked (ratio ~0.99x).
+  The 3000 `node_modules` files stayed out (0 entries) through the extension allow-list and
+  `DEFAULT_EXCLUDE_DIRS` alone. No count cap or directory blacklist is needed beyond the
+  ignore rules that git already applies.
 
 What the refresh reports (so nothing is silent):
 
@@ -47,13 +56,22 @@ What the refresh reports (so nothing is silent):
   `git status` at all: previously the stale entry kept matching queries after the file was
   gone.
 - `index_cache.changed_files`, `mode`, and `reason` (`cache_only`, `incremental_update`,
-  `full_build`, `non_indexable_changes`, …).
+  `full_build`, `non_indexable_changes`, `oversized_files_evicted`, …).
+- `ace-lite index` prints a human-readable refresh summary to **stderr** (stdout stays pure
+  JSON), e.g. `Index refresh: incremental_update; changed=2; added=1; pruned=1`.
 
-Known limits:
+When the untracked channel is unavailable (nothing is silent any more):
 
-- Without a `.git` directory there is no changed-file signal, so an existing cache is reused
-  as-is; rebuild with `ace-lite index --root <dir>` (or delete `context-map/index.json`)
-  after edits outside git.
+- No `.git` directory → `index_cache.untracked_visibility = "unknown"`,
+  `untracked_issue = "not_a_git_repository"` and the warning
+  `index may not include untracked files: not a git worktree, so untracked files cannot be
+  detected`.
+- `git` missing from `PATH` → `untracked_issue = "git_unavailable"`, same warning shape.
+- `git status` exits non-zero or times out → `untracked_issue = "git_status_failed"` /
+  `"git_status_timeout"`, same warning shape.
+- The `ace-lite index` summary prints any of these as `WARNING: …` on stderr, so a reused
+  cache is never presented as complete. Rebuild with `ace-lite index --root <dir>` (or delete
+  `context-map/index.json`) after edits outside git.
 - `.gitignore` scope is honoured; if generated output is not ignored, it will be indexed.
 
 ## Environment switches (index-backed retrieval)
@@ -70,8 +88,13 @@ the built-in default.
 | Switch | Default | Effect |
 | --- | --- | --- |
 | `ACE_LITE_PLAN_QUICK_CONTENT_BOOST` | **off** (`0`/unset) | Opt in to the lexical content channel (symbols/references/literals) for `plan-quick` before pool truncation. Equivalent CLI flag: `--content-boost` / `--no-content-boost`; the flag overrides the env var. `1`, `true`, `yes`, `on` enable it. |
-| `ACE_LITE_PLAN_QUICK_VOCAB_CACHE` | **on** (`1`) | Reserved name for reusing the per-index content vocabulary across `plan-quick` calls. **Not implemented in 0.4.0**: the variable is currently ignored (the vocabulary is rebuilt per process), so the documented default describes the intended behaviour of the optimisation, not a live code path. |
-| `ACE_LITE_PLAN_QUICK_VOCAB_CACHE_MAX_ENTRIES` | **4** | Reserved name for the size bound of the vocabulary cache above (number of cached index identities). **Not implemented in 0.4.0**: ignored, same caveat as the switch itself. |
+| `ACE_LITE_INDEX_MAX_FILE_BYTES` | `5242880` (5 MB) | Per-file indexing ceiling, applied by both `build_index` and the incremental refresh. Larger files are skipped, reported as `skipped_large_files` and warned about on stderr. `0` disables the ceiling. |
+| `ACE_LITE_PLAN_QUICK_VOCAB_CACHE` | **reserved** | **Reserved, not a usable switch.** Belongs to an unmerged branch and is ignored by this release: do not document, set or rely on it. The 4-entry default below is a reservation only. |
+| `ACE_LITE_PLAN_QUICK_VOCAB_CACHE_MAX_ENTRIES` | **reserved** | **Reserved, not a usable switch.** Same unmerged branch, same caveat: ignored today; `4` is the reserved value, not a live bound. |
+
+Of the retrieval switches above, only `ACE_LITE_PLAN_QUICK_CONTENT_BOOST` (with its CLI
+counterpart `--content-boost`) is live on this branch. The two `..._VOCAB_CACHE*` names are
+reserved for an unmerged branch and must not be treated as available configuration.
 
 Additional tuning variables of the same channel, read from the environment with the
 built-in defaults shown (all also process-level, none configurable from a config file):

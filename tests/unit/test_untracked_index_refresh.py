@@ -154,3 +154,222 @@ def test_gitignored_untracked_files_stay_out_of_the_index(tmp_path: Path) -> Non
     indexed = _indexed_files(payload)
     assert "fresh_dir/kept_mod.py" in indexed
     assert "build/gen_mod.py" not in indexed
+
+
+def test_degraded_detection_is_reported_for_non_git_directory(tmp_path: Path) -> None:
+    """No git worktree: say the index may be missing untracked files."""
+
+    _write(tmp_path / "core_mod.py", "def core_helper():\n    return 1\n")
+    _payload, info = _refresh(tmp_path)
+    assert info["mode"] == "full_build"  # no cache yet
+
+    _write(tmp_path / "late_untracked.py", "def late_canary():\n    return 8\n")
+    _payload, info = _refresh(tmp_path)
+
+    assert info["mode"] == "cache_only"
+    assert info["untracked_visibility"] == "unknown"
+    assert info["untracked_issue"] == index_cache.NOT_A_GIT_REPOSITORY
+    assert "may not include untracked files" in info["untracked_warning"]
+
+
+def test_degraded_detection_is_reported_when_git_binary_is_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _init_repo(tmp_path)
+    _refresh(tmp_path)
+
+    class _NoGit:
+        @staticmethod
+        def which(_name: str) -> None:
+            return None
+
+    monkeypatch.setattr(index_cache, "shutil", _NoGit)
+
+    _write(tmp_path / "late_untracked.py", "def late_canary():\n    return 9\n")
+    _payload, info = _refresh(tmp_path)
+
+    assert info["untracked_visibility"] == "unknown"
+    assert info["untracked_issue"] == index_cache.GIT_UNAVAILABLE
+    assert "git is not available" in info["untracked_warning"]
+
+
+def test_degraded_detection_is_reported_when_git_status_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _init_repo(tmp_path)
+    _refresh(tmp_path)
+
+    real_run = index_cache.run_capture_output
+
+    def failing_run(args, **kwargs):  # type: ignore[no-untyped-def]
+        if list(args)[:2] == ["git", "status"]:
+            return 128, "", "fatal: unable to read tree", False
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(index_cache, "run_capture_output", failing_run)
+
+    _payload, info = _refresh(tmp_path)
+
+    assert info["untracked_visibility"] == "unknown"
+    assert info["untracked_issue"] == index_cache.GIT_STATUS_FAILED
+    assert "git status failed" in info["untracked_warning"]
+
+
+def test_cli_prints_added_and_pruned_counts(tmp_path: Path) -> None:
+    from click.testing import CliRunner
+
+    from ace_lite.cli import cli
+
+    _init_repo(tmp_path)
+    runner = CliRunner()
+    first = runner.invoke(cli, ["index", "--root", str(tmp_path)])
+    assert first.exit_code == 0, first.output
+
+    _write(tmp_path / "fresh_dir" / "mod_1.py", "def cli_canary_one():\n    return 10\n")
+    _write(tmp_path / "fresh_dir" / "mod_2.py", "def cli_canary_two():\n    return 11\n")
+    second = runner.invoke(cli, ["index", "--root", str(tmp_path)])
+    assert second.exit_code == 0, second.output
+
+    # Human-readable line, not only the JSON envelope.
+    assert "Index refresh: incremental_update" in second.output
+    assert "added=2" in second.output
+    assert "pruned=0" in second.output
+
+    (tmp_path / "fresh_dir" / "mod_1.py").unlink()
+    third = runner.invoke(cli, ["index", "--root", str(tmp_path)])
+    assert third.exit_code == 0, third.output
+    assert "pruned=1" in third.output
+
+
+def test_cli_warns_when_untracked_coverage_is_unknown(tmp_path: Path) -> None:
+    from click.testing import CliRunner
+
+    from ace_lite.cli import cli
+
+    _write(tmp_path / "core_mod.py", "def core_helper():\n    return 1\n")
+    runner = CliRunner()
+    assert runner.invoke(cli, ["index", "--root", str(tmp_path)]).exit_code == 0
+    second = runner.invoke(cli, ["index", "--root", str(tmp_path)])
+
+    assert second.exit_code == 0
+    assert "WARNING: index may not include untracked files" in second.output
+    assert "not a git worktree" in second.output
+
+
+def test_tracked_rename_reports_one_add_and_one_prune(tmp_path: Path) -> None:
+    _init_repo(tmp_path)
+    _write(tmp_path / "pkg" / "before_name.py", "def rename_canary():\n    return 12\n")
+    _git(tmp_path, "add", "pkg/before_name.py")
+    _git(tmp_path, "commit", "-qm", "add")
+    _refresh(tmp_path)
+
+    _git(tmp_path, "mv", "pkg/before_name.py", "pkg/after_name.py")
+
+    payload, info = _refresh(tmp_path)
+
+    indexed = _indexed_files(payload)
+    assert "pkg/after_name.py" in indexed
+    assert "pkg/before_name.py" not in indexed
+    # git reports the rename as one row carrying both paths; it must not be
+    # counted twice on either side.
+    assert info["added_files"] == 1
+    assert info.get("pruned_files") == 1
+
+
+def test_same_path_delete_and_recreate_counts_once(tmp_path: Path) -> None:
+    _init_repo(tmp_path)
+    _write(tmp_path / "pkg" / "reused.py", "def first_version():\n    return 13\n")
+    payload, _info = _refresh(tmp_path)
+    first_sha = payload["files"]["pkg/reused.py"]["sha256"]
+
+    (tmp_path / "pkg" / "reused.py").unlink()
+    _write(tmp_path / "pkg" / "reused.py", "def second_version():\n    return 14\n")
+
+    payload, info = _refresh(tmp_path)
+
+    entry = payload["files"]["pkg/reused.py"]
+    assert entry["sha256"] != first_sha
+    assert "second_version" in {item["name"] for item in entry["functions"]}
+    # Same path deleted and recreated: neither added nor pruned, exactly one
+    # changed file, and the content is the new one.
+    assert info.get("added_files", 0) == 0
+    assert info.get("pruned_files", 0) == 0
+    assert info["changed_files"] == 1
+    assert payload["file_count"] == len(payload["files"])
+
+
+def test_oversized_file_ceiling_defaults_to_five_megabytes(monkeypatch) -> None:
+    from ace_lite import indexer
+
+    monkeypatch.delenv("ACE_LITE_INDEX_MAX_FILE_BYTES", raising=False)
+    assert indexer.index_max_file_bytes() == 5 * 1024 * 1024
+    monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "0")
+    assert indexer.index_max_file_bytes() == 0
+    monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "not-a-number")
+    assert indexer.index_max_file_bytes() == 5 * 1024 * 1024
+
+
+def test_oversized_untracked_file_is_skipped_on_refresh(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "200")
+    _init_repo(tmp_path)
+    _refresh(tmp_path)
+
+    _write(tmp_path / "huge_generated.py", "def big():\n" + "# pad\n" * 200)
+
+    payload, info = _refresh(tmp_path)
+
+    assert "huge_generated.py" not in _indexed_files(payload)
+    assert payload["skipped_large_files"] == 1
+    assert payload["max_file_bytes"] == 200
+    # A file the ceiling refuses is not "added" -- it never reached the index.
+    assert info.get("added_files") is None
+    assert info["skipped_large_files"] == 1
+
+
+def test_oversized_file_is_skipped_on_full_build(tmp_path: Path, monkeypatch) -> None:
+    from ace_lite import indexer
+
+    monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "200")
+    _write(tmp_path / "small.py", "def small():\n    return 1\n")
+    _write(tmp_path / "huge_generated.py", "def big():\n" + "# pad\n" * 200)
+
+    payload = indexer.build_index(tmp_path, languages=["python"])
+
+    assert _indexed_files(payload) == {"small.py"}
+    assert payload["skipped_large_files"] == 1
+
+
+def test_cli_warns_about_skipped_oversized_files(tmp_path: Path, monkeypatch) -> None:
+    from click.testing import CliRunner
+
+    from ace_lite.cli import cli
+
+    monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "200")
+    _write(tmp_path / "small.py", "def small():\n    return 1\n")
+    _write(tmp_path / "huge_generated.py", "def big():\n" + "# pad\n" * 200)
+
+    result = CliRunner().invoke(cli, ["index", "--root", str(tmp_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "skipped 1 file(s) larger than 0 MB" in result.output
+
+
+def test_lowered_size_ceiling_evicts_already_indexed_file(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "0")
+    _init_repo(tmp_path)
+    body = "def big():\n" + "# pad\n" * 200
+    _write(tmp_path / "huge_generated.py", body)
+    payload, _info = _refresh(tmp_path)
+    assert "huge_generated.py" in _indexed_files(payload)
+
+    monkeypatch.setenv("ACE_LITE_INDEX_MAX_FILE_BYTES", "200")
+    payload, info = _refresh(tmp_path)
+
+    assert "huge_generated.py" not in _indexed_files(payload)
+    assert info["reason"] == "oversized_files_evicted"
+    assert info["pruned_files"] == 1
+    assert info["skipped_large_files"] == 1
