@@ -216,7 +216,30 @@ phase: bootstrap   # 或 steady
 | 阶段 | 分支 | run id | 结论行原文 | 退出码 |
 | --- | --- | --- | --- | --- |
 | bootstrap（PR #1） | `feat/ci-trigger-health` | 见 PR #1 描述 | `CI liveness: pull_request=... (informational, self run excluded)` + `CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED` | 5 |
-| steady 验证（新口径） | `ci-carrier-steady` | PENDING-EVIDENCE | PENDING-EVIDENCE | 0 |
+| steady 验证（新口径） | `ci-carrier-steady` | 52934620454（commit 5a7e1aa） | 见下方「steady 取证」 | 0 |
+
+### steady 取证（run 52934620454）
+
+`CI trigger health report`：
+
+```
+CI static: OK — triggers present: push (branches: main), pull_request, workflow_dispatch
+CI liveness: push=OK (informational, 不进退出码) — fork 仓不支持 push 触发；本仓策略 = 所有变更经 PR + ruleset 强制
+CI gate: 条件 1/2 main tree — OK：main tree b1ff592 == 最近合入 PR #1 head 29167d1 的 tree
+CI gate: 条件 2/2 pull_request — OK：合入 PR #1 head 29167d1 有 OK run 52928827180
+CI gate: OK — steady: main tree == 已验证 PR head tree，pull_request 有 OK 记录（push 仅 informational）
+```
+
+`CI trigger health verdict`：同一份 JSON 报 `"verdict": "ok"`、`"status": "ok"`，
+步骤退出码 0。
+
+`CI main tree verified` 与 `CI main tree verdict` 两行相同：
+
+```
+CI gate: OK — main tip cd8b150 与已验证 29167d1 同树/同提交
+```
+
+整条 run 结论 `success`（quality / test / docs-validate 全绿）。
 
 `phase: steady` 时退出码只由两条硬性条件决定：main tree 必须 == 最近一次合入 PR 的
 head tree（不成立 → 3，`check_main_tree_verified.py` 另外给出 `UNVERIFIED-MAIN` 6 /
