@@ -8,6 +8,17 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ### Changed
 
+- **Frozen `4e80ac2` tarball removed; rebuild is now a gate.** Removed
+  `artifacts/p1_recall_plan/freeze_4e80ac2/ace-lite-4e80ac2.tar.gz` (1.49 MB, a
+  plain `git archive` of `src tests pyproject.toml`) because it is
+  byte-reproducible. `scripts/rebuild_freeze_4e80ac2.sh --check` rebuilds it from
+  commit `4e80ac2` and compares sha256
+  `957ab32d24b10dc9f07fa280459123e554b8abcb42779850f50505ff12c4073d`, degrading to
+  per-entry plus normalized-tar content equivalence when a different zlib emits
+  other deflate bytes. It runs as the `freeze_rebuild` step of
+  `scripts/run_quality_gate.py` and as a step of the CI `test` job; the commit is
+  pinned by tag `freeze/p1-recall-4e80ac2`.
+
 - **Distribution channel retired PyPI publishing.** ACE-Lite now iterates
   as an independent Git-tag/source-checkout version stream. The
   `publish-pypi.yml` workflow was deleted, `get_update_status()` no longer

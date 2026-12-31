@@ -724,6 +724,10 @@ def _quality_commands(
     return [
         ("ruff", [python_exe, "-m", "ruff", "check", *RUFF_TARGETS]),
         (
+            "freeze_rebuild",
+            ["bash", "scripts/rebuild_freeze_4e80ac2.sh", "--check", "--root", "."],
+        ),
+        (
             "skills_lint",
             [python_exe, "-m", "pytest", "-q", "tests/unit/test_skills.py", "-k", "lint"],
         ),

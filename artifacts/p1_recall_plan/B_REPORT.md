@@ -182,7 +182,7 @@ B/基线：冷启动 **1.75x**，首次查询 **2.36x**，热查询 p50 **4.20x*
 | V09 `mcp_client.py` | 1 | 1 | 1 | 1 | 0.875 |
 | V11 `summaries.py` | 缺席 | 缺席 | 缺席 | 8 | 0.875 |
 
-冻结包：`artifacts/p1_recall_plan/freeze_4e80ac2/`，含 `ace-lite-4e80ac2.tar.gz`（`src/ tests/ pyproject.toml`）、`params.json`（索引 sha256/体积、24 池/96 选择窗/384 短名单、通道权重、字面量抽取上限）、`dev_metrics.json`（四组逐题 Top8）、`score_dev.py`（只从 Top8 复算名次/hit@k/MRR/噪声）、`baseline_literals_probe.py` 及结果、`FREEZE.md`、`MANIFEST.sha256`。包内文件与目录已设为只读；校验从仓库根执行 `sha256sum -c artifacts/p1_recall_plan/freeze_4e80ac2/MANIFEST.sha256`。
+冻结包：`artifacts/p1_recall_plan/freeze_4e80ac2/`，含 `params.json`（索引 sha256/体积、24 池/96 选择窗/384 短名单、通道权重、字面量抽取上限）、`dev_metrics.json`（四组逐题 Top8）、`score_dev.py`（只从 Top8 复算名次/hit@k/MRR/噪声）、`baseline_literals_probe.py` 及结果、`FREEZE.md`、`MANIFEST.sha256`。冻结源码快照不再以 tar.gz 入库：`src/ tests/ pyproject.toml` 由 `scripts/rebuild_freeze_4e80ac2.sh --check` 从 commit `4e80ac2` 逐字节重建并与 sha256 `957ab32d…4073d` 比对（详见 `FREEZE.md` 的 Rebuilding 一节）。包内文件校验从仓库根执行 `sha256sum -c artifacts/p1_recall_plan/freeze_4e80ac2/MANIFEST.sha256`。
 
 `baseline_literals_probe_result.json`：删除 897 个文件的 `literals` 字段后，9/9 题结果与保留字段时完全相同（0 mismatch），说明默认/基线路径不读该字段。
 

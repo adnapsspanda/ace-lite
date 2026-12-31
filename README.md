@@ -200,6 +200,17 @@ Release freeze bundle:
 python scripts/run_release_freeze_regression.py --matrix-config benchmark/matrix/repos.yaml --output-dir artifacts/release-freeze/latest --fail-on-thresholds
 ```
 
+Frozen P1 recall snapshot (commit `4e80ac2`) is not stored as a tarball; rebuild
+and verify it byte-for-byte from git history:
+
+```bash
+scripts/rebuild_freeze_4e80ac2.sh --check
+```
+
+See `artifacts/p1_recall_plan/freeze_4e80ac2/FREEZE.md` for the expected sha256
+(`957ab32d…4073d`), the zlib content-equivalence fallback, and the tag that keeps
+the commit reachable.
+
 ## Repository layout
 
 - `src/ace_lite/` runtime engine and CLI

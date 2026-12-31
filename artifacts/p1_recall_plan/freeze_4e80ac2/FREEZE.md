@@ -10,7 +10,6 @@ of the values below drifting after the fact.
 
 | Path | Purpose |
 | --- | --- |
-| `ace-lite-4e80ac2.tar.gz` | `git archive` of `src/ tests/ pyproject.toml` at commit `4e80ac2` |
 | `params.json` | Committed index build, truncation, content-channel and scorer parameters |
 | `dev_metrics.json` | Frozen per-case top-8 lists and metrics for baseline / pool96 / B1 / B |
 | `score_dev.py` | Scorer that recomputes rank, hit@k, MRR and noise from top-8 lists only |
@@ -18,8 +17,58 @@ of the values below drifting after the fact.
 | `baseline_literals_probe_result.json` | Recorded probe output (9/9 queries identical) |
 | `MANIFEST.sha256` | SHA-256 of every file above plus the frozen source files |
 
+`MANIFEST.sha256` also pins `scripts/rebuild_freeze_4e80ac2.sh`. Its `src/`
+entries record the bytes at `4e80ac2`, not at the current HEAD, so
+`sha256sum -c` reports them as changed once the branch moves on; check those
+lines against a checkout of `4e80ac2` instead.
+
 The package directory and its files are marked read-only (`chmod -R a-w`). If a
 verifier needs to change something, copy it out first; do not edit in place.
+
+The frozen source snapshot is no longer committed as a tarball. It is rebuilt on
+demand from git history; see "Rebuilding the frozen source archive" below.
+
+## Rebuilding the frozen source archive
+
+`ace-lite-4e80ac2.tar.gz` used to sit in this directory. It was a plain
+`git archive` of commit `4e80ac2` restricted to `src tests pyproject.toml`, so it
+is removed from the tree and rebuilt instead:
+
+```sh
+scripts/rebuild_freeze_4e80ac2.sh --check
+# or, explicitly, the command the script runs:
+git archive --format=tar.gz --prefix=ace-lite-4e80ac2/ \
+    4e80ac27e5e435bbcdba5659fa03876613a1a4c4 src tests pyproject.toml \
+  > ace-lite-4e80ac2.tar.gz
+sha256sum ace-lite-4e80ac2.tar.gz
+# 957ab32d24b10dc9f07fa280459123e554b8abcb42779850f50505ff12c4073d
+```
+
+Expected properties of a correct rebuild:
+
+- sha256 `957ab32d24b10dc9f07fa280459123e554b8abcb42779850f50505ff12c4073d`
+  (1,492,319 bytes; 918 tar entries, 880 files);
+- pax global header comment `4e80ac2...`, git's own commit stamp;
+- gzip at git's default level (6), no `export-ignore` rules involved.
+
+`scripts/rebuild_freeze_4e80ac2.sh --check` exits 0 only when the rebuilt bytes
+match that checksum. Exit 1 means the rebuild drifted; the script also runs as
+the `freeze_rebuild` step of `scripts/run_quality_gate.py` and as a step of the
+`test` job in `.github/workflows/ci.yml`.
+
+**zlib degradation rule.** gzip output depends on the zlib deflate
+implementation, so a different toolchain can produce different bytes from an
+identical payload. In that case the script prints the reason and falls back to
+content equivalence: per-entry sha256 of every file against the git tree at
+`4e80ac2`, plus a normalized tar hash
+(`tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu`)
+that must equal `ea2d88c66b68370955dfbbe692b83e47f9f858319b495c774ac176a5adddac43`.
+Byte equality is level 1; content equality is level 2; anything else fails.
+
+**Reachability requirement.** Rebuilding needs commit `4e80ac2` to stay
+reachable in the repository. Commit `4e80ac2` must remain reachable; if branch
+cleanup ever puts it at risk, pin it with the tag `freeze/p1-recall-4e80ac2`
+instead of trusting branch topology.
 
 ## Frozen commit and code
 
