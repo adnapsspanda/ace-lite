@@ -95,6 +95,7 @@ def _fake_gh(  # type: ignore[no-untyped-def]
     base_sha: str | None = MAIN_SHA,
     base_sha_returncode: int = 0,
     trees: dict[str, str] | None = None,
+    merged_prs: list[dict[str, Any]] | None = None,
 ) -> list[list[str]]:
     """Fake every external process, routing `actions/runs` by the event in the URL.
 
@@ -126,6 +127,20 @@ def _fake_gh(  # type: ignore[no-untyped-def]
             if not tree:
                 return subprocess.CompletedProcess(command, 1, "", f"no tree for {sha}")
             return subprocess.CompletedProcess(command, 0, f"{tree}\n", "")
+        if "pulls?state=closed" in text:
+            # steady's two conditions are anchored on the last merged PR, so the
+            # fake answers that lookup explicitly instead of leaving it to the
+            # generic payload below.
+            rows = merged_prs
+            if rows is None:
+                rows = [
+                    {
+                        "number": 1,
+                        "head": PR_HEAD_SHA,
+                        "merged_at": "2026-12-31T00:00:00Z",
+                    }
+                ]
+            return subprocess.CompletedProcess(command, 0, json.dumps(rows), "")
         if "actions/runs" in text and runs_by_event is not None:
             event = "push" if "event=push" in text else "pull_request"
             body = runs_by_event.get(event)
@@ -684,9 +699,9 @@ def test_steady_without_a_green_record_on_the_merged_pr_is_nonzero(
 ) -> None:
     """Condition 2: the most recently merged PR must carry an OK record.
 
-    main's tree is still the tree a green run verified (so condition 1 holds),
-    but the newest completed PR run is red — the PR channel has no OK record and
-    steady blocks.
+    main's tree equals the merged PR's head tree (so condition 1 holds), but that
+    head only ever ran to a red conclusion — the PR channel has no OK record and
+    steady blocks. Content landing is not the same fact as the channel seeing it.
     """
 
     module = _load_script_module()
@@ -717,15 +732,66 @@ def test_steady_without_a_green_record_on_the_merged_pr_is_nonzero(
                 ]
             ),
         },
-        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+        trees={MAIN_SHA: TREE_MAIN, PR_HEAD_SHA: TREE_OTHER, OTHER_SHA: TREE_MAIN},
+        merged_prs=[
+            {"number": 2, "head": OTHER_SHA, "merged_at": "2026-12-31T01:00:00Z"}
+        ],
     )
 
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
     assert "CI gate: 条件 1/2 main tree — OK" in out
     assert "CI gate: 条件 2/2 pull_request — FAILED" in out
-    assert "最近一次合入的 PR 没有 OK 记录" in out
+    assert "没有 OK 记录" in out
     assert module.CONCLUSION_STEADY_OK not in out
+
+
+def test_steady_ignores_a_red_run_on_the_open_pr_itself(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both conditions speak about the *merged* PR, never about this branch.
+
+    A red run on the open branch is this gate's own history; letting it vote is
+    how steady would turn permanently red by construction — the exact failure
+    mode the informational push line was introduced to end.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload([], total_count=0),
+            "pull_request": _payload(
+                [
+                    _run(
+                        event="pull_request",
+                        branch="ci-carrier-steady",
+                        conclusion="failure",
+                        run_id=900,
+                        sha="e" * 40,
+                    ),
+                    _run(
+                        event="pull_request",
+                        branch="feat/x",
+                        conclusion="success",
+                        run_id=202,
+                        sha=PR_HEAD_SHA,
+                        days_ago=1.0,
+                    ),
+                ]
+            ),
+        },
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+    )
+
+    assert _main(module, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "CI gate: 条件 1/2 main tree — OK" in out
+    assert "CI gate: 条件 2/2 pull_request — OK" in out
+    assert module.CONCLUSION_STEADY_OK in out
 
 
 def _informational_line(label: str) -> str:
@@ -894,7 +960,6 @@ def test_steady_still_waits_with_pending_for_an_in_flight_run(
 
     assert _main(module, tmp_path) == 0
     out = capsys.readouterr().out
-    assert "CI liveness: pull_request=PENDING" in out
     assert module.CONCLUSION_STEADY_PENDING in out
     # steady's push line is informational by design; bootstrap's is not here.
     assert "CI gate: BOOTSTRAP" not in out
@@ -1411,6 +1476,8 @@ def test_verdict_mode_no_longer_blocks_a_dead_push_channel_in_steady(
         monkeypatch,
         module,
         runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+        trees={MAIN_SHA: TREE_MAIN},
+        merged_prs=[{"number": 3, "head": MAIN_SHA, "merged_at": "2026-12-31T02:00:00Z"}],
     )
 
     assert _main(module, tmp_path, "--mode", "verdict") == 0

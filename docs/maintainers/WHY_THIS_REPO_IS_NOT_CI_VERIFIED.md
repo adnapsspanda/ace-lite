@@ -47,11 +47,11 @@
 | `CI liveness: push=DEAD — 最近 7 天 0 次 push run on main` | 7 天内没有 `event=push&branch=main` 的 run（bootstrap / 无载体决定时） | 3 |
 | `CI liveness: push=STALE — 最近 push run 为 <sha7>，main 为 <sha7>，main 最新提交未被 CI 验证` | 有 push run，但跑的不是 main 现在这个提交（bootstrap / 无载体决定时） | 3 |
 | `CI liveness: push=OK \| DEAD \| STALE (informational, 不进退出码) — fork 仓不支持 push 触发；本仓策略 = 所有变更经 PR + ruleset 强制` | **仅 steady**：push 通道照事实打印，并带上这句固定原因文案；不参与退出码 | 不影响 |
-| `CI gate: 条件 1/2 main tree — OK \| MISMATCH \| UNKNOWN：<detail>` | **仅 steady**硬性条件 ①：main tree == 某个绿 PR run 验证过的 head tree（main tip 本身就是绿 PR head 也算 OK） | 参与 |
-| `CI gate: 条件 2/2 pull_request — OK \| FAILED \| ...：<detail>` | **仅 steady**硬性条件 ②：pull_request 通道在最近一次合入的 PR 上有 OK 记录 | 参与 |
+| `CI gate: 条件 1/2 main tree — OK \| MISMATCH \| UNKNOWN：<detail>` | **仅 steady**硬性条件 ①：main tree == 最近一次合入的 PR 的 head tree（squash 合入时两者同树） | 参与 |
+| `CI gate: 条件 2/2 pull_request — OK \| FAILED \| UNKNOWN：<detail>` | **仅 steady**硬性条件 ②：那个合入的 PR 在 pull_request 通道上有 OK 记录；OK 时 detail 带 run id | 参与 |
 | `CI gate: OK — steady: main tree == 已验证 PR head tree，pull_request 有 OK 记录（push 仅 informational）` | steady 两条硬性条件都成立 | 0 |
 | `CI gate: FAIL — steady: <原因>` | steady 至少一条硬性条件不成立 | 3 |
-| `CI gate: PENDING — steady: 当前 head 的 PR run 仍在执行，等它结束再判定两条硬性条件` | steady 下当前 head 的 run 还没结束（在 CI 里就是这道检查自己）：等待，不算红 | 0 |
+| `CI gate: PENDING — steady: 当前 head 的 PR run 仍在执行，等它结束再判定两条硬性条件` | 最近合入 PR 的 run 还没结束：等待，不算红 | 0 |
 | `CI liveness: pull_request=OK \| DEAD \| FAILED \| STALE — ...` | PR 通道独立判定：最近一次 run 绿、无 run、最近一次红、PR head 已前进 | 0 / 3 |
 | `CI liveness: pull_request=PENDING — PR head <sha> 的 run <id> 仍在执行...` | 当前 head 的 run 还没结束（在 CI 里就是这道检查自己的 run）：既不算绿也不算红，不计入失败 | 0 |
 | `CI liveness: pull_request=OK \| FAILED \| NONE (informational, self run excluded)` | **仅 bootstrap**：PR 通道照查，但剔除 `$GITHUB_RUN_ID` 本次 run 与同 head 仍在执行的 run 后再判定；`NONE` = 剔除后没有可用 run。该行只供人看，不参与退出码（bootstrap 仍是 5） | 5 |
@@ -86,11 +86,19 @@ main 之后又前进了 20 个提交也照样绿——那不是验证，是记�
 arch 推翻了上一版「steady 下 push=DEAD 就是硬红」的口径。现在 steady 的硬性条件
 收敛为**两条，并且只有这两条能影响退出码**：
 
-1. **main tree == 已验证 PR head tree**（只认 `conclusion=success` 的 PR run；
-   main tip 本身就是某个绿 PR head 也算成立）。结论行
+1. **main tree == 最近一次合入的 PR 的 head tree**。结论行
    `CI gate: 条件 1/2 main tree — OK | MISMATCH | UNKNOWN：<detail>`。
-2. **pull_request 通道在最近一次合入的 PR 上有 OK 记录**。结论行
-   `CI gate: 条件 2/2 pull_request — OK | FAILED | ...：<detail>`。
+2. **那个 PR 在 pull_request 通道上有 OK 记录**（`conclusion=success` 的 run）。
+   结论行
+   `CI gate: 条件 2/2 pull_request — OK | FAILED | UNKNOWN：<detail>`，OK 时
+   detail 里带 run id，例如
+   `OK：合入 PR #1 head 29167d1 有 OK run 52928827180`。
+
+两条都锚在「最近合入的那个 PR」上，所以这道门**从不评判自己所在的开放 PR**：
+开放 PR 自己的 run 还在跑或刚红过，都不进退出码。这不是宽容，是必要——否则
+每个新 push 都是红，等于又造一条永久红。两条的分工也清楚：① 只证明**内容**落到
+了 main（squash 合入时 main tree == PR head tree），② 才证明 PR 通道**看见过**这
+份内容；只有 ① 成立时，一个手工推上去的 main tip 仍会红。
 
 **push 通道在 steady 下是 informational：不进退出码**，只打印一行固定文案
 
@@ -111,9 +119,8 @@ parent 是 `z2m2020/ace-lite`，探针已经证明同一份 YAML 在非 fork 仓
 > **删除 phase 文件不是退出 bootstrap 的方式，它是无决策，仍 exit 3。**
 > 同上，删除也不是「进入 steady」的方式：`phase` 只能显式改写值。
 
-PENDING 例外保持原样：steady 下当前 head 的 PR run 还在跑（在 CI 里就是这道检查
-自己的 run）时，结论行是 `CI gate: PENDING — steady: ...`，退出码 0——等它结束，
-既不算绿也不算红。
+PENDING 例外保持原样：最近合入 PR 的 run 还在跑时，结论行是
+`CI gate: PENDING — steady: ...`，退出码 0——等它结束，既不算绿也不算红。
 
 ## `phase` 与 bootstrap 生命周期（方案 B 硬版）
 
@@ -211,10 +218,11 @@ phase: bootstrap   # 或 steady
 | bootstrap（PR #1） | `feat/ci-trigger-health` | 见 PR #1 描述 | `CI liveness: pull_request=... (informational, self run excluded)` + `CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED` | 5 |
 | steady 验证（新口径） | `ci-carrier-steady` | PENDING-EVIDENCE | PENDING-EVIDENCE | 0 |
 
-`phase: steady` 时退出码只由两条硬性条件决定：main tree 必须 == 已验证（绿）PR head
-tree（不成立 → 3，`check_main_tree_verified.py` 另外给出 `UNVERIFIED-MAIN` 6 /
-`STALE` 3），pull_request 通道必须在最近一次合入的 PR 上有 OK 记录（不成立 → 3），
+`phase: steady` 时退出码只由两条硬性条件决定：main tree 必须 == 最近一次合入 PR 的
+head tree（不成立 → 3，`check_main_tree_verified.py` 另外给出 `UNVERIFIED-MAIN` 6 /
+`STALE` 3），那个合入的 PR 必须在 pull_request 通道上有 OK 记录（不成立 → 3），
 读不到 API 是 `UNKNOWN` 3。`push=DEAD` 在 steady 下只是一行 informational，不进退出码。
+两条锚的都是「已合入的 PR」，所以开放 PR 自己的 run 从不参与判定。
 任何机制都不得把未验证的 main tip 变成绿。
 
 > 历史遗留：`run-quality` 标签曾用来手工触发 quality job，现在代码里已不再引用，

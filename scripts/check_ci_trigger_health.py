@@ -188,6 +188,17 @@ CONCLUSION_STEADY_PENDING = (
 CONDITION_OK = "ok"
 CONDITION_MISMATCH = "mismatch"
 CONDITION_UNKNOWN = "unknown"
+CONDITION_FAILED = "failed"
+CONDITION_PENDING = "pending"
+
+# The last merged PR into main is the subject of both steady conditions, so the
+# lookup has to be explicit: inferring "a PR was merged" from main's tip alone is
+# the hole condition 2 exists to close.
+MERGED_PRS_ENDPOINT = (
+    "repos/{repo}/pulls?state=closed&base="
+    + MAIN_BRANCH
+    + "&sort=updated&direction=desc&per_page=20"
+)
 
 
 @dataclass(slots=True)
@@ -367,6 +378,10 @@ class LivenessResult:
     main_tree_status: str = ""
     main_tree_detail: str = ""
     pull_request_status: str = ""
+    # condition 2 speaks about the *merged* PR's own record, never about this
+    # branch's newest run: a gate must not answer about itself.
+    pull_request_condition_status: str = ""
+    pull_request_condition_detail: str = ""
 
     def channel(self, event: str) -> ChannelResult | None:
         for item in self.channels:
@@ -419,35 +434,34 @@ class LivenessResult:
         return CONCLUSION_PULL_REQUEST_INFO.format(status=label)
 
     def steady_conclusion_lines(self) -> list[str]:
-        """steady: push informational, then the two hard conditions that vote."""
+        """steady: push informational, then the two hard conditions that vote.
+
+        The branch's own pull_request channel line is deliberately *not* printed
+        here. Its newest run is this gate itself, so it would either say "still
+        running" about the run asking the question or blame the branch for a red
+        that the two conditions below already account for.
+        """
 
         push = self.push
         push_label = push.status.upper() if push is not None else "UNKNOWN"
         lines = [CONCLUSION_PUSH_INFORMATIONAL.format(status=push_label)]
-        pull = self.pull_request
-        if pull is not None:
-            lines.append(pull.conclusion_line(window_days=self.window_days))
-        else:
-            lines.append(f"CI liveness: {CHANNEL_PULL_REQUEST}=UNKNOWN — 无法访问 GitHub API")
-        if self.status == STATUS_OK and self.main_tree_status == STATUS_PENDING:
-            lines.append(CONCLUSION_STEADY_PENDING)
-            return lines
         lines.append(
             CONCLUSION_STEADY_CONDITION_MAIN_TREE.format(
                 status=self.main_tree_status.upper() or "UNKNOWN",
-                detail=self.main_tree_detail or "main tree 未与任何绿 PR head tree 比对",
+                detail=self.main_tree_detail
+                or "main tree 未与最近合入 PR 的 head tree 比对",
             )
         )
-        if self.pull_request_status == STATUS_OK:
-            pull_detail = pull.detail if pull is not None and pull.detail else "pull_request 通道判定"
-        else:
-            pull_detail = "最近一次合入的 PR 没有 OK 记录"
         lines.append(
             CONCLUSION_STEADY_CONDITION_PULL_REQUEST.format(
-                status=self.pull_request_status.upper() or "UNKNOWN",
-                detail=pull_detail,
+                status=self.pull_request_condition_status.upper() or "UNKNOWN",
+                detail=self.pull_request_condition_detail
+                or "最近合入的 PR 没有 OK 记录",
             )
         )
+        if CONDITION_PENDING in (self.main_tree_status, self.pull_request_condition_status):
+            lines.append(CONCLUSION_STEADY_PENDING)
+            return lines
         if self.ok:
             lines.append(CONCLUSION_STEADY_OK)
         else:
@@ -476,6 +490,8 @@ class LivenessResult:
             "main_tree_status": self.main_tree_status,
             "main_tree_detail": self.main_tree_detail,
             "pull_request_status": self.pull_request_status,
+            "pull_request_condition_status": self.pull_request_condition_status,
+            "pull_request_condition_detail": self.pull_request_condition_detail,
             "carrier_decision": self.carrier_decision.to_payload() if self.carrier_decision else None,
             "channels": [item.to_payload() for item in self.channels],
             "base_sha": push.base_sha if push is not None else "",
@@ -1392,51 +1408,117 @@ def _apply_bootstrap(
     result.detail = f"bootstrap not applicable (push={getattr(result.push, 'status', 'missing')}): {evidence}"
 
 
-def _main_tree_condition(
-    *, carrier: LivenessProvider, repo: str, root: Path | None
-) -> tuple[str, str]:
-    """steady condition 1: main's tree is a tree a *green* PR run verified.
+def _last_merged_pr(*, repo: str) -> tuple[str, str, str]:
+    """(head_sha, label, detail) of the most recently merged PR into main.
 
-    Returns ("ok"|"mismatch"|"unknown", detail). Only runs that concluded
-    `success` count — a red or cancelled head verifies nothing, and "success on
-    the same tree" is the squash case the main-tree check exists for.
+    An empty ``head_sha`` means "cannot read", and the caller must treat that as
+    unknown rather than as a pass: the whole point of condition 2 is that a merge
+    is established from the PR channel, not inferred from main's tip.
     """
 
-    main_sha, main_tree, detail = _main_tip_tree(root=root, carrier=carrier, repo=repo)
-    if not main_sha:
-        return CONDITION_UNKNOWN, detail or "cannot read main tip"
-    ok, payload, fetch_detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
-    if not ok or payload is None:
-        return CONDITION_UNKNOWN, fetch_detail or "cannot read pull_request runs"
-    raw = payload.get("workflow_runs")
-    runs = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
-    heads: list[str] = []
-    for run in runs:
-        if str(run.get("conclusion") or "").strip() != "success":
-            continue
-        sha = str(run.get("head_sha") or "").strip()
-        if sha and sha not in heads:
-            heads.append(sha)
-    if not heads:
-        return CONDITION_MISMATCH, "no pull_request run concluded success, so no verified head tree exists"
-    if main_sha in heads:
-        return CONDITION_OK, f"main tip {main_sha[:7]} 本身是一次绿 PR run 的 head"
-    if not main_tree:
-        return CONDITION_UNKNOWN, f"cannot read tree of main {main_sha[:7]}"
-    looked = 0
-    for sha in heads:
-        tree = _commit_tree(root=root, repo=repo, sha=sha)
-        if not tree:
-            continue
-        looked += 1
-        if tree == main_tree:
-            return CONDITION_OK, f"main tree {main_tree[:7]} == 绿 PR head {sha[:7]} 的 tree"
-    if not looked:
-        return CONDITION_UNKNOWN, "cannot read the tree of any green PR head"
-    return (
-        CONDITION_MISMATCH,
-        f"main tree {main_tree[:7]} 与 {looked} 个绿 PR head tree 都不同",
+    code, stdout, stderr = _exec(
+        [
+            "gh",
+            "api",
+            MERGED_PRS_ENDPOINT.format(repo=repo),
+            "--jq",
+            '[.[] | select(.merged_at != null)'
+            " | {number: .number, head: .head.sha, merged_at: .merged_at}]",
+        ]
     )
+    if code != 0:
+        return "", "", (stderr.strip() or "cannot list merged pull requests")
+    try:
+        rows = json.loads(stdout or "[]")
+    except json.JSONDecodeError:
+        return "", "", "cannot parse the merged pull request list"
+    if not isinstance(rows, list):
+        return "", "", "cannot parse the merged pull request list"
+    best: dict[str, Any] | None = None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        sha = str(row.get("head") or "").strip()
+        merged_at = _parse_created_at(row.get("merged_at"))
+        if not sha or merged_at is None:
+            continue
+        if best is None or merged_at > best["merged_at"]:
+            best = {"merged_at": merged_at, "head": sha, "number": row.get("number")}
+    if best is None:
+        return "", "", "main 还没有合入过任何 PR"
+    number = best["number"]
+    label = f"#{number} " if isinstance(number, int) else ""
+    return str(best["head"]), label, ""
+
+
+def _steady_conditions(
+    *, carrier: LivenessProvider, repo: str, root: Path | None
+) -> tuple[str, str, str, str]:
+    """The two hard conditions of `phase: steady` as (status, detail) pairs.
+
+    ① main tree == the tree of the most recently merged PR's head;
+    ② that same PR carries an OK record on the pull_request channel.
+
+    Both are anchored on the last *merged* PR, which is what keeps steady from
+    answering about itself: an open PR's own in-flight or red run never decides
+    the gate. A branch therefore cannot be red just because its run has not
+    finished, and cannot turn green while the merge that produced main was never
+    verified. Splitting content (①) from channel evidence (②) also keeps the
+    squash case honest: equal trees prove the content landed, only ② proves the
+    PR channel saw that content before it did.
+    """
+
+    main_sha, main_tree, main_detail = _main_tip_tree(root=root, carrier=carrier, repo=repo)
+    pr_head, pr_label, pr_lookup_detail = _last_merged_pr(repo=repo)
+    if not main_sha:
+        main_condition = (CONDITION_UNKNOWN, main_detail or "cannot read main tip")
+    elif not pr_head:
+        main_condition = (CONDITION_UNKNOWN, pr_lookup_detail)
+    else:
+        merged_tree = _commit_tree(root=root, repo=repo, sha=pr_head)
+        if not merged_tree:
+            main_condition = (
+                CONDITION_UNKNOWN,
+                f"cannot read the tree of 合入 PR {pr_label}head {pr_head[:7]}",
+            )
+        elif merged_tree == main_tree:
+            main_condition = (
+                CONDITION_OK,
+                f"main tree {main_tree[:7]} == 最近合入 PR {pr_label}head {pr_head[:7]} 的 tree",
+            )
+        else:
+            main_condition = (
+                CONDITION_MISMATCH,
+                f"main tree {main_tree[:7]} != 最近合入 PR {pr_label}head {pr_head[:7]} "
+                f"的 tree {merged_tree[:7]}",
+            )
+
+    ok, payload, runs_detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
+    if not pr_head:
+        pull_condition = (CONDITION_UNKNOWN, pr_lookup_detail)
+    elif not ok or payload is None:
+        pull_condition = (CONDITION_UNKNOWN, runs_detail or "cannot read pull_request runs")
+    else:
+        raw = payload.get("workflow_runs")
+        runs = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+        ours = [item for item in runs if str(item.get("head_sha") or "").strip() == pr_head]
+        green = [item for item in ours if str(item.get("conclusion") or "").strip() == "success"]
+        if green:
+            pull_condition = (
+                CONDITION_OK,
+                f"合入 PR {pr_label}head {pr_head[:7]} 有 OK run {green[0].get('id')}",
+            )
+        elif any(_still_executing(item) for item in ours):
+            pull_condition = (
+                CONDITION_PENDING,
+                f"合入 PR {pr_label}head {pr_head[:7]} 的 run 仍在执行",
+            )
+        else:
+            pull_condition = (
+                CONDITION_FAILED,
+                f"最近一次合入的 PR {pr_label}head {pr_head[:7]} 没有 OK 记录",
+            )
+    return (*main_condition, *pull_condition)
 
 
 def _apply_steady(
@@ -1463,30 +1545,28 @@ def _apply_steady(
     result.phase = decision.phase if decision is not None else PHASE_STEADY
     result.push_informational = True
     pull = result.pull_request
-    pull_status = pull.status if pull is not None else STATUS_DEAD
-    result.pull_request_status = pull_status
-    if pull is not None and pull.status == STATUS_PENDING:
-        # A run for this head is still executing. Inside CI that run *is* this
-        # gate, so waiting must not read as red — and condition 1 cannot be
-        # settled before the run it is waiting on finishes.
+    result.pull_request_status = pull.status if pull is not None else STATUS_DEAD
+    main_status, main_detail, pull_status, pull_detail = _steady_conditions(
+        carrier=carrier, repo=repo, root=root
+    )
+    result.main_tree_status = main_status
+    result.main_tree_detail = main_detail
+    result.pull_request_condition_status = pull_status
+    result.pull_request_condition_detail = pull_detail
+    if CONDITION_PENDING in (main_status, pull_status):
+        # The run that would settle a condition is still executing — inside CI
+        # that run is often this gate itself, so waiting must never read as red.
         result.status = STATUS_OK
         result.ok = True
-        result.main_tree_status = STATUS_PENDING
-        result.main_tree_detail = "pull_request run for the current head is still executing"
-        result.detail = f"steady: pull_request=PENDING, push={getattr(result.push, 'status', 'missing')} (informational)"
+        result.detail = f"steady: 等合入 PR 的 run 结束再判定 — {pull_detail or main_detail}"
         return
-    condition, evidence = _main_tree_condition(carrier=carrier, repo=repo, root=root)
-    result.main_tree_status = condition
-    result.main_tree_detail = evidence
     failures: list[str] = []
-    if condition != CONDITION_OK:
-        failures.append(f"条件 1/2 main tree={condition.upper()}（{evidence}）")
-    if pull_status != STATUS_OK:
-        failures.append(
-            f"条件 2/2 pull_request={pull_status.upper()}（最近一次合入的 PR 没有 OK 记录）"
-        )
+    if main_status != CONDITION_OK:
+        failures.append(f"条件 1/2 main tree={main_status.upper()}（{main_detail}）")
+    if pull_status != CONDITION_OK:
+        failures.append(f"条件 2/2 pull_request={pull_status.upper()}（{pull_detail}）")
     if failures:
-        unknown = condition == CONDITION_UNKNOWN or pull_status == STATUS_UNKNOWN
+        unknown = CONDITION_UNKNOWN in (main_status, pull_status)
         result.status = STATUS_UNKNOWN if unknown else STATUS_DEAD
         result.ok = False
         result.detail = "steady 硬性条件未满足： " + "；".join(failures)
@@ -1494,7 +1574,7 @@ def _apply_steady(
     result.status = STATUS_OK
     result.ok = True
     result.detail = (
-        f"steady: 条件 1/2 main tree OK（{evidence}），条件 2/2 pull_request=OK，"
+        f"steady: 条件 1/2 main tree OK（{main_detail}），条件 2/2 pull_request OK（{pull_detail}），"
         f"push={getattr(result.push, 'status', 'missing')} (informational)"
     )
 
