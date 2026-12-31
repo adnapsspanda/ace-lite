@@ -119,6 +119,27 @@ phase: bootstrap   # 或 steady
 结束，并且必须在**同一个 PR** 里把 `phase` 改成 `steady`。忘了改也没关系——代码
 的自校验会让它自己失效（exit 3），不需要任何人记得翻开关。
 
+### 何时把 `phase` 改回 `steady`（owner 已批准的合并路径）
+
+1. **现在是 bootstrap 的原因**：main 的 tip 从未被任何 `pull_request` run 验证过，
+   `push` 通道 7 天内 0 次 run——声明在、机制死。阻断照常执行的话，任何 PR 都过不了
+   自己的质量门，也就永远没有第一条被验证的 PR。bootstrap 只关阻断、不关检查：
+   push=DEAD 与 main-tree=UNVERIFIED 仍逐行打印，结论进 Not Verified 桶。
+2. **改回的条件**：第一条在 bootstrap 下跑完的 PR 被 owner 批准合并时，该 PR **必须**
+   在**同一个提交**里把 `.github/ci-carrier.yml` 的 `phase` 从 `bootstrap` 改成
+   `steady`。不允许「先合了再说」——合并提交里仍写着 `bootstrap`，代码的自校验
+   （main 已承载被验证过的 tree）会让后续每个 PR 都退出 3。
+3. **改回后立刻验**：提交 `phase: steady` 的那个 PR 的 run 必须证明 steady 口径成立：
+   `push=DEAD` 硬红 3、`UNVERIFIED-MAIN` 6、`STALE` 3 三者之一，而不是 0 或 5。
+   这一步的 run id 与本文件第一次 bootstrap run 的 id 一起留档在下面的表格里。
+
+### 留档：门禁自身的两次 run
+
+| 阶段 | 分支 | run id | 结论行原文 | 退出码 |
+| --- | --- | --- | --- | --- |
+| bootstrap（PR #1） | `feat/ci-trigger-health` | 见 PR #1 描述 | `CI liveness: pull_request=... (informational, self run excluded)` + `CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED` | 5 |
+| steady 验证 | `ci-carrier-steady` | 见该 PR 描述 | `CI liveness: push=DEAD — 最近 7 天 0 次 push run on main` | 3 |
+
 `phase: steady` 时：`push=DEAD` 硬红 3，`UNVERIFIED-MAIN` 6，`STALE` 3，
 `UNKNOWN` 3。任何机制都不得把未验证的 main tip 变成绿。
 
