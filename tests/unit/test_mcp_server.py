@@ -120,7 +120,26 @@ def _minimal_retrieval_plan() -> dict[str, object]:
     }
 
 
-def test_mcp_service_health_reports_defaults(tmp_path: Path) -> None:
+def test_mcp_service_health_reports_defaults(tmp_path: Path, monkeypatch) -> None:
+    # 1. This test describes MCP health *config defaults*, not the install consistency
+    #    of the running process.
+    # 2. When the editable install root differs from the current checkout, stdio
+    #    status "warning" is the established 0.3.91 behaviour, so get_version_info is
+    #    pinned here to installed_package / drifted=False / reason_code=ok.
+    # 3. The drifted -> warning branch is covered by
+    #    tests/unit/test_mcp_service_health.py:331-370
+    #    (test_build_health_payload_marks_runtime_source_root_mismatch_for_restart);
+    #    do not re-assert it here.
+    monkeypatch.setattr(
+        mcp_service_module,
+        "get_version_info",
+        lambda: {
+            "dist_name": "ace-lite-engine",
+            "drifted": False,
+            "reason_code": "ok",
+            "install_mode": "installed_package",
+        },
+    )
     service = _make_service(tmp_path)
 
     payload = service.health()
