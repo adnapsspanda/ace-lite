@@ -120,7 +120,21 @@ def _minimal_retrieval_plan() -> dict[str, object]:
     }
 
 
-def test_mcp_service_health_reports_defaults(tmp_path: Path) -> None:
+def test_mcp_service_health_reports_defaults(tmp_path: Path, monkeypatch) -> None:
+    # health() also reports the install state of the *live* process. Pin it so the
+    # assertions below describe config defaults only: an editable install rooted at
+    # a different checkout legitimately yields stdio status "warning"
+    # (runtime_source_root_mismatch), independent of the defaults under test.
+    monkeypatch.setattr(
+        mcp_service_module,
+        "get_version_info",
+        lambda: {
+            "dist_name": "ace-lite-engine",
+            "drifted": False,
+            "reason_code": "ok",
+            "install_mode": "installed_package",
+        },
+    )
     service = _make_service(tmp_path)
 
     payload = service.health()
