@@ -9,12 +9,17 @@ runbooks.
 - `docs/guides/GETTING_STARTED.md`
 - `docs/guides/LOCAL_DEVELOPMENT.md`
 - `docs/guides/MCP_SETUP.md`
+- `docs/guides/TROUBLESHOOTING.md`
+- `docs/guides/BENCHMARK.md`
 - `docs/design/ARCHITECTURE_OVERVIEW.md`
 - `docs/design/ORCHESTRATOR_SEAM_DESIGN.md`
 - `docs/maintainers/README.md`
 - `docs/maintainers/SYSTEM_MAP.md`
 - `docs/reference/ACEIGNORE_COOKBOOK.md`
 - `docs/reference/DOC_CLAIMS_POLICY.md`
+- `docs/reference/PLATFORM_SUPPORT.md`
+- `docs/reference/PRIVACY_AND_SECURITY.md`
+- `docs/reference/TOKEN_ACCOUNTING.md`
 
 ## Layout
 

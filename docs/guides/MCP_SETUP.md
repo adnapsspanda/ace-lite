@@ -33,16 +33,35 @@ If your client supports JSON-based MCP server registration, the shape typically 
 {
   "mcpServers": {
     "ace-lite": {
-      "command": "python",
-      "args": ["-m", "ace_lite.mcp_server", "--transport", "stdio", "--root", ".", "--skills-dir", "skills"]
+      "command": "/absolute/path/to/ace-lite/.venv/bin/python",
+      "args": [
+        "-m", "ace_lite.mcp_server",
+        "--transport", "stdio",
+        "--root", "/absolute/path/to/ace-lite",
+        "--skills-dir", "/absolute/path/to/ace-lite/skills"
+      ]
     }
   }
 }
 ```
 
+This shape was verified on 2026-12-31 with a real stdio client: the server
+reported `ACE-Lite MCP Server 1.30.0`, exposed 22 tools, and the `ace_health`
+tool was present (`has_ace_health True`). The `1.30.0` is the serverInfo/SDK
+version, not the package version
+(check `ace-lite --version`; the package was 0.4.0).
+
 Notes:
-- Prefer absolute paths when the client does not run from your repo root.
-- If you installed ACE-Lite as a package, you can use `ace-lite-mcp` as the command instead of `python -m ...`.
+- Use absolute paths. The client may start the server from a different working
+  directory, so `--root .` and `--skills-dir skills` can resolve somewhere else.
+- Point `command` at the virtual environment's Python
+  (`.venv/bin/python` on Linux/macOS, `.venv\Scripts\python.exe` on Windows).
+  A bare `python` resolves to whichever interpreter the client inherits.
+- If the venv's `bin`/`Scripts` directory is on the client's PATH, you can use
+  `ace-lite-mcp` as the command instead of the interpreter plus `-m`.
+- If the client cannot connect, run `ace-lite-mcp --self-test` with the same
+  interpreter first. See
+  [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md#3-the-mcp-client-cannot-connect).
 
 ## Codex CLI quick registration
 

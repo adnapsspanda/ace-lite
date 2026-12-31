@@ -25,10 +25,9 @@ independently verified.
 - "Check the run's `event` field (Actions tab or `gh run list`) before claiming a
   workflow is alive or dead."
 
-If you need the detailed evidence and the command-level checks, see
-`docs/maintainers/WHY_THIS_REPO_IS_NOT_CI_VERIFIED.md` when that file exists on
-your branch. That document is the source of truth; this page only restates its
-conclusion. Do not invent a different CI story.
+The detailed evidence and the per-event gate rules belong in the maintainers'
+CI trigger notes; this page only restates the public rule. Do not invent a
+different CI story.
 
 ## Retrieval quality and benchmarks
 
@@ -51,6 +50,24 @@ leaderboard.
 - "Retrieval is heuristic and can miss or over-include chunks; verify before
   editing."
 
+## Badges
+
+Do not add a CI status badge to this README. A workflow badge is normally read
+as "the default branch is green and protected," but on this fork the
+`push`-triggered workflow does not run. Even when the badge is green from a
+`pull_request` run, it does not mean every commit on `main` was checked. That is
+the same misreading this policy exists to prevent.
+
+If a badge is added, restrict it to a version or license badge:
+
+- A version badge must match `pyproject.toml` and `ace-lite --version`; update it
+  with the release, or do not add it.
+- A license badge must match the repository's actual license file.
+- Do not add "build passing", "CI", "tests", coverage, or download badges. They
+  imply a verification or distribution channel this fork does not provide.
+
+The absence of a CI badge is intentional, not an oversight.
+
 ## Versions and stability
 
 - Do not claim a version that differs from `pyproject.toml` or
@@ -65,6 +82,7 @@ leaderboard.
 | --- | --- |
 | `main` is CI-protected | Changes merged to `main` were verified on their PRs |
 | All CI triggers are broken | `pull_request` works; `push` does not run on this fork |
+| A green CI badge means `main` is safe | A PR-run badge does not cover pushes; omit the CI badge |
 | `plan-quick` is the full planner | `plan-quick` is a shortlist; use `plan` for a source plan |
 | Benchmarks prove we are best | Benchmarks are internal regression signals |
 | Memory is on by default | Memory is opt-in and defaults to `none` |

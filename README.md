@@ -56,6 +56,10 @@ See [`examples/minimal/README.md`](examples/minimal/README.md).
 | Follow a longer CLI walkthrough | [`docs/guides/GETTING_STARTED.md`](docs/guides/GETTING_STARTED.md) |
 | Configure an MCP client | [`docs/guides/MCP_SETUP.md`](docs/guides/MCP_SETUP.md) and the snippet below |
 | Run one minimal end-to-end case | [`examples/minimal/README.md`](examples/minimal/README.md) |
+| Fix an install, index, MCP, or skills-dir failure | [`docs/guides/TROUBLESHOOTING.md`](docs/guides/TROUBLESHOOTING.md) |
+| Run the benchmark or count token savings | [`docs/guides/BENCHMARK.md`](docs/guides/BENCHMARK.md) and [`docs/reference/TOKEN_ACCOUNTING.md`](docs/reference/TOKEN_ACCOUNTING.md) |
+| Check platform support and Windows caveats | [`docs/reference/PLATFORM_SUPPORT.md`](docs/reference/PLATFORM_SUPPORT.md) |
+| Understand index, memory, and MCP data exposure | [`docs/reference/PRIVACY_AND_SECURITY.md`](docs/reference/PRIVACY_AND_SECURITY.md) |
 | Work on the engine itself | [`docs/guides/LOCAL_DEVELOPMENT.md`](docs/guides/LOCAL_DEVELOPMENT.md) |
 | Cut a release or maintain the repo | [`docs/maintainers/README.md`](docs/maintainers/README.md) |
 | Check claims we must not make | [`docs/reference/DOC_CLAIMS_POLICY.md`](docs/reference/DOC_CLAIMS_POLICY.md) |
@@ -67,6 +71,11 @@ See [`examples/minimal/README.md`](examples/minimal/README.md).
 - **CI on this fork.** `pull_request` workflows run, so every change merged into `main` was verified on its PR. The `push`-triggered workflows declared in `.github/workflows/ci.yml` do not run on this fork, so do not describe `main` as "protected by GitHub CI" or as "CI-verified on every push". The exact wording rules are in [`docs/reference/DOC_CLAIMS_POLICY.md`](docs/reference/DOC_CLAIMS_POLICY.md).
 - **Retrieval caveats.** `plan-quick` returns a shortlist, not a full source plan; on ambiguous queries the evidence list can contain plausible-but-irrelevant chunks; C/C++ symbol extraction is best-effort. Benchmark scores are regression signals for this project, not a public leaderboard.
 - **Known limitations** are listed at the end of this file.
+
+There is deliberately no CI badge on this README. A green workflow badge is
+normally read as "the default branch is protected and every push is checked,"
+which is not true on this fork. Badge wording rules are in
+[`docs/reference/DOC_CLAIMS_POLICY.md`](docs/reference/DOC_CLAIMS_POLICY.md).
 
 ## Core capabilities
 

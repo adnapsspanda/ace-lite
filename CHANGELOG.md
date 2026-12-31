@@ -76,6 +76,28 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   16-language list (not a five-language "fast" profile), dual-channel memory is
   no longer described as enabled by default, and semantic/embedding rerank is
   marked opt-in.
+- Added a first-mile troubleshooting guide covering install failures, empty
+  indexes, MCP connection failures, and `--skills-dir` resolution. Each section
+  records the diagnostic command and the output it produces. The guide also
+  documents an observed CLI inconsistency: `skills catalog` resolves a relative
+  `--skills-dir` under `--root`, while `plan` resolves it under the process
+  working directory; absolute paths avoid the difference.
+- Added a measured token-accounting note (selected chunks vs whole selected
+  files vs all Python under `src/ace_lite`), with the counting script and
+  tokenizer stated. It is presented as one local measurement, not a benchmark.
+- Replaced the empty benchmark guide with a methodology page: reproducible
+  commands, the "internal regression signal, not a leaderboard" rule, and only
+  figures already recorded in `docs/releases/v0.4.0.md` with dates.
+- Added platform-support and privacy/security references. The platform matrix
+  marks only WSL2 as verified and leaves native Linux, macOS, and Windows as
+  unverified; the privacy page describes what the index, docs cache, and notes
+  store.
+- Made the generic MCP registration example use absolute interpreter, `--root`,
+  and `--skills-dir` paths, and recorded the verified stdio handshake.
+- Extended the claims policy with a badge rule: no CI badge on this fork, and
+  only version or license badges if a badge is added. Corrected the compatibility
+  matrix so Markdown, Bash, and PowerShell are listed in the default language
+  profile.
 
 ### Changed
 
