@@ -17,7 +17,8 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   per-entry plus normalized-tar content equivalence when a different zlib emits
   other deflate bytes. It runs as the `freeze_rebuild` step of
   `scripts/run_quality_gate.py` and as a step of the CI `test` job; the commit is
-  pinned by tag `freeze/p1-recall-4e80ac2`.
+  pinned by tag `freeze/p1-recall-4e80ac2`, and `--fetch` lets a depth-1 CI
+  checkout fetch it instead of failing.
 
 - **Distribution channel retired PyPI publishing.** ACE-Lite now iterates
   as an independent Git-tag/source-checkout version stream. The

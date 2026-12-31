@@ -207,6 +207,9 @@ and verify it byte-for-byte from git history:
 scripts/rebuild_freeze_4e80ac2.sh --check
 ```
 
+Add `--fetch` in a shallow clone: it fetches tag `freeze/p1-recall-4e80ac2` when
+commit `4e80ac2` is missing from the local object store.
+
 See `artifacts/p1_recall_plan/freeze_4e80ac2/FREEZE.md` for the expected sha256
 (`957ab32d…4073d`), the zlib content-equivalence fallback, and the tag that keeps
 the commit reachable.

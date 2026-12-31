@@ -45,7 +45,7 @@ jobs:
       # and fail when the pinned sha256 (or, across zlib versions, the payload)
       # drifts. See artifacts/p1_recall_plan/freeze_4e80ac2/FREEZE.md.
       - name: Frozen archive rebuild check
-        run: bash scripts/rebuild_freeze_4e80ac2.sh --check --root .
+        run: bash scripts/rebuild_freeze_4e80ac2.sh --check --root . --fetch
 
       # Chinese retrieval benchmark gate: the frozen English benchmark holds no
       # Chinese query, so this is the only place a Chinese-side regression

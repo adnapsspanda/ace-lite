@@ -56,6 +56,15 @@ match that checksum. Exit 1 means the rebuild drifted; the script also runs as
 the `freeze_rebuild` step of `scripts/run_quality_gate.py` and as a step of the
 `test` job in `.github/workflows/ci.yml`.
 
+**Shallow clones.** The check needs commit `4e80ac2` in the local object store.
+A default CI checkout (depth 1) does not have it, so the script accepts
+`--fetch`, which fetches tag `freeze/p1-recall-4e80ac2` from `origin` when the
+commit is missing; the gate and the `test` job pass `--fetch`. Without it the
+script exits 1 with the exact `git fetch origin tag freeze/p1-recall-4e80ac2`
+hint. In a raw shallow clone `tests/e2e/test_rebuild_freeze_archive_script.py`
+skips its positive case for the same reason, leaving the CI/release gate as the
+authority.
+
 **zlib degradation rule.** gzip output depends on the zlib deflate
 implementation, so a different toolchain can produce different bytes from an
 identical payload. In that case the script prints the reason and falls back to

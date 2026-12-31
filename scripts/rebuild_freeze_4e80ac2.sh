@@ -8,11 +8,14 @@
 # artifacts/p1_recall_plan/freeze_4e80ac2/FREEZE.md.
 #
 # Usage:
-#   scripts/rebuild_freeze_4e80ac2.sh [--check] [--root DIR] [--out-dir DIR] [--keep]
+#   scripts/rebuild_freeze_4e80ac2.sh [--check] [--root DIR] [--out-dir DIR]
+#                                     [--fetch] [--keep]
 #
 #   --check        Rebuild and verify (default mode).
 #   --root DIR     Repository root. Defaults to the parent of this script.
 #   --out-dir DIR  Where the rebuilt archive is written. Defaults to a temp dir.
+#   --fetch        If the pinned commit is missing (e.g. a shallow/filtered CI
+#                  clone), fetch tag freeze/p1-recall-4e80ac2 from origin first.
 #   --keep         Keep the default temp dir and print its path.
 #   -h, --help     Show this help.
 #
@@ -37,13 +40,14 @@ EXPECTED_FILES=880
 SOURCE_TAG="freeze/p1-recall-4e80ac2"
 
 usage() {
-  sed -n '10,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '10,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR=""
 KEEP=0
+FETCH=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -52,6 +56,7 @@ while [ "$#" -gt 0 ]; do
     --root=*) ROOT="${1#*=}"; shift ;;
     --out-dir) OUT_DIR="${2:-}"; shift 2 ;;
     --out-dir=*) OUT_DIR="${1#*=}"; shift ;;
+    --fetch) FETCH=1; shift ;;
     --keep) KEEP=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *)
@@ -91,9 +96,18 @@ echo "pathspec: ${PATHS[*]}"
 echo "prefix:   $PREFIX"
 echo "git:      $(git -C "$ROOT" --version)"
 
+if ! git -C "$ROOT" cat-file -e "${COMMIT}^{commit}" 2>/dev/null && [ "$FETCH" -eq 1 ]; then
+  echo "commit $COMMIT is missing; fetching tag $SOURCE_TAG from origin"
+  git -C "$ROOT" fetch --no-tags origin "+refs/tags/${SOURCE_TAG}:refs/tags/${SOURCE_TAG}" >/dev/null 2>&1 ||
+    git -C "$ROOT" fetch --no-tags origin "$COMMIT" >/dev/null 2>&1 ||
+    true
+fi
+
 if ! git -C "$ROOT" cat-file -e "${COMMIT}^{commit}" 2>/dev/null; then
   echo "FATAL: commit $COMMIT is not present in $ROOT" >&2
   echo "       The freeze depends on this commit staying reachable; it is pinned by tag $SOURCE_TAG." >&2
+  echo "       Fetch it with: git -C \"$ROOT\" fetch origin tag $SOURCE_TAG" >&2
+  echo "       Shallow CI clones can pass --fetch to let this script do that." >&2
   exit 1
 fi
 
