@@ -36,6 +36,12 @@ HOTSPOT_CHECK_NAMES = ("ruff_hotspots", "mypy_hotspots")
 # as a pass: the step is recorded as skipped with its SKIPPED: line in the summary.
 SKIP_EXIT_CODE = 3
 
+# CI trigger health is its own step, always on. It reports two layers and one
+# verdict; exit code 3 there means "liveness not green" (DEAD or UNKNOWN), so
+# its status comes from the --json payload, never from the exit code alone.
+CI_TRIGGER_HEALTH_STEP = "ci_trigger_health"
+CI_TRIGGER_HEALTH_SCRIPT = "scripts/check_ci_trigger_health.py"
+
 MYPY_HOTSPOT_COMPANION_TARGETS = {
     "src/ace_lite/orchestrator.py": (
         "src/ace_lite/orchestrator_runtime_support_types.py",
@@ -559,6 +565,11 @@ def _skipped_check_count(summary: dict[str, Any]) -> int:
     return len(skipped) if isinstance(skipped, list) else 0
 
 
+def _not_verified_check_count(summary: dict[str, Any]) -> int:
+    not_verified = summary.get("not_verified_checks")
+    return len(not_verified) if isinstance(not_verified, list) else 0
+
+
 def _build_markdown(summary: dict[str, Any]) -> str:
     commands = summary.get("commands")
     command_rows = commands if isinstance(commands, list) else []
@@ -576,6 +587,7 @@ def _build_markdown(summary: dict[str, Any]) -> str:
         f"- Generated: {summary.get('generated_at', '')}",
         f"- Passed: {bool(summary.get('passed', False))}",
         f"- Skipped checks: {_skipped_check_count(summary)}",
+        f"- Not verified checks: {_not_verified_check_count(summary)}",
         f"- Fail on new vulnerabilities: {bool(summary.get('fail_on_new_vulns', False))}",
         "",
         "## Commands",
@@ -595,7 +607,9 @@ def _build_markdown(summary: dict[str, Any]) -> str:
         lines.append(
             "| {name} | {passed} | {code} | {elapsed:.2f} |".format(
                 name=str(row.get("name") or ""),
-                passed={"passed": "PASS", "skipped": "SKIP"}.get(status, "FAIL"),
+                passed={"passed": "PASS", "skipped": "SKIP", "unverified": "UNVERIFIED"}.get(
+                    status, "FAIL"
+                ),
                 code=int(row.get("returncode", 0) or 0),
                 elapsed=float(row.get("elapsed_ms", 0.0) or 0.0),
             )
@@ -607,6 +621,23 @@ def _build_markdown(summary: dict[str, Any]) -> str:
                 "- {name}: {reason}".format(
                     name=str(row.get("name") or ""),
                     reason=str(row.get("skip_reason") or "SKIPPED: no reason reported"),
+                )
+            )
+        lines.append("")
+    not_verified = summary.get("not_verified_checks")
+    not_verified_rows = not_verified if isinstance(not_verified, list) else []
+    if not_verified_rows:
+        # "Not verified" is not "failed": the check could not reach its source of
+        # truth (e.g. GitHub API offline). It is counted separately so a red gate
+        # and an unverified remote never share a number.
+        lines.extend(["", "### Not Verified Checks", ""])
+        for row in not_verified_rows:
+            if not isinstance(row, dict):
+                continue
+            lines.append(
+                "- {name}: {reason}".format(
+                    name=str(row.get("name") or ""),
+                    reason=str(row.get("reason") or "UNVERIFIED: no reason reported"),
                 )
             )
         lines.append("")
@@ -772,6 +803,10 @@ def _quality_commands(
         freeze_command.append("--allow-skip-missing-commit")
     return [
         ("ruff", [python_exe, "-m", "ruff", "check", *RUFF_TARGETS]),
+        (
+            CI_TRIGGER_HEALTH_STEP,
+            [python_exe, CI_TRIGGER_HEALTH_SCRIPT, "--root", ".", "--json"],
+        ),
         ("freeze_rebuild", freeze_command),
         (
             "skills_lint",
@@ -831,6 +866,56 @@ def _quality_hotspot_commands(
     ]
 
 
+def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
+    """Map the CI trigger health payload to a gate row.
+
+    Three outcomes, deliberately distinct: passed, failed (static layer red or
+    liveness DEAD) and unverified (liveness UNKNOWN — no API access). Only the
+    first counts as a pass, and unverified is surfaced as such instead of being
+    either silently green or blurred into a test failure.
+    """
+
+    payload = _extract_json_payload(result.stdout)
+    static_raw = payload.get("static")
+    static_section = static_raw if isinstance(static_raw, dict) else {}
+    liveness_raw = payload.get("liveness")
+    liveness_section = liveness_raw if isinstance(liveness_raw, dict) else {}
+    verdict = str(payload.get("verdict") or "").strip()
+    liveness_status = str(liveness_section.get("status") or "").strip()
+
+    if not verdict:
+        status = "failed"
+    elif verdict == "ok" and result.returncode == 0:
+        status = "passed"
+    elif liveness_status == "unknown":
+        status = "unverified"
+    else:
+        status = "failed"
+
+    record: dict[str, Any] = {
+        "name": result.name,
+        "command": result.command,
+        "returncode": result.returncode,
+        "elapsed_ms": result.elapsed_ms,
+        "passed": status == "passed",
+        "status": status,
+        "ci_trigger_health": {
+            "verdict": verdict,
+            "static_ok": bool(static_section.get("ok", False)),
+            "static_missing": static_section.get("missing") or [],
+            "liveness_ok": bool(liveness_section.get("ok", False)),
+            "liveness_status": liveness_status,
+            "push_runs_7d": liveness_section.get("push_runs_7d"),
+        },
+    }
+    if status == "unverified":
+        conclusion = str(liveness_section.get("conclusion") or "").strip()
+        record["not_verified_reason"] = conclusion or (
+            "UNVERIFIED: CI liveness UNKNOWN — 无法访问 GitHub API"
+        )
+    return record
+
+
 def run_quality_gate(
     *,
     root: Path,
@@ -856,6 +941,7 @@ def run_quality_gate(
 
     command_summaries: list[dict[str, Any]] = []
     skipped_check_names: list[str] = []
+    not_verified_checks: list[dict[str, Any]] = []
     hotspot_check_summaries: list[dict[str, Any]] = []
     all_required_passed = True
     friction_events_logged = 0
@@ -898,27 +984,41 @@ def run_quality_gate(
     ):
         result = _run_command(name=name, command=command, cwd=root)
         _write_command_logs(result=result, output_dir=output_dir)
-        summary = {
-            "name": result.name,
-            "command": result.command,
-            "returncode": result.returncode,
-            "elapsed_ms": result.elapsed_ms,
-            "passed": result.passed,
-            "status": "skipped" if result.skipped else ("passed" if result.passed else "failed"),
-        }
-        if result.skipped:
-            skip_reason = _skip_reason_from_stdout(result.stdout)
-            summary["skip_reason"] = skip_reason
-            skipped_check_names.append(result.name)
-            print(f"SKIPPED: {result.name} did not run ({skip_reason or 'no reason reported'})")
+        if name == CI_TRIGGER_HEALTH_STEP:
+            summary = _ci_trigger_health_record(result=result)
+        else:
+            summary = {
+                "name": result.name,
+                "command": result.command,
+                "returncode": result.returncode,
+                "elapsed_ms": result.elapsed_ms,
+                "passed": result.passed,
+                "status": "skipped"
+                if result.skipped
+                else ("passed" if result.passed else "failed"),
+            }
+            if result.skipped:
+                skip_reason = _skip_reason_from_stdout(result.stdout)
+                summary["skip_reason"] = skip_reason
+                skipped_check_names.append(result.name)
+                print(f"SKIPPED: {result.name} did not run ({skip_reason or 'no reason reported'})")
         command_summaries.append(summary)
-        if not result.passed and not result.skipped:
+        status = str(summary.get("status") or "failed")
+        if status == "unverified":
+            reason = str(summary.get("not_verified_reason") or "UNVERIFIED: no reason reported")
+            not_verified_checks.append({"name": name, "reason": reason})
+            print(f"NOT VERIFIED: {name} ({reason})")
+            continue
+        if status == "skipped":
+            # Explicitly skipped is its own bucket: not a pass, not a failure.
+            continue
+        if status != "passed":
             all_required_passed = False
             _capture_friction(
                 query=name,
                 expected="command returncode=0",
                 actual=f"returncode={result.returncode}",
-                severity="high" if name == "pytest_cov" else "medium",
+                severity="high" if name in {"pytest_cov", CI_TRIGGER_HEALTH_STEP} else "medium",
                 root_cause="quality_gate_command_failure",
                 manual_fix=(
                     "Inspect logs under artifacts/quality/latest/logs and fix lint/type/test/security issues."
@@ -1049,6 +1149,7 @@ def run_quality_gate(
         "fail_on_new_vulns": bool(fail_on_new_vulns),
         "commands": command_summaries,
         "skipped_checks": skipped_check_names,
+        "not_verified_checks": not_verified_checks,
         "hotspot_checks": hotspot_check_summaries,
         "pip_audit": {
             "parsed": pip_parsed,

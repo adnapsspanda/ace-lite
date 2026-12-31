@@ -6,6 +6,27 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
 
 ## [Unreleased]
 
+### Added
+
+- **CI trigger health is now a two-layer gate, because the declared triggers
+  were dead.** `.github/workflows/ci.yml` declares `push` (main, release/**),
+  `pull_request` and `workflow_dispatch`, yet all 28 recorded runs were
+  `workflow_dispatch` — `push`, `pull_request` and `schedule` total zero. The
+  new `scripts/check_ci_trigger_health.py` checks the declaration (static layer:
+  `push` with `branches: main`, `pull_request`, `workflow_dispatch`; exit 1
+  naming the missing item) and the mechanism (liveness layer: `gh api
+  repos/<owner>/<repo>/actions/runs?event=push&branch=main`, counting only
+  `event=push` on `main` created in the last 7 days; exit 3 when zero). Liveness
+  prints its own fixed conclusion line — `CI liveness: OK — 最近 7 天 N 次 push
+  run`, `CI liveness: DEAD — 最近 7 天 0 次 push run，远端未验证`, or `CI
+  liveness: UNKNOWN — 无法访问 GitHub API` when `gh` is missing/unauthenticated
+  — and `--json` exposes `static.layer`, `static.ok`, `liveness.layer`,
+  `liveness.ok`, `liveness.push_runs_7d` and `verdict`. `run_quality_gate.py`
+  runs it as the always-on `ci_trigger_health` step (no opt-out), records DEAD
+  as a failure and UNKNOWN as `"status": "unverified"` counted in a separate
+  `not_verified_checks` bucket plus a "Not Verified Checks" section of
+  `report.md`; the CI `quality` job runs it as its own step.
+
 ### Changed
 
 - **A missing pinned commit now fails the freeze check instead of skipping it.**

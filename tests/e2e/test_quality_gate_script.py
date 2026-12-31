@@ -44,6 +44,23 @@ def test_extract_json_payload_with_prefix_noise() -> None:
     assert deps and deps[0]["name"] == "pip"
 
 
+def _ci_health_ok_stdout(*, push_runs: int = 3) -> str:
+    """Canned green payload for check_ci_trigger_health.py; never touches the network."""
+
+    return json.dumps(
+        {
+            "verdict": "ok",
+            "static": {"layer": "static", "ok": True, "missing": []},
+            "liveness": {
+                "layer": "liveness",
+                "ok": True,
+                "status": "ok",
+                "push_runs_7d": push_runs,
+            },
+        }
+    )
+
+
 def test_run_quality_gate_passes_when_no_new_vulns(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -68,6 +85,15 @@ def test_run_quality_gate_passes_when_no_new_vulns(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -114,6 +140,15 @@ def test_main_fails_on_new_vulnerability(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -180,6 +215,15 @@ def test_run_quality_gate_captures_friction_on_failure(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "ruff":
             return module.CommandResult(
                 name=name,
@@ -285,6 +329,15 @@ def test_run_quality_gate_emits_report_only_hotspot_summary(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -393,6 +446,15 @@ def test_run_quality_gate_can_refresh_hotspot_baseline(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -448,6 +510,15 @@ def test_run_quality_gate_reports_hotspot_checks_without_failing_gate(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -552,6 +623,15 @@ def test_main_accepts_hotspot_path_arguments(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = cwd
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -677,6 +757,15 @@ def test_run_quality_gate_records_skipped_step_without_counting_it_as_passed(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -741,6 +830,15 @@ def test_run_quality_gate_fails_when_freeze_commit_missing_without_opt_in(
 
     def fake_run_command(*, name: str, command: list[str], cwd: Path):
         _ = (command, cwd)
+        if name == "ci_trigger_health":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,

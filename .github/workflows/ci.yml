@@ -114,6 +114,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
+    # The CI trigger health check reads this repository's run history through
+    # `gh api`. Job-level permissions replace the workflow defaults, so
+    # contents: read (checkout) and actions: read (runs) are both spelled out.
+    permissions:
+      contents: read
+      actions: read
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -127,6 +137,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip setuptools>=84.1.0 wheel
           pip install -e .[dev]
+
+      # The unified gate below runs this script too; the standalone step keeps
+      # the signal visible on its own and fails loudly when main has had no
+      # push-triggered run for 7 days (or when the API is unreachable).
+      - name: CI trigger health
+        run: python scripts/check_ci_trigger_health.py --root . --json
 
       - name: Run unified quality gate
         run: |
