@@ -97,6 +97,8 @@ def _fake_gh(  # type: ignore[no-untyped-def]
     trees: dict[str, str] | None = None,
     merged_prs: list[dict[str, Any]] | None = None,
     local_main_sha: str | None = None,
+    fetched_main_sha: str | None = None,
+    fetch_fails: bool = False,
 ) -> list[list[str]]:
     """Fake every external process, routing `actions/runs` by the event in the URL.
 
@@ -106,12 +108,20 @@ def _fake_gh(  # type: ignore[no-untyped-def]
     """
 
     calls: list[list[str]] = []
+    state = {"fetched": False}
 
     def fake_run(command, **kwargs):  # type: ignore[no-untyped-def]
         calls.append(list(command))
         if raises is not None:
             raise raises
         text = " ".join(str(part) for part in command)
+        if " fetch " in f" {text} ":
+            # `git fetch origin ...` moves the remote-tracking ref; without a
+            # `fetched_main_sha` it fails, exactly like an offline runner.
+            if fetch_fails or fetched_main_sha is None:
+                return subprocess.CompletedProcess(command, 128, "", "could not fetch")
+            state["fetched"] = True
+            return subprocess.CompletedProcess(command, 0, "", "")
         if "ls-remote" in text:
             output = f"{base_sha}\trefs/heads/main\n" if base_sha else ""
             return subprocess.CompletedProcess(command, base_sha_returncode, output, "")
@@ -120,8 +130,9 @@ def _fake_gh(  # type: ignore[no-untyped-def]
             # exactly as in CI where only the checked-out commit is present.
             # `local_main_sha` opts into a stale local `origin/main` ref so the
             # anchor staleness check can be exercised.
-            if local_main_sha and "^{tree}" not in text:
-                return subprocess.CompletedProcess(command, 0, f"{local_main_sha}\n", "")
+            ref_sha = fetched_main_sha if state["fetched"] else local_main_sha
+            if ref_sha and "^{tree}" not in text:
+                return subprocess.CompletedProcess(command, 0, f"{ref_sha}\n", "")
             return subprocess.CompletedProcess(command, 128, "", "not a git repository")
         if "commits/main" in text:
             output = f"{base_sha}\n" if base_sha else ""
@@ -1076,13 +1087,13 @@ def test_steady_stale_anchor_is_exit_3(
     assert module.CONCLUSION_STEADY_OK not in out
 
 
-def test_steady_stale_check_says_skipped_without_a_local_main_ref(
+def test_steady_stale_check_reports_a_failed_fetch_instead_of_hiding_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """No `origin/main` ref (CI checkout shape): say the stale check was skipped.
+    """No origin/main and no network: say the fetch failed, never fake a pass.
 
     A silent no-op would let readers believe the staleness check ran and found
-    nothing; the anchors then come from the remote HEAD, so the line says that.
+    nothing; the explicit line names the failed refresh and the ref it kept using.
     """
 
     module = _load_script_module()
@@ -1097,8 +1108,48 @@ def test_steady_stale_check_says_skipped_without_a_local_main_ref(
 
     assert _main(module, tmp_path) == 0
     out = capsys.readouterr().out
-    assert "CI gate: 锚点陈旧检查 — 跳过：读不到本地 main ref" in out
+    assert (
+        "CI gate: 锚点陈旧检查 — git fetch origin main 失败，origin/main 未刷新（沿用 不存在）"
+        in out
+    )
+    assert (
+        "CI gate: 锚点陈旧检查 — 判定用 main tip aaaaaaa（来源：远端 HEAD（无本地 ref））" in out
+    )
     assert "CI gate: 锚点陈旧 —" not in out
+
+
+def test_steady_stale_check_fires_when_the_fetch_moves_origin_main(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The ref this run started from was behind: fetch moves it → exit 3.
+
+    This is the case that proves the check is not dumb: a checkout whose
+    `origin/main` sits at an older baseline is refreshed, the before/after pair
+    is printed, and the gate fails instead of certifying a stale anchor.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        # The PR run itself is green and every condition holds on the *fresh* tip.
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+        local_main_sha=OLD_SHA,
+        fetched_main_sha=MAIN_SHA,
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert f"CI gate: 锚点陈旧检查 — fetch 前 origin/main {OLD_SHA[:7]}" in out
+    assert f"，fetch 后 origin/main {MAIN_SHA[:7]}（已前进）" in out
+    assert f"CI gate: 锚点陈旧检查 — 判定用 main tip {MAIN_SHA[:7]}（来源：fetch 后 origin/main）" in out
+    assert (
+        f"CI gate: 锚点陈旧 — main tip {OLD_SHA} 落后于 origin/main {MAIN_SHA}（合并可能绕过 PR）"
+        in out
+    )
 
 
 def _informational_line(label: str) -> str:

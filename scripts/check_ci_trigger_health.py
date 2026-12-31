@@ -184,12 +184,24 @@ CONCLUSION_ANCHOR_MAIN_TREE = "CI gate: 锚点 (iii) main tree — {status}：{d
 CONCLUSION_ANCHOR_STALE = (
     "CI gate: 锚点陈旧 — main tip {main_sha} 落后于 origin/main {latest_sha}（合并可能绕过 PR）"
 )
-# In a default actions/checkout there is no origin/main ref at all, so the stale
-# check has nothing to compare. Say so, instead of letting a silent no-op read
-# as "the staleness check ran and found nothing".
-CONCLUSION_ANCHOR_STALE_SKIPPED = (
-    "CI gate: 锚点陈旧检查 — 跳过：读不到本地 main ref"
-    "（锚点 (i)(ii)(iii) 取自 origin/main 远端 HEAD，本身即当前合并）"
+# `origin/main` is a remote-tracking ref: a checkout can leave it sitting at the
+# clone's baseline, which would make "落后 origin/main → exit 3" unable to fire.
+# So the check refreshes the ref first and shows both sides, including "相同".
+CONCLUSION_ANCHOR_FETCH_MOVED = (
+    "CI gate: 锚点陈旧检查 — fetch 前 origin/main {pre}，fetch 后 origin/main {post}（已前进）"
+)
+CONCLUSION_ANCHOR_FETCH_SAME = (
+    "CI gate: 锚点陈旧检查 — fetch 前 origin/main {pre}，fetch 后 origin/main {post}（相同）"
+)
+CONCLUSION_ANCHOR_FETCH_NEW = (
+    "CI gate: 锚点陈旧检查 — fetch 前 origin/main 不存在 → fetch，fetch 后 origin/main {post}"
+)
+CONCLUSION_ANCHOR_FETCH_FAILED = (
+    "CI gate: 锚点陈旧检查 — git fetch origin main 失败，origin/main 未刷新（沿用 {pre}）"
+)
+CONCLUSION_ANCHOR_JUDGED = "CI gate: 锚点陈旧检查 — 判定用 main tip {tip}（来源：{source}）"
+CONCLUSION_ANCHOR_FRESH = (
+    "CI gate: 锚点陈旧检查 — OK：判定用 main tip {tip} 与远端 HEAD 一致，不陈旧"
 )
 ANCHOR_OK = "ok"
 ANCHOR_MISSING = "missing"
@@ -413,6 +425,13 @@ class LivenessResult:
     anchor_latest_sha: str = ""
     anchor_stale: bool = False
     anchor_local_ref: bool = False
+    # Evidence for the staleness check: origin/main as this run *found* it, and
+    # as it stood after an explicit `git fetch`. Comparing the two is the only
+    # way the check can actually fire while still answering "is this PR stale
+    # relative to the current main?".
+    anchor_pre_fetch_sha: str = ""
+    anchor_post_fetch_sha: str = ""
+    anchor_fetch_ok: bool = False
 
     def channel(self, event: str) -> ChannelResult | None:
         for item in self.channels:
@@ -560,15 +579,35 @@ class LivenessResult:
                     detail=f"无法从 main tip {short} 推出 tree",
                 )
             )
+        pre = self.anchor_pre_fetch_sha
+        post = self.anchor_post_fetch_sha
+        pre_short = pre[:7] if pre else "不存在"
+        post_short = post[:7] if post else "不存在"
+        if pre and post:
+            template = (
+                CONCLUSION_ANCHOR_FETCH_SAME if pre == post else CONCLUSION_ANCHOR_FETCH_MOVED
+            )
+            lines.append(template.format(pre=pre_short, post=post_short))
+        elif post:
+            lines.append(CONCLUSION_ANCHOR_FETCH_NEW.format(post=post_short))
+        else:
+            lines.append(CONCLUSION_ANCHOR_FETCH_FAILED.format(pre=pre_short))
+        judged = self.anchor_observed_sha
+        judged_short = judged[:7] if judged else "不存在"
+        source = "fetch 后 origin/main" if post else "远端 HEAD（无本地 ref）"
+        lines.append(CONCLUSION_ANCHOR_JUDGED.format(tip=judged_short, source=source))
         if self.anchor_stale:
+            # Name the side that lagged: the tip this run started from vs the
+            # remote's HEAD (the ref after the fetch, or the API's answer).
+            moved = bool(pre and post and pre != post)
             lines.append(
                 CONCLUSION_ANCHOR_STALE.format(
-                    main_sha=self.anchor_observed_sha or "?",
-                    latest_sha=self.anchor_latest_sha or "?",
+                    main_sha=(pre if moved else judged) or "?",
+                    latest_sha=self.anchor_latest_sha or post or "?",
                 )
             )
-        elif not self.anchor_local_ref:
-            lines.append(CONCLUSION_ANCHOR_STALE_SKIPPED)
+        else:
+            lines.append(CONCLUSION_ANCHOR_FRESH.format(tip=judged_short))
         return lines
 
     def conclusion_line(self) -> str:
@@ -607,6 +646,9 @@ class LivenessResult:
             "anchor_latest_sha": self.anchor_latest_sha,
             "anchor_stale": bool(self.anchor_stale),
             "anchor_local_ref": bool(self.anchor_local_ref),
+            "anchor_pre_fetch_sha": self.anchor_pre_fetch_sha,
+            "anchor_post_fetch_sha": self.anchor_post_fetch_sha,
+            "anchor_fetch_ok": bool(self.anchor_fetch_ok),
             "carrier_decision": self.carrier_decision.to_payload() if self.carrier_decision else None,
             "channels": [item.to_payload() for item in self.channels],
             "base_sha": push.base_sha if push is not None else "",
@@ -1731,23 +1773,41 @@ class SteadyConditions:
     push_run_conclusion: str = ""
 
 
-def _observed_local_main_tip(*, root: Path | None) -> str:
-    """main's tip as *this* working copy sees it (`origin/main`, then `main`).
-
-    This is the tip the steady conditions are anchored on. A stale local ref is
-    the one way a PR run can observe an older main than the repository's current
-    one, which is exactly what the staleness check below looks for.
-    """
+def _read_git_ref(root: Path | None, ref: str) -> str:
+    """The sha `ref` points at in this working copy, or "" when unreadable."""
 
     if root is None:
         return ""
-    for ref in ("origin/main", MAIN_BRANCH):
-        code, stdout, _stderr = _exec(
-            ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", ref]
-        )
-        if code == 0 and stdout.strip():
-            return stdout.strip()
-    return ""
+    code, stdout, _stderr = _exec(
+        ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", ref]
+    )
+    return stdout.strip() if code == 0 else ""
+
+
+def _fetch_origin_main(*, root: Path | None) -> tuple[str, str, bool]:
+    """(before, after, fetched) for `origin/main`, refreshing the ref first.
+
+    `origin/main` is a remote-tracking ref: a checkout can leave it at the
+    clone's baseline, and comparing against that baseline could never detect a
+    main that moved on. Fetching main first makes the comparison real; the
+    caller prints both sides so the refresh is auditable instead of assumed.
+    """
+
+    before = _read_git_ref(root, "origin/main")
+    if root is None:
+        return before, before, False
+    refspec = "+refs/heads/main:refs/remotes/origin/main"
+    fetched = False
+    for args in (
+        ["git", "-C", str(root), "fetch", "--quiet", "origin", refspec],
+        ["git", "-C", str(root), "fetch", "--quiet", "origin", MAIN_BRANCH],
+    ):
+        code, _stdout, _stderr = _exec(args)
+        if code == 0:
+            fetched = True
+            break
+    after = _read_git_ref(root, "origin/main")
+    return before, after or before, fetched
 
 
 def _steady_conditions(
@@ -1849,6 +1909,10 @@ def _apply_steady(
     result.steady = True
     pull = result.pull_request
     result.pull_request_status = pull.status if pull is not None else STATUS_DEAD
+    # Refresh `origin/main` before anything reads it: the anchors and the
+    # staleness comparison must both stand on the ref as it is *now*, not as the
+    # checkout left it. The before/after pair is printed for audit.
+    pre_fetch, post_fetch, fetch_ok = _fetch_origin_main(root=root)
     conditions = _steady_conditions(carrier=carrier, repo=repo, root=root)
     main_status = conditions.main_status
     main_detail = conditions.main_detail
@@ -1866,17 +1930,26 @@ def _apply_steady(
     # Anchor visibility (arch 要求 (A)): condition ② stands on three facts, and
     # they are printed on every PR run so a green condition line cannot be read
     # as "the anchors were checked". A missing anchor names its letter.
-    observed = _observed_local_main_tip(root=root)
     latest, latest_detail = carrier.resolve_base_sha(repo=repo)
     _ = latest_detail
     result.anchor_main_sha = conditions.main_sha
     result.anchor_main_tree = conditions.main_tree
     result.anchor_push_run_id = conditions.push_run_id
     result.anchor_push_run_conclusion = conditions.push_run_conclusion
+    result.anchor_pre_fetch_sha = pre_fetch
+    result.anchor_post_fetch_sha = post_fetch
+    result.anchor_fetch_ok = fetch_ok
+    # The tip this run actually judged on: the refreshed origin/main when the
+    # fetch worked, else whatever the anchors resolved.
+    observed = post_fetch or conditions.main_sha
     result.anchor_observed_sha = observed
-    result.anchor_local_ref = bool(observed)
+    result.anchor_local_ref = bool(post_fetch)
     result.anchor_latest_sha = latest or ""
-    result.anchor_stale = bool(observed and latest and observed != latest)
+    # Stale means "the ref this run started from was already behind": either the
+    # fetch moved origin/main, or the tip we judged on is not the remote's HEAD.
+    moved = bool(pre_fetch and post_fetch and pre_fetch != post_fetch)
+    behind_remote = bool(observed and latest and observed != latest)
+    result.anchor_stale = moved or behind_remote
     missing: list[str] = []
     if not conditions.main_sha:
         missing.append("(i) main tip")
