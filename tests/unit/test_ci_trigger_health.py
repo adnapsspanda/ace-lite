@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+# Fixed conclusion lines carry a full-width comma on purpose: they are the
+# owner-facing text and must match byte for byte.
+# ruff: noqa: RUF001
 import importlib.util
 import json
 import subprocess
@@ -79,6 +82,7 @@ def _fake_gh(  # type: ignore[no-untyped-def]
     raises: BaseException | None = None,
     base_sha: str | None = MAIN_SHA,
     base_sha_returncode: int = 0,
+    trees: dict[str, str] | None = None,
 ) -> list[list[str]]:
     """Fake every external process, routing `actions/runs` by the event in the URL.
 
@@ -97,9 +101,19 @@ def _fake_gh(  # type: ignore[no-untyped-def]
         if "ls-remote" in text:
             output = f"{base_sha}\trefs/heads/main\n" if base_sha else ""
             return subprocess.CompletedProcess(command, base_sha_returncode, output, "")
+        if "rev-parse" in text:
+            # No local object database in a tmp_path: every tree comes from gh,
+            # exactly as in CI where only the checked-out commit is present.
+            return subprocess.CompletedProcess(command, 128, "", "not a git repository")
         if "commits/main" in text:
             output = f"{base_sha}\n" if base_sha else ""
             return subprocess.CompletedProcess(command, base_sha_returncode, output, "")
+        if "git/commits/" in text:
+            sha = text.split("git/commits/")[1].split()[0]
+            tree = (trees or {}).get(sha, "")
+            if not tree:
+                return subprocess.CompletedProcess(command, 1, "", f"no tree for {sha}")
+            return subprocess.CompletedProcess(command, 0, f"{tree}\n", "")
         if "actions/runs" in text and runs_by_event is not None:
             event = "push" if "event=push" in text else "pull_request"
             body = runs_by_event.get(event)
@@ -395,7 +409,9 @@ def test_json_payload_carries_both_layers_and_verdict(
     assert payload["liveness"]["layer"] == "liveness"
     assert payload["liveness"]["ok"] is True
     assert payload["liveness"]["push_runs_7d"] == 1
-    assert payload["liveness"]["degraded"] is False
+    assert payload["liveness"]["phase"] == ""
+    assert payload["liveness"]["bootstrap"] is False
+    assert payload["liveness"]["bootstrap_invalid"] is False
     assert payload["verdict"] == "ok"
     events = {item["event"]: item["status"] for item in payload["liveness"]["channels"]}
     assert events == {"push": "ok", "pull_request": "ok"}
@@ -500,38 +516,155 @@ def test_expect_sha_override_avoids_any_sha_lookup(
 
 
 # --------------------------------------------------------------------------
-# Liveness layer — pull_request channel, degraded and unverified
+# Liveness layer — the bootstrap season and unverified
 # --------------------------------------------------------------------------
 
-CARRIER_PR_ONLY = """\
-carrier: pr-only
-decided_at: 2026-12-31T00:00:00Z
-note: main push channel is dead; pull_request runs are the proof of record
-"""
+CARRIER_BOOTSTRAP = "phase: bootstrap\n"
+CARRIER_STEADY = "phase: steady\n"
+
+TREE_MAIN = "1" * 40
+TREE_OTHER = "2" * 40
+PR_HEAD_SHA = "d" * 40
 
 
-def test_push_dead_with_carrier_decision_is_degraded(
+def _bootstrap_runs(*, pr_tree: str) -> dict[str, dict[str, Any]]:
+    return {
+        "push": _payload([], total_count=0),
+        "pull_request": _payload(
+            [_run(event="pull_request", branch="feat/x", conclusion="success", run_id=202, sha=PR_HEAD_SHA)]
+        ),
+    }
+
+
+def _bootstrap_trees(pr_tree: str) -> dict[str, str]:
+    return {MAIN_SHA: TREE_MAIN, PR_HEAD_SHA: pr_tree}
+
+
+def test_bootstrap_with_main_already_verified_is_no_longer_legitimate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The switch cannot outlive its reason: same tree on main and a PR head."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_bootstrap_runs(pr_tree=TREE_MAIN),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert (
+        "CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree"
+        in out
+    )
+    assert "CI gate: BOOTSTRAP — blocking disabled" not in out
+
+
+def test_bootstrap_while_main_is_unverified_reports_and_does_not_pass(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    _write_carrier(tmp_path, CARRIER_PR_ONLY)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
     _fake_gh(
         monkeypatch,
         module,
-        runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+        runs_by_event=_bootstrap_runs(pr_tree=TREE_OTHER),
+        trees=_bootstrap_trees(pr_tree=TREE_OTHER),
+    )
+
+    assert _main(module, tmp_path, "--json") == 5
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["verdict"] == "bootstrap"
+    assert payload["liveness"]["bootstrap"] is True
+    # Not blocked is not passed: the dependency stays False so no summary can
+    # ever add this run to the passed count.
+    assert payload["liveness"]["ok"] is False
+    assert payload["liveness"]["phase"] == "bootstrap"
+
+
+def test_bootstrap_conclusion_lines_are_fixed_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_bootstrap_runs(pr_tree=TREE_OTHER),
+        trees=_bootstrap_trees(pr_tree=TREE_OTHER),
     )
 
     assert _main(module, tmp_path) == 5
     out = capsys.readouterr().out
-    assert "CI liveness: push=DEAD — 最近 7 天 0 次 push run on main" in out
-    assert "CI liveness: pull_request=OK" in out
-    assert "DEGRADED" in out
+    assert "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED" in out
+    assert "本 PR 未被阻断是因为 bootstrap，不是因为它通过了" in out
 
 
-def test_push_dead_without_carrier_decision_is_hard_red(
+def test_steady_with_dead_push_channel_is_hard_red(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_bootstrap_runs(pr_tree=TREE_OTHER),
+        trees=_bootstrap_trees(pr_tree=TREE_OTHER),
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: BOOTSTRAP" not in out
+    assert "push=DEAD" in out
+
+
+def test_bootstrap_survives_a_red_pull_request_channel(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The PR channel is this gate's own run: a red one must not veto bootstrap.
+
+    Otherwise bootstrap would be impossible exactly when it is needed — the PR
+    that introduces the gate fails quality, so its own run reads FAILED.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
+    runs = {
+        "push": _payload([], total_count=0),
+        "pull_request": _payload(
+            [
+                _run(
+                    event="pull_request",
+                    branch="feat/x",
+                    conclusion="failure",
+                    run_id=303,
+                    sha=PR_HEAD_SHA,
+                )
+            ]
+        ),
+    }
+    _fake_gh(monkeypatch, module, runs_by_event=runs, trees=_bootstrap_trees(pr_tree=TREE_OTHER))
+
+    assert _main(module, tmp_path) == 5
+    out = capsys.readouterr().out
+    assert "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED" in out
+    # One fixed conclusion line during bootstrap, not a per-channel scoreboard.
+    assert "pull_request=" not in out
+
+
+def test_push_dead_without_carrier_file_is_hard_red(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A missing file is "no decision", never an implied bootstrap."""
+
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
     _fake_gh(
@@ -542,19 +675,23 @@ def test_push_dead_without_carrier_decision_is_hard_red(
 
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
-    assert "DEGRADED" not in out
+    assert "CI gate: BOOTSTRAP" not in out
     assert "carrier decision missing" in out
 
 
 @pytest.mark.parametrize(
     "carrier_text",
     [
-        "carrier: gh-actions-for-me\n",  # not an allowed carrier
-        "carrier: pr-only\n",  # no decided_at: nobody decided anything
-        "carrier: pr-only\ndecided_at: 2026-12-31T00:00:00Z\nunknown_key: 1\n",
+        "phase: BootStrap\n",  # case is not a synonym
+        "phase: park\n",  # a season nobody defined
+        "phase:\n",  # empty value: no default, no guessing
+        "carrier: pr-only\ndecided_at: 2026-12-31T00:00:00Z\n",  # the retired waivers shape
+        "phase: bootstrap\nwaivers:\n  - id: w1\n",  # A-plan entry point, deliberately absent
+        "phase: bootstrap\nbootstrap_until: 2027-01-31\n",  # expiry-by-date, refused
+        "phase: steady\nunknown_key: 1\n",
     ],
 )
-def test_unusable_carrier_decision_does_not_unlock_degraded(
+def test_invalid_carrier_file_is_a_configuration_error(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -569,18 +706,20 @@ def test_unusable_carrier_decision_does_not_unlock_degraded(
         runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
     )
 
-    assert _main(module, tmp_path) == 3
-    assert "DEGRADED" not in capsys.readouterr().out
+    assert _main(module, tmp_path) == 2
+    err = capsys.readouterr().err
+    assert "burst" not in err  # never silently treated as any phase
+    assert "ci-carrier.yml" in err
 
 
-def test_push_dead_and_pull_request_unknown_is_never_degraded(
+def test_bootstrap_with_unreadable_api_is_unknown_not_blocking_disabled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Legitimacy cannot be checked offline, so the season cannot be claimed."""
+
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    # Even with a valid carrier decision on file: an unreadable second channel
-    # means nobody knows whether anything is alive, so degraded is not allowed.
-    _write_carrier(tmp_path, CARRIER_PR_ONLY)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
 
     def fake_run(command, **kwargs):  # type: ignore[no-untyped-def]
         text = " ".join(str(part) for part in command)
@@ -592,10 +731,9 @@ def test_push_dead_and_pull_request_unknown_is_never_degraded(
 
     monkeypatch.setattr(module.subprocess, "run", fake_run)
 
-    code = _main(module, tmp_path)
+    assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
-    assert code in (3, 4)
-    assert "DEGRADED" not in out
+    assert "CI gate: BOOTSTRAP" not in out
     assert "pull_request=UNKNOWN" in out
 
 
@@ -747,7 +885,7 @@ def test_pull_request_head_moved_after_run_is_stale(
 
 
 # --------------------------------------------------------------------------
-# Gate integration: degraded is its own bucket
+# Gate integration: bootstrap lands in "not verified", never in "passed"
 # --------------------------------------------------------------------------
 
 
@@ -762,17 +900,23 @@ def _gate_result(module: Any, *, returncode: int, payload: dict[str, Any]) -> An
     )
 
 
-def _degraded_payload() -> dict[str, Any]:
+def _bootstrap_payload() -> dict[str, Any]:
     return {
-        "verdict": "degraded",
+        "verdict": "bootstrap",
         "static": {"layer": "static", "ok": True},
         "liveness": {
             "layer": "liveness",
             "ok": False,
-            "status": "degraded",
+            "status": "bootstrap",
             "push_runs_7d": 0,
-            "degraded": True,
-            "carrier_decision": {"carrier": "pr-only", "decided_at": "2026-12-31T00:00:00Z"},
+            "phase": "bootstrap",
+            "bootstrap": True,
+            "bootstrap_invalid": False,
+            "conclusion": (
+                "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED\n"
+                "本 PR 未被阻断是因为 bootstrap，不是因为它通过了"
+            ),
+            "carrier_decision": {"path": ".github/ci-carrier.yml", "phase": "bootstrap"},
             "channels": [
                 {"event": "push", "status": "dead"},
                 {"event": "pull_request", "status": "ok"},
@@ -781,22 +925,23 @@ def _degraded_payload() -> dict[str, Any]:
     }
 
 
-def test_gate_puts_degraded_in_its_own_bucket() -> None:
+def test_gate_puts_bootstrap_in_the_not_verified_bucket() -> None:
     module = _load_gate_module()
 
     record = module._ci_trigger_health_record(
-        result=_gate_result(module, returncode=5, payload=_degraded_payload())
+        result=_gate_result(module, returncode=5, payload=_bootstrap_payload())
     )
 
-    assert record["status"] == "degraded"
+    assert record["status"] == "bootstrap"
+    # Never a pass: exit 5 disables blocking, it does not prove anything.
     assert record["passed"] is False
-    assert "not_verified_reason" not in record
-    assert "DEGRADED" in record["degraded_reason"]
-    assert record["ci_trigger_health"]["degraded"] is True
-    assert record["ci_trigger_health"]["carrier_decision"]["carrier"] == "pr-only"
+    assert "CI gate: BOOTSTRAP" in record["not_verified_reason"]
+    assert record["ci_trigger_health"]["bootstrap"] is True
+    assert record["ci_trigger_health"]["phase"] == "bootstrap"
+    assert "degraded_reason" not in record
 
 
-def test_gate_keeps_unverified_separate_from_degraded() -> None:
+def test_gate_keeps_unverified_separate_from_bootstrap() -> None:
     module = _load_gate_module()
 
     record = module._ci_trigger_health_record(
@@ -810,7 +955,7 @@ def test_gate_keeps_unverified_separate_from_degraded() -> None:
                     "layer": "liveness",
                     "ok": False,
                     "status": "unknown",
-                    "degraded": False,
+                    "bootstrap": False,
                     "conclusion": "CI liveness: UNKNOWN — 无法访问 GitHub API",
                 },
             },
@@ -818,19 +963,35 @@ def test_gate_keeps_unverified_separate_from_degraded() -> None:
     )
 
     assert record["status"] == "unverified"
-    assert "degraded_reason" not in record
+    assert record["ci_trigger_health"]["bootstrap"] is False
 
 
-def test_gate_degraded_count_is_counted_apart_from_skipped_and_unverified() -> None:
+def test_gate_table_labels_bootstrap_as_not_verified() -> None:
+    module = _load_gate_module()
+
+    summary = {
+        "commands": [
+            {"name": module.CI_TRIGGER_HEALTH_STEP, "status": "bootstrap", "returncode": 5}
+        ],
+        "not_verified_checks": [{"name": module.CI_TRIGGER_HEALTH_STEP, "reason": "bootstrap"}],
+    }
+
+    markdown = module._build_markdown(summary)
+
+    assert "| " + module.CI_TRIGGER_HEALTH_STEP + " | NOT VERIFIED |" in markdown
+    assert "Degraded checks" not in markdown
+    assert "### Not Verified Checks" in markdown
+
+
+def test_gate_counts_not_verified_apart_from_skipped() -> None:
     module = _load_gate_module()
 
     summary = {
         "commands": [],
         "skipped_checks": [{"name": "a"}],
-        "not_verified_checks": [{"name": "b"}],
-        "degraded_checks": [{"name": "c"}],
+        "not_verified_checks": [{"name": "b"}, {"name": "c"}],
     }
 
     assert module._skipped_check_count(summary) == 1
-    assert module._not_verified_check_count(summary) == 1
-    assert module._degraded_check_count(summary) == 1
+    assert module._not_verified_check_count(summary) == 2
+    assert not hasattr(module, "_degraded_check_count")

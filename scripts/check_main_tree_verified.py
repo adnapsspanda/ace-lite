@@ -33,9 +33,10 @@ Exit codes:
     3  STALE, or the remote/API was unreadable (UNKNOWN)
     6  UNVERIFIED-MAIN
 
-Neither exit 3 nor exit 6 may ever be downgraded to `degraded` or 0: the carrier
-decision (`.github/ci-carrier.yml`) can explain *why there is no push run*, never
-*whether main's tip was verified*.
+Neither exit 3 nor exit 6 may ever be downgraded to 0 or to a soft season:
+`phase: bootstrap` in `.github/ci-carrier.yml` only ever switches *blocking* off
+(and only while main carries no verified tree — see check_ci_trigger_health.py);
+it never makes an unverified main tip green.
 
 Usage:
     python scripts/check_main_tree_verified.py --root . --json

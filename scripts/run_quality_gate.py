@@ -579,11 +579,6 @@ def _not_verified_check_count(summary: dict[str, Any]) -> int:
     return len(not_verified) if isinstance(not_verified, list) else 0
 
 
-def _degraded_check_count(summary: dict[str, Any]) -> int:
-    degraded = summary.get("degraded_checks")
-    return len(degraded) if isinstance(degraded, list) else 0
-
-
 def _build_markdown(summary: dict[str, Any]) -> str:
     commands = summary.get("commands")
     command_rows = commands if isinstance(commands, list) else []
@@ -602,7 +597,6 @@ def _build_markdown(summary: dict[str, Any]) -> str:
         f"- Passed: {bool(summary.get('passed', False))}",
         f"- Skipped checks: {_skipped_check_count(summary)}",
         f"- Not verified checks: {_not_verified_check_count(summary)}",
-        f"- Degraded checks: {_degraded_check_count(summary)}",
         f"- Fail on new vulnerabilities: {bool(summary.get('fail_on_new_vulns', False))}",
         "",
         "## Commands",
@@ -626,7 +620,7 @@ def _build_markdown(summary: dict[str, Any]) -> str:
                     "passed": "PASS",
                     "skipped": "SKIP",
                     "unverified": "UNVERIFIED",
-                    "degraded": "DEGRADED",
+                    "bootstrap": "NOT VERIFIED",
                 }.get(status, "FAIL"),
                 code=int(row.get("returncode", 0) or 0),
                 elapsed=float(row.get("elapsed_ms", 0.0) or 0.0),
@@ -646,8 +640,9 @@ def _build_markdown(summary: dict[str, Any]) -> str:
     not_verified_rows = not_verified if isinstance(not_verified, list) else []
     if not_verified_rows:
         # "Not verified" is not "failed": the check could not reach its source of
-        # truth (e.g. GitHub API offline). It is counted separately so a red gate
-        # and an unverified remote never share a number.
+        # truth (e.g. GitHub API offline) or the owner recorded a legitimate
+        # bootstrap season. It is counted separately so a red gate, a disabled
+        # block and an unverified remote never share a number.
         lines.extend(["", "### Not Verified Checks", ""])
         for row in not_verified_rows:
             if not isinstance(row, dict):
@@ -656,23 +651,6 @@ def _build_markdown(summary: dict[str, Any]) -> str:
                 "- {name}: {reason}".format(
                     name=str(row.get("name") or ""),
                     reason=str(row.get("reason") or "UNVERIFIED: no reason reported"),
-                )
-            )
-        lines.append("")
-    degraded = summary.get("degraded_checks")
-    degraded_rows = degraded if isinstance(degraded, list) else []
-    if degraded_rows:
-        # Degraded is neither pass nor fail: a channel is dead, but a recorded
-        # carrier decision says which carrier is supposed to carry the proof.
-        # It never excuses an unverified main tip — that stays a hard failure.
-        lines.extend(["", "### Degraded Checks (not passed, not failed)", ""])
-        for row in degraded_rows:
-            if not isinstance(row, dict):
-                continue
-            lines.append(
-                "- {name}: {reason}".format(
-                    name=str(row.get("name") or ""),
-                    reason=str(row.get("reason") or "DEGRADED: no reason reported"),
                 )
             )
         lines.append("")
@@ -921,11 +899,11 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
     """Map the CI trigger health payload to a gate row.
 
     Four outcomes, deliberately distinct: passed, failed (static layer red, or a
-    channel DEAD without a recorded carrier decision), unverified (no API access)
-    and degraded (push channel dead, PR channel alive, carrier decision on file).
-    Only the first counts as a pass; unverified and degraded are surfaced in
-    their own buckets so they are neither silently green nor blurred into a
-    test failure.
+    channel DEAD in the steady phase), unverified (no API access) and bootstrap
+    (a legitimate `phase: bootstrap` season: blocking is off, nothing is proven).
+    Only the first counts as a pass; unverified and bootstrap both land in the
+    "not verified" bucket so they are neither silently green nor blurred into a
+    test failure. Bootstrap never becomes a *pass*: `liveness.ok` stays False.
     """
 
     payload = _extract_json_payload(result.stdout)
@@ -943,10 +921,10 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
     elif liveness_status in {"unknown", "unverifiable"} or verdict == "unverifiable":
         # No observable remote CI (or no API access): not verified, not a failure.
         status = "unverified"
-    elif verdict == "degraded":
-        # One channel dead, the sibling alive, and the carrier decision on file.
-        # Not a pass and not a failure: its own bucket, its own count.
-        status = "degraded"
+    elif verdict == "bootstrap":
+        # A legitimate bootstrap season: blocking disabled, nothing verified.
+        # Same bucket as "unverified", never the passed count.
+        status = "bootstrap"
     else:
         # Static failure, DEAD, STALE — all real failures.
         status = "failed"
@@ -968,7 +946,10 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
             "push_runs_7d": liveness_section.get("push_runs_7d"),
             "base_sha": liveness_section.get("base_sha"),
             "run_sha": liveness_section.get("run_sha"),
-            "degraded": bool(liveness_section.get("degraded", False)),
+            "phase": liveness_section.get("phase"),
+            "bootstrap": bool(liveness_section.get("bootstrap", False)),
+            "bootstrap_invalid": bool(liveness_section.get("bootstrap_invalid", False)),
+            "bootstrap_evidence": liveness_section.get("bootstrap_evidence"),
             "channels": liveness_section.get("channels") or [],
             "carrier_decision": liveness_section.get("carrier_decision"),
         },
@@ -978,13 +959,10 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
         record["not_verified_reason"] = conclusion or (
             "UNVERIFIED: CI liveness not observable (UNKNOWN/UNVERIFIABLE)"
         )
-    if status == "degraded":
-        carrier = liveness_section.get("carrier_decision")
-        carrier_section = carrier if isinstance(carrier, dict) else {}
-        record["degraded_reason"] = (
-            "DEGRADED: push channel dead, pull_request channel alive, "
-            f"carrier={carrier_section.get('carrier') or 'unknown'} "
-            f"decided_at={carrier_section.get('decided_at') or 'unknown'}"
+    if status == "bootstrap":
+        conclusion = str(liveness_section.get("conclusion") or "").strip()
+        record["not_verified_reason"] = conclusion or (
+            "NOT VERIFIED: phase=bootstrap — blocking disabled, push=DEAD, main-tree=UNVERIFIED"
         )
     return record
 
@@ -994,7 +972,7 @@ def _main_tree_record(*, result: CommandResult) -> dict[str, Any]:
 
     Exit 0 is the only pass. Exit 6 (UNVERIFIED-MAIN) and exit 3 (STALE or an
     unreadable API) are always red: the carrier decision can explain a missing
-    push run, never an unverified main tip, so nothing here is ever degraded.
+    push run, never an unverified main tip, so nothing here is ever softened.
     """
 
     payload = _extract_json_payload(result.stdout)
@@ -1048,7 +1026,7 @@ def run_quality_gate(
     command_summaries: list[dict[str, Any]] = []
     skipped_check_names: list[str] = []
     not_verified_checks: list[dict[str, Any]] = []
-    degraded_checks: list[dict[str, Any]] = []
+    bootstrap_checks: list[dict[str, Any]] = []
     hotspot_check_summaries: list[dict[str, Any]] = []
     all_required_passed = True
     friction_events_logged = 0
@@ -1119,14 +1097,15 @@ def run_quality_gate(
             not_verified_checks.append({"name": name, "reason": reason})
             print(f"NOT VERIFIED: {name} ({reason})")
             continue
-        if status == "degraded":
-            # Neither pass nor fail: the gate cannot claim green (a channel is
-            # dead) but a recorded carrier decision means it is not the same
-            # failure as a red check either. Its own bucket, its own count.
-            reason = str(summary.get("degraded_reason") or "DEGRADED: no reason reported")
-            degraded_checks.append({"name": name, "reason": reason})
+        if status == "bootstrap":
+            # Blocking is off because the owner recorded a legitimate bootstrap
+            # season — not because anything passed. Same bucket as "unverified",
+            # its own count line, and never a silent green.
+            reason = str(summary.get("not_verified_reason") or "NOT VERIFIED: bootstrap")
+            bootstrap_checks.append({"name": name, "reason": reason})
+            not_verified_checks.append({"name": name, "reason": reason})
             all_required_passed = False
-            print(f"DEGRADED: {name} ({reason})")
+            print(f"NOT VERIFIED (bootstrap): {name} ({reason})")
             continue
         if status == "skipped":
             # Explicitly skipped is its own bucket: not a pass, not a failure.
@@ -1271,7 +1250,7 @@ def run_quality_gate(
         "commands": command_summaries,
         "skipped_checks": skipped_check_names,
         "not_verified_checks": not_verified_checks,
-        "degraded_checks": degraded_checks,
+        "bootstrap_checks": bootstrap_checks,
         "hotspot_checks": hotspot_check_summaries,
         "pip_audit": {
             "parsed": pip_parsed,

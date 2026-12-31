@@ -27,20 +27,23 @@ Static layer — parse `.github/workflows/ci.yml` and assert the three triggers
 exist: `push` including `branches: main`, `pull_request`, `workflow_dispatch`.
 Any missing item fails (exit 1) and is named.
 
-Liveness verdicts — a single dead channel with a live sibling is DEGRADED, but
-only when a carrier decision has been recorded (`.github/ci-carrier.yml` with
-`carrier: pr-only|mirror|local` and a non-empty `decided_at`). Without that file
-a dead channel is a hard red. The carrier decision explains *why there is no
-push run*; it never explains *whether main's tip was verified* — that question
-belongs to `scripts/check_main_tree_verified.py`, which is never degraded.
+Bootstrap phase — blocking may be switched off only while the repository is in
+a *season* the code itself can verify: `.github/ci-carrier.yml` carries exactly
+one key, `phase: bootstrap|steady` (no default, no waivers, no expiry dates).
+While `bootstrap` is legitimate the gate reports, and disappears the moment the
+fact behind it changes: the phase is only legitimate while `main` does *not*
+already carry a tree that some pull_request run has verified. Once `main` does,
+the file still saying `bootstrap` is itself a failure (exit 3) — the switch
+cannot outlive its reason, and nobody has to remember to flip it.
 
 Exit codes:
     0  both channels OK (and the static layer green)
     1  static layer failed (a declared trigger is missing)
     2  usage / argument error
-    3  liveness not green and not degraded: DEAD, STALE, FAILED or UNKNOWN
+    3  liveness not green: DEAD, STALE, FAILED, UNKNOWN — or `phase: bootstrap`
+       while main already carries a verified tree
     4  UNVERIFIABLE: the selected carrier has no observable remote CI
-    5  DEGRADED: one channel dead, the other OK, and the carrier decision is on file
+    5  BOOTSTRAP: blocking disabled by a legitimate `phase: bootstrap`
 
 Offline, without `gh`, or unauthenticated the static layer still runs and the
 liveness layer reports UNKNOWN with exit code 3, so an unverifiable remote can
@@ -48,8 +51,8 @@ never look like a pass.
 
 `--json` prints one machine-readable payload (static.layer, static.ok,
 liveness.layer, liveness.ok, liveness.channels[], liveness.push_runs_7d,
-liveness.degraded, verdict) so the quality gate can count "not verified",
-"degraded" and "failed" separately.
+liveness.phase, liveness.bootstrap, verdict) so the quality gate can count
+"not verified", "bootstrap" and "failed" separately.
 
 Usage:
     python scripts/check_ci_trigger_health.py --root . --json
@@ -79,7 +82,7 @@ STATIC_EXIT = 1
 USAGE_EXIT = 2
 LIVENESS_EXIT = 3
 UNVERIFIABLE_EXIT = 4
-DEGRADED_EXIT = 5
+BOOTSTRAP_EXIT = 5
 
 DEFAULT_WINDOW_DAYS = 7
 DEFAULT_WORKFLOW = Path(".github/workflows/ci.yml")
@@ -102,45 +105,50 @@ STATUS_FAILED = "failed"
 # PENDING is not a verdict: a run exists for the PR head but has not finished.
 # The gate must not call that red — inside CI that run is the gate itself.
 STATUS_PENDING = "pending"
-STATUS_DEGRADED = "degraded"
 STATUS_UNKNOWN = "unknown"
+# `bootstrap` is a season, not a pass: blocking is off until the code's own
+# legitimacy check says main already carries a verified tree.
+STATUS_BOOTSTRAP = "bootstrap"
+STATUS_BOOTSTRAP_INVALID = "bootstrap_invalid"
 STATUS_UNVERIFIABLE = "unverifiable"
 
-# A carrier decision may only excuse a dead push channel when it is on file and
-# names a real alternative. `undecided` is an honest "not yet", not a waiver.
+# `.github/ci-carrier.yml` has exactly two legal values and one key. There is no
+# waivers section and no expiry date: bootstrap ends because a fact changed, not
+# because a date passed, so a forgotten switch cannot keep the gate soft.
 CARRIER_DECISION_FILE = Path(".github/ci-carrier.yml")
-ALLOWED_CARRIERS = ("pr-only", "mirror", "local")
-CARRIER_DECISION_KEYS = ("carrier", "decided_at", "note", "push_channel_note")
+PHASE_BOOTSTRAP = "bootstrap"
+PHASE_STEADY = "steady"
+ALLOWED_PHASES = (PHASE_BOOTSTRAP, PHASE_STEADY)
+CARRIER_DECISION_KEYS = ("phase",)
+
+CONCLUSION_BOOTSTRAP = (
+    "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED"
+)
+CONCLUSION_BOOTSTRAP_NOTE = "本 PR 未被阻断是因为 bootstrap，不是因为它通过了"
+CONCLUSION_BOOTSTRAP_INVALID = (
+    "CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree"
+)
 
 
 @dataclass(slots=True)
 class CarrierDecision:
-    """The recorded answer to "which carrier is expected to prove main?"."""
+    """`phase` from `.github/ci-carrier.yml`: bootstrap or steady, nothing else."""
 
     path: str
     exists: bool = False
-    carrier: str = ""
-    decided_at: str = ""
-    note: str = ""
+    phase: str = ""
     error: str = ""
 
     @property
-    def allows_degraded(self) -> bool:
-        return bool(
-            self.exists
-            and not self.error
-            and self.carrier in ALLOWED_CARRIERS
-            and self.decided_at.strip()
-        )
+    def is_bootstrap(self) -> bool:
+        return bool(self.exists and not self.error and self.phase == PHASE_BOOTSTRAP)
 
     def to_payload(self) -> dict[str, Any]:
         return {
             "path": self.path,
             "exists": bool(self.exists),
-            "carrier": self.carrier,
-            "decided_at": self.decided_at,
-            "note": self.note,
-            "allows_degraded": self.allows_degraded,
+            "phase": self.phase,
+            "bootstrap": self.is_bootstrap,
             "error": self.error,
         }
 
@@ -149,11 +157,7 @@ class CarrierDecision:
             return f"carrier decision missing ({self.path})"
         if self.error:
             return f"carrier decision unreadable ({self.error})"
-        if self.carrier not in ALLOWED_CARRIERS:
-            return f"carrier={self.carrier or 'empty'} 未定（degraded 需 pr-only / mirror / local）"
-        if not self.decided_at.strip():
-            return "decided_at 为空（degraded 需留档决策时间）"
-        return f"carrier={self.carrier} decided_at={self.decided_at}"
+        return f"phase={self.phase or 'empty'}"
 
 _MISSING = object()
 
@@ -263,7 +267,7 @@ class ChannelResult:
 @dataclass(slots=True)
 class LivenessResult:
     ok: bool
-    status: str  # ok | dead | degraded | stale | failed | unknown | unverifiable
+    status: str  # ok | dead | stale | failed | unknown | unverifiable | bootstrap
     channels: list[ChannelResult] = field(default_factory=list)
     detail: str = ""
     repo: str = ""
@@ -271,7 +275,10 @@ class LivenessResult:
     provider: str = "gh"
     carrier: str = CARRIER_GITHUB
     carrier_decision: CarrierDecision | None = None
-    degraded: bool = False
+    phase: str = ""
+    bootstrap: bool = False
+    bootstrap_invalid: bool = False
+    bootstrap_evidence: str = ""
 
     def channel(self, event: str) -> ChannelResult | None:
         for item in self.channels:
@@ -297,9 +304,13 @@ class LivenessResult:
             # The owner-facing fixed line, kept alongside the per-channel detail:
             # "unknown" is one whole-layer verdict, never a per-trigger nuance.
             lines.append(CONCLUSION_UNKNOWN)
-        if self.degraded:
-            carrier = (self.carrier_decision.carrier if self.carrier_decision else "") or "unknown"
-            lines.append(f"CI liveness: DEGRADED — push 通道失效已按 carrier={carrier} 留档，整体不判为通过")
+        if self.bootstrap_invalid:
+            # The switch outlived its reason: main already carries a verified
+            # tree, so `phase: bootstrap` is now a false statement.
+            return [CONCLUSION_BOOTSTRAP_INVALID]
+        if self.bootstrap:
+            # Fixed text, so nobody can reword "not blocked" into "passed".
+            return [CONCLUSION_BOOTSTRAP, CONCLUSION_BOOTSTRAP_NOTE]
         return lines
 
     def conclusion_line(self) -> str:
@@ -316,7 +327,10 @@ class LivenessResult:
             "repo": self.repo,
             "provider": self.provider,
             "carrier": self.carrier,
-            "degraded": bool(self.degraded),
+            "phase": self.phase,
+            "bootstrap": bool(self.bootstrap),
+            "bootstrap_invalid": bool(self.bootstrap_invalid),
+            "bootstrap_evidence": self.bootstrap_evidence,
             "carrier_decision": self.carrier_decision.to_payload() if self.carrier_decision else None,
             "channels": [item.to_payload() for item in self.channels],
             "base_sha": push.base_sha if push is not None else "",
@@ -330,8 +344,8 @@ class LivenessResult:
 class Report:
     static: StaticResult
     liveness: LivenessResult | None
-    # "ok" | "static_failed" | "dead" | "degraded" | "stale" | "failed" |
-    # "unknown" | "unverifiable"
+    # "ok" | "static_failed" | "dead" | "stale" | "failed" | "unknown" |
+    # "unverifiable" | "bootstrap" | "bootstrap_invalid"
     verdict: str
 
     @property
@@ -342,8 +356,10 @@ class Report:
             return STATIC_EXIT
         if self.verdict == STATUS_UNVERIFIABLE:
             return UNVERIFIABLE_EXIT
-        if self.verdict == STATUS_DEGRADED:
-            return DEGRADED_EXIT
+        if self.verdict == STATUS_BOOTSTRAP:
+            return BOOTSTRAP_EXIT
+        if self.verdict == STATUS_BOOTSTRAP_INVALID:
+            return LIVENESS_EXIT
         return LIVENESS_EXIT
 
     def to_payload(self) -> dict[str, Any]:
@@ -986,11 +1002,145 @@ def select_provider(*, name: str = "gh", root: Path | None = None) -> LivenessPr
     return GhProvider(root=root)
 
 
-def load_carrier_decision(root: Path | None = None) -> CarrierDecision:
-    """Read `.github/ci-carrier.yml`: which carrier is supposed to prove main?
+def _local_tree(*, root: Path | None, rev: str) -> str:
+    """Tree SHA of `rev`, from the local object database when it is there."""
 
-    The file records a decision, not a permission slip. It can only explain a
-    missing push run (degraded); it can never explain away an unverified main tip.
+    if root is None or not rev:
+        return ""
+    code, stdout, _stderr = _exec(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{rev}^{{tree}}"])
+    return stdout.strip() if code == 0 else ""
+
+
+def _commit_tree(*, root: Path | None, repo: str, sha: str) -> str:
+    tree = _local_tree(root=root, rev=sha)
+    if tree:
+        return tree
+    code, stdout, _stderr = _exec(
+        ["gh", "api", f"repos/{repo}/git/commits/{sha}", "--jq", ".tree.sha"]
+    )
+    if code != 0:
+        return ""
+    return stdout.strip().splitlines()[0].strip() if stdout.strip() else ""
+
+
+def _main_tip_tree(*, root: Path | None, carrier: LivenessProvider, repo: str) -> tuple[str, str, str]:
+    """(main_sha, main_tree, detail) — local git first, then the carrier."""
+
+    for ref in ("origin/main", "main"):
+        sha = ""
+        if root is not None:
+            code, stdout, _stderr = _exec(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", ref])
+            sha = stdout.strip() if code == 0 else ""
+        if not sha:
+            continue
+        tree = _local_tree(root=root, rev=sha) or _commit_tree(root=None, repo=repo, sha=sha)
+        if tree:
+            return sha, tree, ""
+    main_sha, detail = carrier.resolve_base_sha(repo=repo)
+    if not main_sha:
+        return "", "", detail or "cannot read main sha"
+    tree = _commit_tree(root=root, repo=repo, sha=main_sha)
+    if not tree:
+        return main_sha, "", f"cannot read tree of main {main_sha[:7]}"
+    return main_sha, tree, ""
+
+
+def _bootstrap_legitimacy(
+    *, carrier: LivenessProvider, repo: str, root: Path | None
+) -> tuple[str, str]:
+    """Has main already absorbed a pull_request-verified commit/tree?
+
+    Returns ("legit"|"not-legit"|"unknown", detail). "legit" means `phase:
+    bootstrap` has outlived its reason: main's tree equals the tree of some PR
+    head, or main's tip is a SHA a PR run actually carried.
+    """
+
+    main_sha, main_tree, detail = _main_tip_tree(root=root, carrier=carrier, repo=repo)
+    if not main_sha:
+        return "unknown", detail or "cannot read main tip"
+    ok, payload, fetch_detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
+    if not ok or payload is None:
+        return "unknown", fetch_detail or "cannot read pull_request runs"
+    raw = payload.get("workflow_runs")
+    runs = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    heads: list[str] = []
+    for run in runs:
+        sha = str(run.get("head_sha") or "").strip()
+        if sha and sha not in heads:
+            heads.append(sha)
+    if not heads:
+        return "not-legit", "no pull_request run head recorded yet"
+    if main_sha in heads:
+        return "legit", f"main tip {main_sha[:7]} is a PR run head"
+    if not main_tree:
+        return "unknown", f"cannot read tree of main {main_sha[:7]}"
+    looked = 0
+    for sha in heads:
+        tree = _commit_tree(root=root, repo=repo, sha=sha)
+        if not tree:
+            continue
+        looked += 1
+        if tree == main_tree:
+            return "legit", f"main tree {main_tree[:7]} equals PR head {sha[:7]}"
+    if not looked:
+        return "unknown", "cannot read the tree of any PR head"
+    return "not-legit", f"main tree {main_tree[:7]} differs from {looked} PR head tree(s)"
+
+
+def _apply_bootstrap(
+    result: LivenessResult,
+    *,
+    carrier: LivenessProvider,
+    repo: str,
+    root: Path | None,
+) -> None:
+    """Bootstrap turns blocking off — but only while the code says it is legal."""
+
+    decision = result.carrier_decision
+    result.phase = decision.phase if decision is not None else ""
+    verdict, evidence = _bootstrap_legitimacy(carrier=carrier, repo=repo, root=root)
+    result.bootstrap_evidence = evidence
+    if verdict == "unknown":
+        # Cannot prove the season is over, and cannot claim it is legitimate
+        # either: unverified is the honest answer.
+        result.status = STATUS_UNKNOWN
+        result.ok = False
+        result.bootstrap = False
+        result.detail = f"cannot verify bootstrap legitimacy: {evidence}"
+        return
+    if verdict == "legit":
+        result.status = STATUS_BOOTSTRAP_INVALID
+        result.ok = False
+        result.bootstrap = False
+        result.bootstrap_invalid = True
+        result.detail = evidence
+        return
+    push = result.push
+    if push is not None and push.status == STATUS_DEAD:
+        # The pull_request channel is deliberately *not* consulted: inside CI its
+        # newest run is this very gate, so a red PR channel here would mean
+        # "bootstrap is not allowed because bootstrap is blocked" — self-defeating.
+        # Bootstrap only ever softens "push never runs"; a live push channel
+        # makes `phase: bootstrap` illegitimate above, and a STALE/FAILED push
+        # channel is a different failure that stays red.
+        result.status = STATUS_BOOTSTRAP
+        # Neither a pass nor a failure: its own bucket (exit 5). `ok` stays False
+        # so no summary can ever add it to the passed count.
+        result.ok = False
+        result.bootstrap = True
+        result.detail = f"bootstrap (phase={result.phase}): blocking disabled — {evidence}"
+        return
+    # Anything else on the push channel keeps its own verdict: bootstrap only
+    # ever softens "push never runs", never a real red.
+    result.detail = f"bootstrap not applicable (push={getattr(result.push, 'status', 'missing')}): {evidence}"
+
+
+def load_carrier_decision(root: Path | None = None) -> CarrierDecision:
+    """Read `.github/ci-carrier.yml`: is the gate in its bootstrap season?
+
+    The file records a season, not a permission slip. It only ever turns
+    blocking off, never an unverified main tip green, and it stops being legal
+    the moment main carries a verified tree — see `_bootstrap_legitimacy`.
     """
 
     base = Path(root) if root is not None else Path.cwd()
@@ -1016,17 +1166,25 @@ def read_carrier_decision(path: Path) -> CarrierDecision:
         # `decided-at:` spell itself into an "approved" carrier silently.
         decision.error = "unknown key(s) in ci-carrier.yml: " + ", ".join(unknown)
         return decision
-    decision.carrier = str(payload.get("carrier") or "").strip()
-    decided_at = payload.get("decided_at")
-    decision.decided_at = "" if decided_at is None else str(decided_at).strip()
-    decision.note = str(
-        payload.get("note") or payload.get("push_channel_note") or ""
-    ).strip()
+    phase = str(payload.get("phase") or "").strip()
+    if phase not in ALLOWED_PHASES:
+        # Never silently read "bootstrap" out of a typo, and never fall back to
+        # steady either: an unreadable season is a configuration error.
+        decision.error = (
+            f"phase must be {' or '.join(ALLOWED_PHASES)} in ci-carrier.yml "
+            f"(got {phase or 'empty'})"
+        )
+        return decision
+    decision.phase = phase
     return decision
 
 
 def _overall_status(channels: list[ChannelResult], *, carrier_decision: CarrierDecision | None) -> tuple[str, bool, bool, str]:
-    """Fold per-channel statuses into (status, ok, degraded, detail)."""
+    """Fold per-channel statuses into (status, ok, degraded, detail).
+
+    `degraded` is kept for call compatibility and is always False: the only
+    non-blocking season is `phase: bootstrap`, decided above this fold.
+    """
 
     by_event = {item.event: item for item in channels}
     push = by_event.get(CHANNEL_PUSH)
@@ -1039,21 +1197,20 @@ def _overall_status(channels: list[ChannelResult], *, carrier_decision: CarrierD
         detail = f"cannot read GitHub API ({', '.join(item.event for item in unknown)})"
         return STATUS_UNKNOWN, False, False, f"{detail}: {causes}" if causes else detail
     statuses = {item.event: item.status for item in channels}
-    if (
-        push is not None
-        and pull is not None
-        and push.status == STATUS_DEAD
-        and pull.status in (STATUS_OK, STATUS_PENDING)
-    ):
-        decision = carrier_decision
-        if decision is not None and decision.allows_degraded:
-            return STATUS_DEGRADED, False, True, f"push channel dead, carrier decision on file: {decision.reason()}"
-        reason = decision.reason() if decision is not None else "carrier decision missing"
+    if push is not None and push.status == STATUS_DEAD:
+        # No file excuses a dead push channel any more: only a *legitimate*
+        # bootstrap season does, and that is decided by `_bootstrap_legitimacy`.
+        reason = (
+            carrier_decision.reason()
+            if carrier_decision is not None
+            else f"carrier decision missing ({CARRIER_DECISION_FILE})"
+        )
+        pull_status = pull.status if pull is not None else "missing"
         return (
             STATUS_DEAD,
             False,
             False,
-            f"push channel dead and no carrier decision on file ({reason}): hard red",
+            f"push channel dead ({reason}), pull_request={pull_status}: hard red",
         )
     if all(item.status in (STATUS_OK, STATUS_PENDING) for item in channels):
         return STATUS_OK, True, False, "all channels live: " + ", ".join(
@@ -1113,7 +1270,7 @@ def check_liveness(
         _pull_request_channel(carrier=carrier, repo=repo, window_days=window, now=now),
     ]
     status, ok, degraded, detail = _overall_status(channels, carrier_decision=carrier_decision)
-    return LivenessResult(
+    result = LivenessResult(
         ok=ok,
         status=status,
         channels=channels,
@@ -1123,8 +1280,11 @@ def check_liveness(
         provider=carrier.name,
         carrier=carrier.carrier,
         carrier_decision=carrier_decision,
-        degraded=degraded,
     )
+    _ = degraded  # the fold still reports it; bootstrap is the only soft season
+    if carrier_decision is not None and carrier_decision.is_bootstrap:
+        _apply_bootstrap(result, carrier=carrier, repo=repo, root=getattr(carrier, "root", None))
+    return result
 
 
 # --------------------------------------------------------------------------
@@ -1240,8 +1400,8 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help=(
             "Carrier decision file (default: <root>/.github/ci-carrier.yml). "
-            "It can only excuse a dead push channel when carrier is pr-only/mirror/local "
-            "with a non-empty decided_at."
+            "It holds one key, phase: bootstrap|steady. bootstrap disables blocking "
+            "only while main does not already carry a PR-verified tree."
         ),
     )
     parser.add_argument(
@@ -1263,6 +1423,16 @@ def main(argv: list[str] | None = None) -> int:
         Path(str(args.workflow)).expanduser().resolve() if args.workflow else None
     )
 
+    decision = (
+        read_carrier_decision(Path(str(args.carrier_file)))
+        if args.carrier_file
+        else load_carrier_decision(root)
+    )
+    if decision.error and not bool(args.skip_liveness):
+        # A season nobody can parse is not a season: refuse to guess bootstrap
+        # or steady, and do not let a typo silently keep the gate soft.
+        print(f"error: {decision.error}", file=sys.stderr)
+        return USAGE_EXIT
     report = build_report(
         root=root,
         workflow_path=workflow_path,
@@ -1271,11 +1441,7 @@ def main(argv: list[str] | None = None) -> int:
         skip_liveness=bool(args.skip_liveness),
         provider=select_provider(name=str(args.provider), root=root),
         expected_sha=str(args.expect_sha) if args.expect_sha else None,
-        carrier_decision=(
-            read_carrier_decision(Path(str(args.carrier_file)))
-            if args.carrier_file
-            else load_carrier_decision(root)
-        ),
+        carrier_decision=decision,
     )
     _print_report(report=report, json_output=bool(args.json_output))
     return report.exit_code
