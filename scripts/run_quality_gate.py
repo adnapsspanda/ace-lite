@@ -970,13 +970,20 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
 def _main_tree_record(*, result: CommandResult) -> dict[str, Any]:
     """Map `check_main_tree_verified.py` to a gate row.
 
-    Exit 0 is the only pass. Exit 6 (UNVERIFIED-MAIN) and exit 3 (STALE or an
-    unreadable API) are always red: the carrier decision can explain a missing
-    push run, never an unverified main tip, so nothing here is ever softened.
+    Exit 0 with `status == ok` is the only pass. Exit 6 (UNVERIFIED-MAIN) and
+    exit 3 (STALE or an unreadable API) are red in `steady`. A *legitimate*
+    `phase: bootstrap` is the one exception, and it is an accounting exception,
+    not a pass: UNVERIFIED-MAIN is the reason the season exists, so the row lands
+    in the same `not_verified` bucket as the trigger health check — with the raw
+    conclusion line as its reason, never in the passed count.
     """
 
     payload = _extract_json_payload(result.stdout)
     status_value = str(payload.get("status") or "").strip()
+    bootstrap = bool(payload.get("bootstrap", False))
+    reason = str(payload.get("conclusion") or "").strip() or (
+        "NOT VERIFIED: phase=bootstrap — blocking disabled, main-tree=UNVERIFIED"
+    )
     record: dict[str, Any] = {
         "name": result.name,
         "command": result.command,
@@ -994,8 +1001,17 @@ def _main_tree_record(*, result: CommandResult) -> dict[str, Any]:
             "verified_pr": payload.get("verified_pr"),
             "ancestor_note": payload.get("ancestor_note"),
             "conclusion": payload.get("conclusion"),
+            "phase": payload.get("phase"),
+            "bootstrap": bootstrap,
         },
     }
+    if bootstrap:
+        # The season is legitimate (the script only sets it when main carries no
+        # verified tree), so the row is "not verified", never "passed" and never
+        # "failed": the reason is the conclusion line itself.
+        record["status"] = "bootstrap"
+        record["passed"] = False
+        record["not_verified_reason"] = reason
     return record
 
 

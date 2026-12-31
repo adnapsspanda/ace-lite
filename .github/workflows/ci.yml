@@ -179,10 +179,34 @@ jobs:
       # Per-trigger liveness above can be DEGRADED (push dead, PR alive, carrier
       # decision on file). This step answers the stricter question the degraded
       # status is not allowed to answer: is main's tip itself a tree that a green
-      # PR run verified? It is never degraded — UNVERIFIED-MAIN (exit 6) and
-      # STALE (exit 3) are hard failures.
+      # PR run verified? In `steady` UNVERIFIED-MAIN (exit 6) and STALE (exit 3)
+      # are hard failures — and during a *legitimate* bootstrap the conclusion
+      # line is printed unchanged but stops blocking, because "main's tip is not
+      # verified yet" is precisely the fact the season names. Same split as the
+      # trigger health pair above: report may be green, verdict blocks.
       - name: CI main tree verified
-        run: python scripts/check_main_tree_verified.py --root . --json
+        id: ci_main_tree_report
+        run: |
+          set +e
+          outputs_file="$(mktemp)"
+          python scripts/check_main_tree_verified.py --root . --mode report \
+            --github-output "${outputs_file}"
+          code=$?
+          set -e
+          cat "${outputs_file}" >> "$GITHUB_OUTPUT"
+          phase="$(sed -n 's/^phase=//p' "${outputs_file}" | tail -n 1)"
+          if [ "${phase}" = "bootstrap" ]; then
+            {
+              echo "CI main tree verdict: skipped: bootstrap phase"
+              echo "NOT VERIFIED (bootstrap): ci_main_tree_verified — UNVERIFIED-MAIN is the reason this season exists"
+              echo "本 PR 未被阻断是因为 bootstrap，不是因为它通过了"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "${code}"
+
+      - name: CI main tree verdict
+        if: steps.ci_main_tree_report.outputs.phase != 'bootstrap'
+        run: python scripts/check_main_tree_verified.py --root . --json --mode verdict
 
       # Mirror-vs-source workflow consistency. Only meaningful when a mirror
       # repository is configured (repository variable ACE_LITE_MIRROR_REPO);

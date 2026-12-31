@@ -178,7 +178,7 @@ def test_payload_carries_both_shas_and_trees(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_main_writes_json_after_the_conclusion_line(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     module = _load()
 
@@ -190,10 +190,146 @@ def test_main_writes_json_after_the_conclusion_line(
         ),
     )
 
-    code = module.main(["--root", ".", "--repo", "owner/name", "--json"])
+    # A root without a carrier file: no season, so UNVERIFIED-MAIN still blocks.
+    code = module.main(["--root", str(tmp_path), "--repo", "owner/name", "--json"])
 
     out = capsys.readouterr().out
     assert code == 6
     assert "CI gate: UNVERIFIED-MAIN" in out
     payload = json.loads(out.strip().splitlines()[-1])
     assert payload["status"] == "unverified_main"
+
+
+# --------------------------------------------------------------------------
+# The bootstrap season, applied to main-tree
+# --------------------------------------------------------------------------
+
+
+def _write_carrier(root: Path, text: str) -> None:
+    carrier = root / ".github" / "ci-carrier.yml"
+    carrier.parent.mkdir(parents=True, exist_ok=True)
+    carrier.write_text(text, encoding="utf-8")
+
+
+def _stub_tree(
+    module: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    status: str,
+) -> None:
+    monkeypatch.setattr(
+        module,
+        "check_main_tree",
+        lambda **_: module.TreeResult(
+            ok=status == module.STATUS_OK,
+            status=status,
+            main_sha=MAIN_SHA,
+            main_tree=MAIN_TREE,
+            verified_sha=OLD_SHA,
+            verified_tree=OLD_TREE,
+            verified_run_id=42,
+            detail="main tip 9323676 从未出现在任何 PR run 的 head 里",
+        ),
+    )
+
+
+def test_report_mode_is_green_on_a_legitimate_bootstrap(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    module = _load()
+    _write_carrier(tmp_path, "phase: bootstrap\n")
+    _stub_tree(module, monkeypatch, status=module.STATUS_UNVERIFIED_MAIN)
+    outputs = tmp_path / "out"
+
+    code = module.main(
+        ["--root", str(tmp_path), "--mode", "report", "--github-output", str(outputs), "--json"]
+    )
+
+    out = capsys.readouterr().out
+    # The conclusion line is unchanged — only blocking moved.
+    assert code == 0
+    assert "CI gate: UNVERIFIED-MAIN" in out
+    assert "NOT VERIFIED (bootstrap):" in out
+    assert "phase=bootstrap" in outputs.read_text(encoding="utf-8")
+    payload = json.loads(out.strip().splitlines()[-1])
+    assert payload["bootstrap"] is True
+    assert payload["exit_code"] == 0
+    assert payload["mode"] == "report"
+
+
+def test_verdict_mode_is_green_for_the_same_legitimate_bootstrap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    module = _load()
+    _write_carrier(tmp_path, "phase: bootstrap\n")
+    _stub_tree(module, monkeypatch, status=module.STATUS_UNVERIFIED_MAIN)
+
+    assert module.main(["--root", str(tmp_path), "--mode", "verdict"]) == 0
+
+
+def test_report_mode_without_a_carrier_file_is_exit_3_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    module = _load()
+    _stub_tree(module, monkeypatch, status=module.STATUS_UNVERIFIED_MAIN)
+
+    code = module.main(["--root", str(tmp_path), "--mode", "report"])
+
+    out = capsys.readouterr().out
+    assert code == 3
+    assert "CI carrier: no decision" in out
+
+
+@pytest.mark.parametrize(
+    "carrier_text",
+    [
+        "phase: bootstrap\nwaivers:\n  - id: w1\n",
+        "phase: bootstrap\nbootstrap_until: 2027-01-31\n",
+    ],
+)
+def test_report_mode_with_an_illegal_carrier_is_exit_2(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, carrier_text: str
+) -> None:
+    module = _load()
+    _write_carrier(tmp_path, carrier_text)
+    _stub_tree(module, monkeypatch, status=module.STATUS_UNVERIFIED_MAIN)
+
+    assert module.main(["--root", str(tmp_path), "--mode", "report"]) == 2
+
+
+def test_bootstrap_that_outlived_its_reason_is_exit_3_and_named(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    module = _load()
+    _write_carrier(tmp_path, "phase: bootstrap\n")
+    _stub_tree(module, monkeypatch, status=module.STATUS_OK)
+
+    code = module.main(["--root", str(tmp_path), "--mode", "report"])
+
+    out = capsys.readouterr().out
+    assert code == 3
+    assert (
+        "CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree"
+        in out
+    )
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("ok", 0),
+        ("stale", 3),
+        ("unknown", 3),
+        ("unverified_main", 6),
+    ],
+)
+def test_steady_keeps_the_original_verdicts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, status: str, expected: int
+) -> None:
+    module = _load()
+    _write_carrier(tmp_path, "phase: steady\n")
+    _stub_tree(module, monkeypatch, status=status)
+
+    assert module.main(["--root", str(tmp_path), "--mode", "report"]) == expected
+    assert module.main(["--root", str(tmp_path), "--mode", "verdict"]) == expected
+

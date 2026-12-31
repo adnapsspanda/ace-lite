@@ -1148,6 +1148,64 @@ def test_gate_counts_not_verified_apart_from_skipped() -> None:
 
 
 # --------------------------------------------------------------------------
+# main-tree under the same season: accounting, never a pass and never a failure
+# --------------------------------------------------------------------------
+
+
+def _main_tree_payload(*, status: str, bootstrap: bool) -> dict[str, Any]:
+    return {
+        "layer": "main-tree",
+        "ok": status == "ok",
+        "status": status,
+        "main_sha": "932367662ece15312474184ff0bcde26e1dd5013",
+        "main_tree": "010ad5a2ace277a6ab6e2854848ee32d1efa2b13",
+        "verified_sha": "f404cd792109591ca2afe84dc385504cb5b4d864",
+        "verified_tree": "452df78778b3d2ab8f134242ee1e86fadcf800f8",
+        "phase": "bootstrap" if bootstrap else "none",
+        "bootstrap": bootstrap,
+        "conclusion": "CI gate: UNVERIFIED-MAIN — main tip 9323676 从未出现在任何 PR run 的 head 里",
+    }
+
+
+def test_gate_puts_main_tree_bootstrap_in_the_not_verified_bucket() -> None:
+    module = _load_gate_module()
+    result = module.CommandResult(
+        name=module.CI_MAIN_TREE_STEP,
+        command=["python", module.CI_MAIN_TREE_SCRIPT],
+        returncode=0,
+        stdout=json.dumps(_main_tree_payload(status="unverified_main", bootstrap=True)),
+        stderr="",
+        elapsed_ms=1.0,
+    )
+
+    record = module._main_tree_record(result=result)
+
+    assert record["status"] == "bootstrap"
+    # Green in CI, but never counted as a pass: the whole reason is unverified.
+    assert record["passed"] is False
+    assert "CI gate: UNVERIFIED-MAIN" in record["not_verified_reason"]
+    assert record["ci_main_tree"]["bootstrap"] is True
+
+
+def test_gate_keeps_steady_main_tree_unverified_as_a_failure() -> None:
+    module = _load_gate_module()
+    result = module.CommandResult(
+        name=module.CI_MAIN_TREE_STEP,
+        command=["python", module.CI_MAIN_TREE_SCRIPT],
+        returncode=6,
+        stdout=json.dumps(_main_tree_payload(status="unverified_main", bootstrap=False)),
+        stderr="",
+        elapsed_ms=1.0,
+    )
+
+    record = module._main_tree_record(result=result)
+
+    assert record["status"] == "failed"
+    assert record["passed"] is False
+    assert "not_verified_reason" not in record
+
+
+# --------------------------------------------------------------------------
 # Two steps, not one: the report step's own exit codes, and the CSV split
 # --------------------------------------------------------------------------
 
@@ -1298,3 +1356,25 @@ def test_ci_workflow_splits_report_and_verdict_steps() -> None:
     assert "main" in triggers["push"]["branches"]
     assert "pull_request" in triggers
     assert "workflow_dispatch" in triggers
+
+
+def test_ci_workflow_splits_main_tree_report_and_verdict_steps() -> None:
+    """main-tree gets the same pair: a green report step, a blocking verdict step."""
+
+    steps = _quality_steps()
+    by_name = {step.get("name"): step for step in steps}
+
+    report = by_name["CI main tree verified"]
+    assert report["id"] == "ci_main_tree_report"
+    assert "--mode report" in str(report["run"])
+    assert 'echo "CI main tree verdict: skipped: bootstrap phase"' in str(report["run"])
+    assert "NOT VERIFIED" in str(report["run"])
+    # Both accounting rows must reach the step summary, not just one.
+    assert "UNVERIFIED-MAIN is the reason this season exists" in str(report["run"])
+
+    verdict = by_name["CI main tree verdict"]
+    assert "--mode verdict" in str(verdict["run"])
+    assert verdict["if"] == "steps.ci_main_tree_report.outputs.phase != 'bootstrap'"
+
+    names = [step.get("name") for step in steps]
+    assert names.index("CI main tree verified") < names.index("CI main tree verdict")

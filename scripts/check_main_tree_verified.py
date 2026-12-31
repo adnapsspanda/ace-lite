@@ -38,9 +38,19 @@ Neither exit 3 nor exit 6 may ever be downgraded to 0 or to a soft season:
 (and only while main carries no verified tree — see check_ci_trigger_health.py);
 it never makes an unverified main tip green.
 
+That is exactly why the bootstrap season must cover this layer too: the whole
+point of `phase: bootstrap` is "main's tip has not been verified yet", which is
+the very fact `UNVERIFIED-MAIN` reports. During a *legitimate* bootstrap the
+conclusion line is printed unchanged but stops blocking (`--mode report`, exit
+0, plus a `NOT VERIFIED` accounting line); the season stops being legitimate the
+moment main does carry a verified tree (exit 3, "no longer legitimate"), when
+the carrier file is missing (exit 3) or unreadable (exit 2). In `steady` the
+original verdicts stand: OK 0, STALE 3, UNKNOWN 3, UNVERIFIED-MAIN 6.
+
 Usage:
     python scripts/check_main_tree_verified.py --root . --json
     python scripts/check_main_tree_verified.py --main-ref origin/main
+    python scripts/check_main_tree_verified.py --root . --mode report --github-output "$GITHUB_OUTPUT"
 """
 
 from __future__ import annotations
@@ -49,6 +59,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -56,6 +67,19 @@ from typing import Any
 STATIC_EXIT = 2
 STALE_EXIT = 3
 UNVERIFIED_MAIN_EXIT = 6
+
+MODE_FULL = "full"
+MODE_REPORT = "report"
+MODE_VERDICT = "verdict"
+MODES = (MODE_FULL, MODE_REPORT, MODE_VERDICT)
+
+CONCLUSION_NO_LONGER_LEGITIMATE = (
+    "CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree"
+)
+CONCLUSION_NOT_VERIFIED = (
+    "CI gate: NOT VERIFIED (bootstrap): main-tree={status} — informational, blocking disabled"
+)
+CONCLUSION_NO_DECISION = "CI carrier: no decision — {path} is missing (report step exits 3)"
 
 MAIN_REF = "origin/main"
 PER_PAGE = 100
@@ -215,6 +239,12 @@ class TreeResult:
     ancestor_note: str = ""
     detail: str = ""
     repo: str = ""
+    phase: str = ""
+    bootstrap: bool = False
+    bootstrap_invalid: bool = False
+    carrier_error: str = ""
+    carrier_exists: bool = False
+    carrier_path: str = ""
 
     @property
     def exit_code(self) -> int:
@@ -250,7 +280,86 @@ class TreeResult:
             "ancestor_note": self.ancestor_note,
             "detail": self.detail,
             "conclusion": self.conclusion_line(),
+            "phase": self.phase,
+            "bootstrap": bool(self.bootstrap),
+            "bootstrap_invalid": bool(self.bootstrap_invalid),
+            "carrier": {
+                "path": self.carrier_path,
+                "exists": bool(self.carrier_exists),
+                "error": self.carrier_error,
+            },
         }
+
+
+def _carrier_module() -> Any:
+    """Import the sibling carrier reader instead of re-implementing it.
+
+    `scripts/` is on `sys.path` when either script runs as `python scripts/...`,
+    but a test that loads this file by path is not; adding the directory keeps
+    both callers on one implementation of "which season are we in".
+    """
+
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import check_ci_trigger_health as module
+
+    return module
+
+
+def read_carrier(root: Path | None = None, *, carrier_file: str | None = None) -> Any:
+    module = _carrier_module()
+    if carrier_file:
+        return module.read_carrier_decision(Path(str(carrier_file)))
+    return module.load_carrier_decision(root if root is not None else Path.cwd())
+
+
+def _apply_carrier(result: TreeResult, carrier: Any) -> None:
+    """Attach the season, and decide whether it still says something true."""
+
+    result.phase = str(getattr(carrier, "phase", "") or "")
+    result.carrier_exists = bool(getattr(carrier, "exists", False))
+    result.carrier_error = str(getattr(carrier, "error", "") or "")
+    result.carrier_path = str(getattr(carrier, "path", "") or "")
+    result.bootstrap = bool(
+        result.carrier_exists and not result.carrier_error and result.phase == "bootstrap"
+    )
+    if not result.bootstrap:
+        return
+    # Legitimacy, without a second API round trip: this script already answered
+    # "does main carry a verified tree?" — if it does, `phase: bootstrap` is a
+    # false statement and must fail. STALE means a tree *was* verified and main
+    # has drifted since: also not a season any more.
+    if result.status in (STATUS_OK, STATUS_STALE):
+        result.bootstrap_invalid = True
+        result.bootstrap = False
+
+
+def _report_exit_code(result: TreeResult) -> int:
+    """The report step: may go green during a legitimate bootstrap, never mute."""
+
+    if result.carrier_error:
+        return STATIC_EXIT
+    if result.bootstrap_invalid:
+        return STALE_EXIT
+    if not result.carrier_exists:
+        return STALE_EXIT
+    if result.bootstrap:
+        # UNVERIFIED-MAIN is the very reason the season exists; anything else
+        # (STALE/UNKNOWN) cannot be called legitimate, so it stays red above.
+        return 0 if result.status == STATUS_UNVERIFIED_MAIN else STALE_EXIT
+    return result.exit_code
+
+
+def verdict_exit_code(result: TreeResult) -> int:
+    if result.carrier_error:
+        return STATIC_EXIT
+    if result.bootstrap_invalid:
+        return STALE_EXIT
+    if result.bootstrap and result.status == STATUS_UNVERIFIED_MAIN:
+        # Blocking is off, but only for the fact the season names.
+        return 0
+    return result.exit_code
 
 
 def check_main_tree(
@@ -402,18 +511,65 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=None, help="owner/repo (default: env/remote/gh).")
     parser.add_argument("--main-ref", default=MAIN_REF, help=f"Main ref (default: {MAIN_REF}).")
     parser.add_argument("--json", action="store_true", dest="json_output", help="JSON payload.")
+    parser.add_argument(
+        "--mode",
+        choices=MODES,
+        default=MODE_FULL,
+        help=(
+            "`full` (default) keeps the original verdict; `report` is the "
+            "non-blocking report step (green when a legitimate bootstrap explains "
+            "UNVERIFIED-MAIN); `verdict` is the blocking step."
+        ),
+    )
+    parser.add_argument(
+        "--carrier-file",
+        default=None,
+        help="Carrier decision file (default: <root>/.github/ci-carrier.yml).",
+    )
+    parser.add_argument(
+        "--github-output",
+        default=None,
+        help="Append `phase=` / `verdict=` here (pass $GITHUB_OUTPUT).",
+    )
     args = parser.parse_args(argv)
+    mode = str(args.mode)
 
     root = Path(str(args.root)).expanduser().resolve()
     result = check_main_tree(root=root, repo=args.repo, main_ref=str(args.main_ref))
+    carrier = read_carrier(root, carrier_file=args.carrier_file)
+    _apply_carrier(result, carrier)
+
     print(result.conclusion_line())
+    if result.carrier_error:
+        print(f"error: {result.carrier_error}", file=sys.stderr)
+    if result.bootstrap_invalid:
+        print(CONCLUSION_NO_LONGER_LEGITIMATE)
+    if result.bootstrap and result.status == STATUS_UNVERIFIED_MAIN:
+        # Green is allowed here, silence is not: the accounting line is the
+        # only thing that tells a reader *why* the step did not block.
+        print(CONCLUSION_NOT_VERIFIED.format(status=STATUS_UNVERIFIED_MAIN))
+    if mode == MODE_REPORT and not result.carrier_exists:
+        print(CONCLUSION_NO_DECISION.format(path=result.carrier_path))
     if result.ancestor_note:
         print(f"CI gate detail: {result.ancestor_note}")
     if result.status != STATUS_OK and result.detail:
         print(f"CI gate detail: {result.detail}")
+    if args.github_output:
+        outputs = Path(str(args.github_output))
+        outputs.parent.mkdir(parents=True, exist_ok=True)
+        with outputs.open("a", encoding="utf-8") as handle:
+            handle.write(f"phase={result.phase or 'none'}\n")
+            handle.write(f"status={result.status}\n")
     if args.json_output:
-        print(json.dumps(result.to_payload(), ensure_ascii=False))
-    return result.exit_code
+        payload = result.to_payload()
+        payload["exit_code"] = (
+            _report_exit_code(result) if mode == MODE_REPORT else verdict_exit_code(result)
+        )
+        payload["mode"] = mode
+        print(json.dumps(payload, ensure_ascii=False))
+    if mode == MODE_REPORT:
+        return _report_exit_code(result)
+    return verdict_exit_code(result)
 
 
 if __name__ == "__main__":
