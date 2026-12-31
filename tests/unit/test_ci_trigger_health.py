@@ -96,6 +96,9 @@ def _fake_gh(  # type: ignore[no-untyped-def]
     base_sha_returncode: int = 0,
     trees: dict[str, str] | None = None,
     merged_prs: list[dict[str, Any]] | None = None,
+    local_main_sha: str | None = None,
+    fetched_main_sha: str | None = None,
+    fetch_fails: bool = False,
 ) -> list[list[str]]:
     """Fake every external process, routing `actions/runs` by the event in the URL.
 
@@ -105,18 +108,40 @@ def _fake_gh(  # type: ignore[no-untyped-def]
     """
 
     calls: list[list[str]] = []
+    state = {"fetched": False}
 
     def fake_run(command, **kwargs):  # type: ignore[no-untyped-def]
         calls.append(list(command))
         if raises is not None:
             raise raises
         text = " ".join(str(part) for part in command)
+        if " fetch " in f" {text} ":
+            # `git fetch origin <refspec>` into the scratch ref. A default run
+            # fetches fine (as a networked runner does); `fetch_fails` simulates
+            # a runner where *both* attempts fail.
+            if fetch_fails:
+                return subprocess.CompletedProcess(command, 128, "", "could not fetch")
+            state["fetched"] = True
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if "update-ref" in text:
+            # The gate deletes the scratch ref again before deciding.
+            state["deleted"] = True
+            return subprocess.CompletedProcess(command, 0, "", "")
         if "ls-remote" in text:
             output = f"{base_sha}\trefs/heads/main\n" if base_sha else ""
             return subprocess.CompletedProcess(command, base_sha_returncode, output, "")
         if "rev-parse" in text:
             # No local object database in a tmp_path: every tree comes from gh,
             # exactly as in CI where only the checked-out commit is present.
+            # `local_main_sha` opts into a stale local `origin/main` ref so the
+            # anchor staleness check can be exercised; the scratch ref holds
+            # `fetched_main_sha` (default: the carrier's main tip).
+            if state["fetched"]:
+                ref_sha = fetched_main_sha or base_sha or local_main_sha
+            else:
+                ref_sha = local_main_sha
+            if ref_sha and "^{tree}" not in text:
+                return subprocess.CompletedProcess(command, 0, f"{ref_sha}\n", "")
             return subprocess.CompletedProcess(command, 128, "", "not a git repository")
         if "commits/main" in text:
             output = f"{base_sha}\n" if base_sha else ""
@@ -940,6 +965,244 @@ def test_steady_ignores_a_red_run_on_the_open_pr_itself(
     assert "CI gate: 条件 2/3 pull_request — OK" in out
     assert "CI gate: 条件 3/3 push — OK" in out
     assert module.CONCLUSION_STEADY_OK in out
+
+
+def test_steady_anchor_missing_main_tip_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Anchor (i): with no readable main tip the anchor names (i) and blocks.
+
+    A reader who only saw the condition lines might think "no tips compared"
+    means "nothing to compare"; the anchor line has to say the anchor is absent.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+        base_sha=None,
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 锚点 (i) main tip — 缺失" in out
+    assert "缺 (i) main tip" in out
+
+
+def test_steady_anchor_missing_merge_push_run_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Anchor (ii): no push run for the tip means the anchor names (ii) and blocks."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload([_run(event="push", sha=OLD_SHA, conclusion="success", run_id=302)]),
+            "pull_request": _steady_runs()["pull_request"],
+        },
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert f"CI gate: 锚点 (ii) 合并 push run — 缺失：main tip {MAIN_SHA[:7]} 没有 push run" in out
+    assert "缺 (ii) 合并 push run" in out
+
+
+def test_steady_anchor_missing_main_tree_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Anchor (iii): an unreadable tree for the tip names (iii) and blocks."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        # No tree for main's tip: only the PR head's tree is readable.
+        trees={PR_HEAD_SHA: TREE_MAIN},
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert f"CI gate: 锚点 (iii) main tree — 缺失：无法从 main tip {MAIN_SHA[:7]} 推出 tree" in out
+    assert "缺 (iii) main tree" in out
+
+
+def test_steady_stale_anchor_is_exit_3(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The observed main tip lags origin/main: a merge may have bypassed the PR.
+
+    All three conditions are anchored on the *observed* tip, so they can be
+    perfectly green while that tip is already history. The staleness line names
+    both tips and the gate exits 3 instead of certifying a stale anchor.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload(
+                [_run(event="push", sha=OLD_SHA, conclusion="success", run_id=301)]
+            ),
+            "pull_request": _payload(
+                [
+                    _run(
+                        event="pull_request",
+                        branch="feat/x",
+                        conclusion="success",
+                        run_id=202,
+                        sha=PR_HEAD_SHA,
+                    )
+                ]
+            ),
+        },
+        trees={OLD_SHA: TREE_MAIN, PR_HEAD_SHA: TREE_MAIN},
+        merged_prs=[
+            {
+                "number": 5,
+                "head": PR_HEAD_SHA,
+                "merged_at": "2026-12-31T03:00:00Z",
+                "merge_commit": OLD_SHA,
+            }
+        ],
+        local_main_sha=OLD_SHA,
+        # The fetch confirms OLD_SHA instead of moving the ref: the checkout is
+        # not stale *relative to itself*, but the tip is behind the remote HEAD
+        # the API reports — the second way this check must fire.
+        fetched_main_sha=OLD_SHA,
+        base_sha=MAIN_SHA,
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 条件 1/3 main tree — OK" in out
+    assert "CI gate: 条件 2/3 pull_request — OK" in out
+    assert "CI gate: 条件 3/3 push — OK" in out
+    assert (
+        f"CI gate: 锚点陈旧 — main tip {OLD_SHA} 落后于 origin/main {MAIN_SHA}（合并可能绕过 PR）"
+        in out
+    )
+    assert module.CONCLUSION_STEADY_OK not in out
+
+
+def test_steady_stale_check_fails_when_both_fetch_attempts_fail(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No usable fetch: the remote main cannot be determined, so steady is not decided.
+
+    Falling back to "whatever ref we happen to have" would be judging on a guess:
+    a checkout with no `origin/main` and no network has no trustworthy remote tip
+    at all. The gate names the two failed attempts and blocks.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    calls = _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+        fetch_fails=True,
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 锚点陈旧检查 — 无法确定远端 main（两次 fetch 均失败）" in out
+    # No guess: neither a judged tip nor a stale/fresh verdict is printed.
+    assert "判定用 main tip" not in out
+    assert "CI gate: 锚点陈旧 —" not in out
+    assert "锚点陈旧检查 — OK" not in out
+    assert module.CONCLUSION_STEADY_OK not in out
+    # Both attempts were really made (forced refspec, then the plain one).
+    fetch_calls = [" ".join(call) for call in calls if " fetch " in f" {' '.join(call)} "]
+    assert len(fetch_calls) == 2
+    assert "refs/heads/main:refs/ace-anchor/main" in fetch_calls[0]
+    assert fetch_calls[0].lstrip().startswith("git") or " -C " in fetch_calls[0]
+
+
+def test_steady_fetches_into_a_scratch_ref_and_cleans_it_up(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The fetch never rewrites the developer's `origin/main`, and the scratch ref goes away.
+
+    A hand-run gate must not have silent side effects on someone else's refs, so
+    main is fetched into `ANCHOR_REF` and that ref is deleted again before the
+    verdict is printed.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    calls = _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+    )
+
+    assert _main(module, tmp_path) == 0
+    out = capsys.readouterr().out
+    fetched = [" ".join(call) for call in calls if " fetch " in f" {' '.join(call)} "]
+    assert fetched
+    assert all(f"refs/heads/main:{module.ANCHOR_REF}" in call for call in fetched)
+    assert not any("refs/remotes/origin/main" in call for call in fetched)
+    assert any(
+        "update-ref" in " ".join(call) and module.ANCHOR_REF in " ".join(call) for call in calls
+    )
+    assert f"CI gate: 锚点陈旧检查 — 判定用 main tip {MAIN_SHA[:7]}（来源：fetch 后 {module.ANCHOR_REF}）" in out
+
+
+def test_steady_stale_check_fires_when_the_fetch_moves_origin_main(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The ref this run started from was behind: fetch moves it → exit 3.
+
+    This is the case that proves the check is not dumb: a checkout whose
+    `origin/main` sits at an older baseline is refreshed, the before/after pair
+    is printed, and the gate fails instead of certifying a stale anchor.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        # The PR run itself is green and every condition holds on the *fresh* tip.
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_MAIN),
+        local_main_sha=OLD_SHA,
+        fetched_main_sha=MAIN_SHA,
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert f"CI gate: 锚点陈旧检查 — fetch 前 origin/main {OLD_SHA[:7]}" in out
+    assert f"，fetch 后 {module.ANCHOR_REF} {MAIN_SHA[:7]}（已前进）" in out
+    assert (
+        f"CI gate: 锚点陈旧检查 — 判定用 main tip {MAIN_SHA[:7]}"
+        f"（来源：fetch 后 {module.ANCHOR_REF}）" in out
+    )
+    assert (
+        f"CI gate: 锚点陈旧 — main tip {OLD_SHA} 落后于 origin/main {MAIN_SHA}（合并可能绕过 PR）"
+        in out
+    )
 
 
 def _informational_line(label: str) -> str:

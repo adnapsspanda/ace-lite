@@ -58,6 +58,15 @@
 | `CI gate: 条件 1/3 main tree — OK \| MISMATCH \| UNKNOWN：<detail>` | **仅 steady**硬性条件 ①：main tree == 最近一次合入的 PR 的 head tree（squash 合入时两者同树） | 参与 |
 | `CI gate: 条件 2/3 pull_request — OK \| FAILED \| UNKNOWN：<detail>` | **仅 steady**硬性条件 ②：那个合入的 PR 在 pull_request 通道上有 OK 记录；OK 时 detail 带 run id | 参与 |
 | `CI gate: 条件 3/3 push — OK \| FAILED \| PENDING \| UNKNOWN：main tip <sha7> 的合并 push run <id> 成功` | **仅 steady**硬性条件 ③：**main tip 那次合并对应的 push run** 成功。判据是「这个提交的 push run」，不是「最近 24 小时有 run」，也不是任何窗口计数 | 参与 |
+| `CI gate: 锚点 (i) main tip — OK：<sha>（短 <sha7>）\| 缺失：读不到 main tip` | **仅 steady**：条件 ② 的锚点三行随结论行一起打印。缺 (i) 即非零 | 参与 |
+| `CI gate: 锚点 (ii) 合并 push run — OK：run <id> conclusion=<结论>\| 缺失：main tip <sha7> 没有 push run` | 条件 ② 的锚点：该 tip 对应的合并 push run 及其结论。缺 (ii) 即非零 | 参与 |
+| `CI gate: 锚点 (iii) main tree — OK：<tree> \| 缺失：无法从 main tip <sha7> 推出 tree` | 条件 ② 的锚点：由该 tip 推出的 main tree 哈希。缺 (iii) 即非零 | 参与 |
+| `CI gate: 锚点陈旧 — main tip <sha> 落后于 origin/main <sha>（合并可能绕过 PR）` | 本次 PR run 手里那份 `origin/main`（fetch 前）落后于 fetch 后的远端 main：可能有一次合并绕过了 PR | 3 |
+| `CI gate: 锚点陈旧检查 — fetch 前 origin/main <短>，fetch 后 refs/ace-anchor/main <短>（相同 \| 已前进）` | 陈旧检查的证据行：显式 `git fetch`（fetch 进临时引用 `refs/ace-anchor/main`，不碰开发者 `origin/main`）前后各打一次引用，相同也照打 | 参与 |
+| `CI gate: 锚点陈旧检查 — fetch 前 origin/main 不存在 → fetch，fetch 后 refs/ace-anchor/main <短>` | checkout 没有该引用时说明「先 fetch 再比」，并展示 fetch 后的结果 | 参与 |
+| `CI gate: 锚点陈旧检查 — 无法确定远端 main（两次 fetch 均失败）` | 两次 fetch 都失败：不拿猜测的 tip 判定，直接失败 | 3 |
+| `CI gate: 锚点陈旧检查 — 判定用 main tip <短>（来源：fetch 后 refs/ace-anchor/main \| 远端 HEAD）` | 脚本据以判定的 main tip 与它的来源（判定对象与锚点三件套一致） | 参与 |
+| `CI gate: 锚点陈旧检查 — OK：判定用 main tip <短> 与远端 HEAD 一致，不陈旧` | 判定结论：不陈旧 | 0 |
 | `CI gate: OK — steady: 三条硬性条件都成立（main tree == 已验证 PR head tree；最近合入的 PR 有 pull_request OK 记录；main tip 的合并 push run 成功）` | steady 三条硬性条件都成立 | 0 |
 | `CI gate: FAIL — steady: <原因>` | steady 至少一条硬性条件不成立 | 3 |
 | `CI gate: PENDING — steady: 判定硬性条件所依赖的 run 仍在执行，等它结束再判定` | 不成立的判断所依赖的 run 还没结束：等待，不算红 | 0 |
@@ -128,6 +137,75 @@ PR 通道**看见过**这份内容，③ 证明 main 的前进路径本身**真�
 **为什么 ③ 不写成「最近 24 小时有 run」**：那种判法只证明「这个仓库还有心跳」，
 不证明「main 现在这个提交被验证过」。判据必须落在提交上，与
 `check_main_tree_verified.py` 的 STALE 逻辑同源。
+
+## steady 的判定发生在哪
+
+这一节回答一个最容易读错的位置问题：**这套判定发生在每个 PR 的
+`pull_request` run 里，不发生在 main push 里**。arch 决定的 (A) 口径里，
+quality 不参与 main push，所以 main push 上出现 `test` / `docs` success、
+`quality` skipped 是正常配置，而不是「门被跳过判定」的证据。
+
+- **判定发生在每个 PR 的 `pull_request` run**。① ② ③ 三条硬性条件、以及下面
+  的锚点行与锚点陈旧检查，都在这个 run 里算、并决定这个 run 的退出码。
+- **main push 只负责证明「合并真的发生过」**，也就是条件 ② 的锚点：合并后的
+  push run 存在且 `conclusion=success`。这次 main push run 是 **52940784319**
+  （`test` 与 `docs` success、`quality` skipped 属正常）。它在 main push 上不再
+  重跑一遍三点判定，因此**main push 的一身绿不能读成「门验过了」**——它只说明
+  「有东西被合进 main 了」。
+- **条件 ① 只有在「main tree == 最近合入 PR 的 head tree」之后才有区分力**。
+  PR #3 合入之后，main tree 就等于 PR #3 的 head tree；也正是从下一个 PR 起，
+  ① 才开始真正有区分力（能区分「main 的内容就是被 PR 验证过的内容」与
+  「main 又漂移了」）。对着**第一个** PR run 的 ① 犯迷糊是误解：那时 main 尚未
+  承载任何 PR 验证过的树，① 还没有可比对的落点。
+- **`workflow_dispatch` 是「维护者怀疑锚点陈旧时的手动复核入口」**。它不承担
+  常规判定，只在怀疑「本 PR run 观察到的 main tip 已经不是仓库当前最新合并」时
+  手动触发一次复核。
+
+为了让这些锚点**在 PR run 的输出里可见**，steady 下每个结论行之后都会打印三行
+锚点（缺一即非零退出，并在行内点名缺哪项）：
+
+- `CI gate: 锚点 (i) main tip — OK：<完整 sha>（短 <sha7>）`
+- `CI gate: 锚点 (ii) 合并 push run — OK：run <id> conclusion=<结论>`
+- `CI gate: 锚点 (iii) main tree — OK：<tree 哈希>`
+
+三行锚点与下面的陈旧检查**判定同一个对象**：都取自「fetch 后那个临时引用指向的
+commit」（`refs/ace-anchor/main` 的 SHA），而不是 checkout 手里可能已经过期的
+`origin/main`。这样「锚点说 main tip 是谁」与「陈旧检查判的是谁」不会各说各话。
+
+并印**锚点陈旧检查**：`origin/main` 是远端跟踪引用，checkout 可能把它停在克隆时的
+基线，所以先显式 `git fetch --quiet origin +refs/heads/main:refs/ace-anchor/main`（失败
+再退 `git fetch --quiet origin refs/heads/main:refs/ace-anchor/main`），再比对「fetch 前
+的 `origin/main`」与「fetch 后的临时引用」，并把两侧都打印出来：
+
+- `CI gate: 锚点陈旧检查 — fetch 前 origin/main <短>，fetch 后 refs/ace-anchor/main <短>（相同 | 已前进）`
+- `CI gate: 锚点陈旧检查 — fetch 前 origin/main 不存在 → fetch，fetch 后 refs/ace-anchor/main <短>`（checkout 本来就没有该引用时）
+- `CI gate: 锚点陈旧检查 — 无法确定远端 main（两次 fetch 均失败）`（两次都失败：不判定，**exit 3**）
+- `CI gate: 锚点陈旧检查 — 判定用 main tip <短>（来源：fetch 后 refs/ace-anchor/main | 远端 HEAD（无本地 ref））`
+
+**为什么 fetch 进临时引用而不是 `origin/main`**：这条检查也会被维护者在本地手动
+跑（`workflow_dispatch`、或直接执行脚本）。若 refspec 写成
+`+refs/heads/main:refs/remotes/origin/main`，一次手动运行就会**静默改写开发者自己的
+远端跟踪引用**——一个只读的体检脚本不该有这种副作用。所以 main 被 fetch 进
+`refs/ace-anchor/main`，读完 SHA 后立即 `git update-ref -d refs/ace-anchor/main`
+删除；脚本只需要那个 SHA，commit 对象留在对象库里即可推 tree。若删除失败（例如
+仓库只读），残留位置是 `.git/refs/ace-anchor/main`，清理命令就是
+`git update-ref -d refs/ace-anchor/main`。
+
+**两次 fetch 都失败时不猜**：没有可用的远端 main 时，「本次 PR 是否落后」这个问题
+根本无法回答。此时脚本打印上面那条「无法确定远端 main」并 **exit 3**，**不**退回到
+「手里哪个引用就用哪个」的猜测式判定——用可能已经落后的 tip 去宣布 steady 绿，
+正是这条检查要防的事。
+
+判定结论只有两种：不陈旧时打
+`CI gate: 锚点陈旧检查 — OK：判定用 main tip <短> 与远端 HEAD 一致，不陈旧`；
+若 fetch 前进过该引用（或判定用的 tip 不等于远端 HEAD），打印
+`CI gate: 锚点陈旧 — main tip <sha> 落后于 origin/main <sha>（合并可能绕过 PR）`
+并以 **exit 3** 结束——三条条件全绿而锚点陈旧时，门判失败：绿的是旧锚点。
+
+取法选 **fetch**（而不是「只调 GitHub API」或「只读 event payload」）：判定要回答的是
+「本次 PR 相对**此刻**的远端 main 是否陈旧」，fetch 拿到的是远端此刻的真实 SHA，并且
+与脚本后面推 tree 的路径同源、同一份对象库；event payload 里的 `base.sha` 是触发时的
+快照，事后合并就过期了，API 则要额外依赖 token 权限，且与本地 tree 读取来源不一致。
 
 ### 这条口径的已知盲区（由 ruleset 承担，不由本脚本承担）
 
