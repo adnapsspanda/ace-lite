@@ -61,6 +61,32 @@ jobs:
           name: pytest-log
           path: pytest.log
 
+  # Wall-clock timing comparisons live here, not in the test job: the default
+  # gate has to stay green on a busy shared runner, while a millisecond-scale
+  # ratio assertion only means something on an otherwise idle machine. Trigger
+  # manually (workflow_dispatch) or on a schedule, never on every PR.
+  bench:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .[dev]
+
+      - name: Run timing benchmarks
+        run: python -m pytest -q -m bench tests/unit/test_performance_benchmark.py
+
   docs-validate:
     if: github.event.action != 'labeled'
     runs-on: ubuntu-latest

@@ -31,6 +31,27 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   pinned by tag `freeze/p1-recall-4e80ac2`, and `--fetch` lets a depth-1 CI
   checkout fetch it instead of failing.
 
+- **Files larger than 5 MB are no longer indexed by default, and the skip is now
+  reported.** `build_index` and the incremental refresh skip any file above
+  `ACE_LITE_INDEX_MAX_FILE_BYTES` (default `5242880`; set `0` to disable the
+  ceiling and index everything). The ceiling exists because a single 14.6 MB
+  generated `.py` took a refresh from ~0.6 s to 16.7 s at 1.41 GB peak RSS.
+  The skip is no longer silent: the payload carries
+  `skipped_oversized = {count, bytes, paths, paths_truncated}` beside
+  `added_files`/`pruned_files`, the CLI summary prints
+  `skipped_oversized=<count> (<bytes>)` and a `WARNING:` line with up to 10
+  refused paths on stderr (stdout stays pure JSON), and entries left over from
+  an older cache are evicted (`reason=oversized_files_evicted`).
+
+- **Wall-clock benchmark assertions moved out of the default test gate.**
+  `test_refs_lazy_materialization_beats_snippet_path_for_top_level_symbols` and
+  `test_selective_copy_beats_deepcopy_for_commit_history_payload` are marked
+  `bench`; `addopts = ["-m", "not bench"]` keeps them out of `pytest`, and a
+  manual `bench` CI job (`workflow_dispatch`) runs them with `pytest -m bench`.
+  Rationale: both compare millisecond-scale timings, so a relative threshold
+  would only move the flake band rather than remove it — the assertion is only
+  meaningful on an idle runner.
+
 - **Distribution channel retired PyPI publishing.** ACE-Lite now iterates
   as an independent Git-tag/source-checkout version stream. The
   `publish-pypi.yml` workflow was deleted, `get_update_status()` no longer

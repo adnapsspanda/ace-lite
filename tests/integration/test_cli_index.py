@@ -33,7 +33,8 @@ def test_cli_index_outputs_json_summary(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 0
-    summary = json.loads(result.output)
+    # The human refresh summary goes to stderr; stdout stays pure JSON.
+    summary = json.loads(result.stdout)
     assert summary["ok"] is True
     assert Path(summary["output"]).exists()
     assert isinstance(summary.get("file_count"), int)
@@ -67,7 +68,8 @@ def test_cli_index_batch_mode_includes_resilience_stats(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 0
-    summary = json.loads(result.output)
+    # The human refresh summary goes to stderr; stdout stays pure JSON.
+    summary = json.loads(result.stdout)
     assert summary["ok"] is True
     assert Path(summary["output"]).exists()
     resilience = summary.get("indexing_resilience")

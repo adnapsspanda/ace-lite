@@ -34,6 +34,17 @@ DEFAULT_EXCLUDE_DIRS: set[str] = {
 
 ACEIGNORE_FILENAME = ".aceignore"
 
+# Parsing cost grows worse than linearly with file size: one 14.6 MB generated
+# .py file pushed a refresh to 16.7 s and 1.41 GB peak RSS (97x amplification),
+# which would OOM a normal machine on a 50 MB file. A 5 MB ceiling keeps every
+# realistic hand-written or generated source file while refusing the pathological
+# ones; `ACE_LITE_INDEX_MAX_FILE_BYTES=0` restores the old unlimited behaviour.
+INDEX_MAX_FILE_BYTES_ENV = "ACE_LITE_INDEX_MAX_FILE_BYTES"
+DEFAULT_INDEX_MAX_FILE_BYTES = 5 * 1024 * 1024
+# How many refused paths the payload keeps verbatim; the rest are only counted so
+# a repository full of generated files cannot inflate the index payload.
+SKIPPED_OVERSIZED_SAMPLE_LIMIT = 10
+
 # Ignore files consulted in order, lowest priority first. `.aceignore` deliberately
 # wins over `.gitignore`: the repository-specific file is the escape hatch, so it
 # must be able to re-include something git ignores (`!path/`) without the user
@@ -101,6 +112,50 @@ def discover_source_files(
     return root_path, enabled_languages, files
 
 
+def index_max_file_bytes() -> int:
+    """Per-file indexing ceiling in bytes (0 disables the ceiling)."""
+
+    raw = str(os.environ.get(INDEX_MAX_FILE_BYTES_ENV, "") or "").strip()
+    if not raw:
+        return DEFAULT_INDEX_MAX_FILE_BYTES
+    try:
+        value = int(float(raw))
+    except ValueError:
+        return DEFAULT_INDEX_MAX_FILE_BYTES
+    return value if value > 0 else 0
+
+
+def summarize_skipped_oversized(entries: Iterable[tuple[str, int]]) -> dict[str, Any]:
+    """Turn refused (path, size) pairs into a bounded, machine-readable summary."""
+
+    count = 0
+    total_bytes = 0
+    paths: list[str] = []
+    for path, size_bytes in entries:
+        count += 1
+        total_bytes += max(int(size_bytes or 0), 0)
+        if len(paths) < SKIPPED_OVERSIZED_SAMPLE_LIMIT:
+            paths.append(str(path))
+    return {
+        "count": count,
+        "bytes": total_bytes,
+        "paths": paths,
+        "paths_truncated": count > len(paths),
+    }
+
+
+def _oversized_source_file_size(*, path: Path, max_bytes: int) -> int | None:
+    """Return the file size when the ceiling refuses it, else ``None``."""
+
+    if max_bytes <= 0:
+        return None
+    try:
+        size_bytes = int(path.stat().st_size)
+    except OSError:
+        return None
+    return size_bytes if size_bytes > max_bytes else None
+
+
 def build_index(
     root_dir: str | Path,
     include_globs: Iterable[str] | None = None,
@@ -116,8 +171,16 @@ def build_index(
     )
     engine = TreeSitterEngine(enabled_languages)
     files: dict[str, dict[str, Any]] = {}
+    max_file_bytes = index_max_file_bytes()
+    refused: list[tuple[str, int]] = []
 
     for file_path in file_paths:
+        oversized = _oversized_source_file_size(
+            path=Path(file_path), max_bytes=max_file_bytes
+        )
+        if oversized is not None:
+            refused.append((Path(file_path).relative_to(root_path).as_posix(), oversized))
+            continue
         entry = engine.parse_file(file_path, root_path)
         if entry is None:
             continue
@@ -136,6 +199,8 @@ def build_index(
                 "version": engine.parser_version,
             },
             "configured_languages": list(enabled_languages),
+            "max_file_bytes": max_file_bytes,
+            "skipped_oversized": summarize_skipped_oversized(refused),
         }
     )
 
@@ -154,6 +219,8 @@ def update_index(
     excluded_dirs = _default_exclude_dirs(enabled_languages=enabled_languages)
     suffixes = supported_extensions(enabled_languages)
     aceignore_patterns = _load_ignore_patterns(root_path=root_path)
+    max_file_bytes = index_max_file_bytes()
+    refused: list[tuple[str, int]] = []
 
     engine = TreeSitterEngine(enabled_languages)
     # Shallow copy: top-level dict + "files" dict are new objects.
@@ -204,6 +271,16 @@ def update_index(
             files.pop(key, None)
             continue
 
+        oversized = _oversized_source_file_size(
+            path=absolute_path, max_bytes=max_file_bytes
+        )
+        if oversized is not None:
+            # Same ceiling as the full build, so a refresh cannot slip a file in
+            # that `build_index` would refuse.
+            files.pop(key, None)
+            refused.append((key, oversized))
+            continue
+
         fingerprint = _file_fingerprint(path=absolute_path)
         cached_entry = files.get(key)
         if fingerprint is not None and isinstance(cached_entry, dict):
@@ -227,6 +304,8 @@ def update_index(
         )
         files[key] = entry
 
+    index["max_file_bytes"] = max_file_bytes
+    index["skipped_oversized"] = summarize_skipped_oversized(refused)
     return finalize_index_payload(index)
 
 
@@ -467,5 +546,7 @@ __all__ = [
     "build_index",
     "discover_source_files",
     "finalize_index_payload",
+    "index_max_file_bytes",
+    "summarize_skipped_oversized",
     "update_index",
 ]

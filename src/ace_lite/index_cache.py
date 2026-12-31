@@ -8,13 +8,21 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from collections import deque
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 from time import monotonic
 from typing import Any
 
-from ace_lite.indexer import DEFAULT_EXCLUDE_DIRS, build_index, update_index
+from ace_lite.indexer import (
+    DEFAULT_EXCLUDE_DIRS,
+    build_index,
+    finalize_index_payload,
+    index_max_file_bytes,
+    summarize_skipped_oversized,
+    update_index,
+)
 from ace_lite.parsers.languages import normalize_languages, supported_extensions
 from ace_lite.subprocess_utils import run_capture_output
 
@@ -33,6 +41,39 @@ _DEFAULT_REVERSE_DEP_MAX_EXTRA = 256
 _GIT_STATUS_MEMORY_CACHE: dict[
     tuple[str, str, int, int], tuple[float, list[str]]
 ] = {}
+# Why the latest ``git status`` could not observe untracked files, keyed by
+# resolved root. Cleared on every successful detection so the refresh result can
+# tell callers "this index may not include untracked files" instead of silently
+# reporting a clean cache hit.
+_GIT_STATUS_LAST_ISSUE: dict[str, str] = {}
+
+NOT_A_GIT_REPOSITORY = "not_a_git_repository"
+GIT_UNAVAILABLE = "git_unavailable"
+GIT_STATUS_FAILED = "git_status_failed"
+GIT_STATUS_TIMEOUT = "git_status_timeout"
+
+_UNTRACKED_BLIND_MESSAGES = {
+    NOT_A_GIT_REPOSITORY: "not a git worktree, so untracked files cannot be detected",
+    GIT_UNAVAILABLE: "git is not available on PATH, so untracked files cannot be detected",
+    GIT_STATUS_FAILED: "git status failed, so untracked files cannot be detected",
+    GIT_STATUS_TIMEOUT: "git status timed out, so untracked files cannot be detected",
+}
+
+
+def git_status_untracked_issue(*, root_dir: str | Path) -> str | None:
+    """Return why untracked changes were unobservable in the last detection."""
+
+    try:
+        resolved = str(Path(root_dir).resolve())
+    except OSError:
+        return None
+    return _GIT_STATUS_LAST_ISSUE.get(resolved)
+
+
+def untracked_visibility_warning(issue: str) -> str:
+    detail = _UNTRACKED_BLIND_MESSAGES.get(issue, "untracked files cannot be detected")
+    return f"index may not include untracked files: {detail}"
+
 
 
 def _is_hex_sha(value: str) -> bool:
@@ -286,10 +327,17 @@ def save_index_cache(*, payload: dict[str, Any], cache_path: str | Path) -> None
 
 def detect_changed_files_from_git(*, root_dir: str | Path) -> list[str]:
     root = Path(root_dir)
-    if not (root / ".git").exists():
+    resolved_root = str(root.resolve())
+
+    def _fail_with(issue: str) -> list[str]:
+        _GIT_STATUS_LAST_ISSUE[resolved_root] = issue
         return []
 
-    resolved_root = str(root.resolve())
+    if not (root / ".git").exists():
+        return _fail_with(NOT_A_GIT_REPOSITORY)
+    if shutil.which("git") is None:
+        return _fail_with(GIT_UNAVAILABLE)
+
     cache_ttl_seconds = _git_status_cache_ttl_seconds()
     cache_key: tuple[str, str, int, int] | None = None
     if cache_ttl_seconds > 0.0:
@@ -300,21 +348,29 @@ def detect_changed_files_from_git(*, root_dir: str | Path) -> list[str]:
         now = monotonic()
         if cached is not None and (now - cached[0]) <= cache_ttl_seconds:
             _GIT_STATUS_MEMORY_CACHE[cache_key] = (now, list(cached[1]))
+            _GIT_STATUS_LAST_ISSUE.pop(resolved_root, None)
             return list(cached[1])
 
+    # `--untracked-files=all` is load-bearing: without it git collapses a whole
+    # new untracked directory into a single ``dir/`` row. That row carries no
+    # indexable suffix, so `_filter_index_changed_files` dropped it and the
+    # untracked files inside never reached the index -- while the refresh still
+    # reported a clean `cache_only` status. Full builds always saw those files,
+    # so the incremental path silently diverged from `build_index`.
     returncode, stdout, _stderr, timed_out = run_capture_output(
-        ["git", "status", "--porcelain", "-z"],
+        ["git", "status", "--porcelain", "-z", "--untracked-files=all"],
         cwd=root,
         timeout_seconds=_git_timeout_seconds(),
         env_overrides={"GIT_TERMINAL_PROMPT": "0"},
     )
     if timed_out:
-        return []
+        return _fail_with(GIT_STATUS_TIMEOUT)
 
     if returncode != 0:
-        return []
+        return _fail_with(GIT_STATUS_FAILED)
 
     changed = _parse_git_status_output(str(stdout or ""))
+    _GIT_STATUS_LAST_ISSUE.pop(resolved_root, None)
 
     normalized: list[str] = []
     seen: set[str] = set()
@@ -744,6 +800,45 @@ def _filter_effective_index_changes(
     return effective
 
 
+def _prune_missing_index_entries(
+    *, root_dir: Path, index_files: dict[str, Any]
+) -> list[str]:
+    """Drop entries whose file no longer exists in the worktree.
+
+    Removing or renaming an *untracked* file leaves no row in ``git status``
+    (git never knew the old path), so a changed-file merge alone cannot notice
+    the loss: the stale entry kept matching queries long after the file was
+    gone. An existence check is the only signal available for those paths.
+    """
+
+    pruned: list[str] = []
+    for raw_path in list(index_files.keys()):
+        path = str(raw_path or "")
+        relative = PurePosixPath(path)
+        if not path or relative.is_absolute() or any(part == ".." for part in relative.parts):
+            continue
+        if (root_dir / Path(*relative.parts)).exists():
+            continue
+        index_files.pop(raw_path, None)
+        pruned.append(path)
+    return pruned
+
+
+def _attach_refresh_details(
+    info: dict[str, Any],
+    pruned_files: Iterable[str],
+    untracked_issue: str | None = None,
+) -> dict[str, Any]:
+    count = len(list(pruned_files))
+    if count:
+        info["pruned_files"] = count
+    if untracked_issue:
+        info["untracked_visibility"] = "unknown"
+        info["untracked_warning"] = untracked_visibility_warning(untracked_issue)
+        info["untracked_issue"] = untracked_issue
+    return info
+
+
 def _resolve_imported_paths(
     *,
     source_path: str,
@@ -1006,6 +1101,65 @@ def build_or_refresh_index(
 
     if changed_files_detected is None:
         changed_files_detected = detect_changed_files_from_git(root_dir=root_dir)
+    # Set by the detection above: a missing git, a non-git tree, or a failing
+    # `git status` means untracked changes were never observable. Say so instead
+    # of returning a clean-looking cache_only result.
+    untracked_issue = git_status_untracked_issue(root_dir=root_dir)
+
+    # Removing or renaming an untracked file leaves no `git status` row at all
+    # (git never versioned the old path), so a changed-file merge cannot see the
+    # loss and the stale entry keeps matching queries. An existence check is the
+    # only available signal, and it must run on every incremental pass of a git
+    # worktree -- the same condition the changed-file detection depends on.
+    index_files_existing = cache.get("files")
+    # A cache written before the size ceiling existed (or a lowered ceiling)
+    # still holds entries above the limit. Evict them, otherwise a refresh keeps
+    # serving a file that `build_index` would refuse to parse, and the two paths
+    # disagree about what the index contains.
+    max_file_bytes = index_max_file_bytes()
+    oversized_cached = (
+        [
+            key
+            for key, entry in index_files_existing.items()
+            if isinstance(entry, dict)
+            and int(entry.get("size_bytes") or 0) > max_file_bytes
+        ]
+        if max_file_bytes > 0 and isinstance(index_files_existing, dict)
+        else []
+    )
+    if oversized_cached:
+        cache = update_index(cache, root_dir, oversized_cached, languages=languages)
+        save_index_cache(payload=cache, cache_path=cache_path)
+        return cache, _attach_refresh_details(
+            {
+                "cache_hit": True,
+                "mode": "incremental_update",
+                "changed_files": 0,
+                "changed_files_detected": len(changed_files_detected),
+                "reason": "oversized_files_evicted",
+                "skipped_oversized": summarize_skipped_oversized(
+                    (key, int((index_files_existing or {}).get(key, {}).get("size_bytes") or 0))
+                    for key in oversized_cached
+                ),
+            },
+            oversized_cached,
+            untracked_issue,
+        )
+    pruned_files: list[str] = []
+    if _resolve_git_dir(root=Path(root_dir)) is not None:
+        pruned_files = _prune_missing_index_entries(
+            root_dir=Path(root_dir).resolve(),
+            index_files=index_files_existing
+            if isinstance(index_files_existing, dict)
+            else {},
+        )
+    if pruned_files:
+        cache = finalize_index_payload(cache)
+        cache["aceignore"] = dict(aceignore_state)
+        if current_sha is not None:
+            cache["git_head_sha"] = current_sha
+        save_index_cache(payload=cache, cache_path=cache_path)
+
     if not changed_files_detected:
         if stale_cache_reused:
             cache = _sync_cache_metadata_if_needed(
@@ -1014,7 +1168,11 @@ def build_or_refresh_index(
                 aceignore_state=aceignore_state,
                 current_sha=current_sha,
             )
-        return cache, {"cache_hit": True, "mode": "cache_only", "changed_files": 0}
+        return cache, _attach_refresh_details(
+            {"cache_hit": True, "mode": "cache_only", "changed_files": 0},
+            pruned_files,
+            untracked_issue,
+        )
 
     if any(_is_ignore_state_path(str(item or "")) for item in changed_files_detected):
         if _aceignore_state_changed(cache=cache, root_dir=root_dir):
@@ -1042,13 +1200,17 @@ def build_or_refresh_index(
                 aceignore_state=aceignore_state,
                 current_sha=current_sha,
             )
-            return cache, {
-                "cache_hit": True,
-                "mode": "cache_only",
-                "changed_files": 0,
-                "changed_files_detected": 1,
-                "reason": "aceignore_unchanged",
-            }
+            return cache, _attach_refresh_details(
+                {
+                    "cache_hit": True,
+                    "mode": "cache_only",
+                    "changed_files": 0,
+                    "changed_files_detected": 1,
+                    "reason": "aceignore_unchanged",
+                },
+                pruned_files,
+                untracked_issue,
+            )
 
     changed_files_index = _filter_index_changed_files(
         changed_files=changed_files_detected, languages=languages
@@ -1060,13 +1222,17 @@ def build_or_refresh_index(
             aceignore_state=aceignore_state,
             current_sha=current_sha,
         )
-        return cache, {
-            "cache_hit": True,
-            "mode": "cache_only",
-            "changed_files": 0,
-            "changed_files_detected": len(changed_files_detected),
-            "reason": "non_indexable_changes",
-        }
+        return cache, _attach_refresh_details(
+            {
+                "cache_hit": True,
+                "mode": "cache_only",
+                "changed_files": 0,
+                "changed_files_detected": len(changed_files_detected),
+                "reason": "non_indexable_changes",
+            },
+            pruned_files,
+            untracked_issue,
+        )
 
     index_files = cache.get("files", {}) if isinstance(cache.get("files"), dict) else {}
     effective_changed_files = _filter_effective_index_changes(
@@ -1081,19 +1247,36 @@ def build_or_refresh_index(
             aceignore_state=aceignore_state,
             current_sha=current_sha,
         )
-        return cache, {
-            "cache_hit": True,
-            "mode": "cache_only",
-            "changed_files": 0,
-            "changed_files_detected": len(changed_files_detected),
-            "reason": "worktree_dirty_no_effective_changes",
-        }
+        return cache, _attach_refresh_details(
+            {
+                "cache_hit": True,
+                "mode": "cache_only",
+                "changed_files": 0,
+                "changed_files_detected": len(changed_files_detected),
+                "reason": "worktree_dirty_no_effective_changes",
+            },
+            pruned_files,
+            untracked_issue,
+        )
     expanded_changed_files, reverse_added = expand_changed_files_with_reverse_dependencies(
         changed_files=effective_changed_files,
         index_files=index_files,
         max_depth=_reverse_dep_depth(),
         max_extra=_reverse_dep_max_extra(),
     )
+
+    pre_indexed_paths = set(index_files.keys())
+    pruned_set = set(pruned_files)
+    # A path can appear in the changed set for several reasons at once (a rename
+    # row lists old and new, a tracked delete is reported and then pruned here).
+    # Count each path at most once and never as "added" when it was just pruned.
+    added_files: list[str] = []
+    seen_added: set[str] = set()
+    for path in expanded_changed_files:
+        if path in pre_indexed_paths or path in pruned_set or path in seen_added:
+            continue
+        seen_added.add(path)
+        added_files.append(path)
 
     refreshed = update_index(
         cache,
@@ -1110,12 +1293,24 @@ def build_or_refresh_index(
         "mode": "incremental_update",
         "changed_files": len(expanded_changed_files),
     }
+    refreshed_files = refreshed.get("files")
+    if isinstance(refreshed_files, dict):
+        # A changed path that the size ceiling refused (or that failed to parse)
+        # never lands in the index, so it must not be reported as added.
+        added_files = [path for path in added_files if path in refreshed_files]
+    if added_files:
+        info["added_files"] = len(added_files)
+    skipped_oversized = refreshed.get("skipped_oversized")
+    if isinstance(skipped_oversized, dict) and int(skipped_oversized.get("count") or 0):
+        # Counted next to added/pruned and printed by the CLI summary: a file the
+        # ceiling refuses is a visible fact, not a silent gap.
+        info["skipped_oversized"] = skipped_oversized
     if stale_cache_reused:
         info["sha_bridge"] = True
     if reverse_added > 0:
         info["changed_files_detected"] = len(changed_files_detected)
         info["reverse_dependencies_added"] = int(reverse_added)
-    return refreshed, info
+    return refreshed, _attach_refresh_details(info, pruned_files, untracked_issue)
 
 
 __all__ = [
@@ -1123,6 +1318,8 @@ __all__ = [
     "detect_changed_files_between_git_refs",
     "detect_changed_files_from_git",
     "expand_changed_files_with_reverse_dependencies",
+    "git_status_untracked_issue",
     "load_index_cache",
     "save_index_cache",
+    "untracked_visibility_warning",
 ]

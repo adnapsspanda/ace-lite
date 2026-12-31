@@ -609,6 +609,8 @@ def test_build_or_refresh_index_reuses_stale_cache_with_git_ref_bridge(
 ) -> None:
     (tmp_path / ".git").mkdir()
     (tmp_path / "new.py").write_text("value = 1\n", encoding="utf-8")
+    # The cached index describes real files; a missing one would be pruned.
+    (tmp_path / "existing.py").write_text("value = 2\n", encoding="utf-8")
     cache_path = tmp_path / "context-map" / "index.json"
     calls = {"build": 0}
     current_sha = {"value": "a" * 40}
@@ -673,6 +675,7 @@ def test_build_or_refresh_index_reuses_stale_cache_with_git_ref_bridge(
         "cache_hit": True,
         "mode": "incremental_update",
         "changed_files": 1,
+        "added_files": 1,
         "sha_bridge": True,
     }
     assert second_payload.get("git_head_sha") == "b" * 40
