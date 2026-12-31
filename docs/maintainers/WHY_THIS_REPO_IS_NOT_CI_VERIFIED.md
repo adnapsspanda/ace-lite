@@ -22,6 +22,7 @@
 | `release/**` 空提交 | 往 `release/ci-probe` 推一个空提交 | 等待 7 分钟，0 次 run |
 | 同 workflow、非 fork 私有仓 | 把同一份 workflow 放进一个普通（非 fork）私有仓，push | 约 9 秒生成 run |
 | 只改 workflow 内容 | 在本仓库 push 对 `.github/workflows/` 的修改 | 0 次 run |
+| 普通功能分支 push | push `69a5f2d` 到 `feat/ci-trigger-health` | 0 次 push run（同一提交的 PR 事件在 10 秒内起 run） |
 
 同一份 YAML 在非 fork 仓库 9 秒触发、在本仓库 7 分钟 0 次，差别不在 workflow
 内容，而在仓库本身。结论：**fork 关联（public fork，parent `z2m2020/ace-lite`）
