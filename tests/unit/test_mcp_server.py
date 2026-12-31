@@ -121,10 +121,15 @@ def _minimal_retrieval_plan() -> dict[str, object]:
 
 
 def test_mcp_service_health_reports_defaults(tmp_path: Path, monkeypatch) -> None:
-    # health() also reports the install state of the *live* process. Pin it so the
-    # assertions below describe config defaults only: an editable install rooted at
-    # a different checkout legitimately yields stdio status "warning"
-    # (runtime_source_root_mismatch), independent of the defaults under test.
+    # 1. This test describes MCP health *config defaults*, not the install consistency
+    #    of the running process.
+    # 2. When the editable install root differs from the current checkout, stdio
+    #    status "warning" is the established 0.3.91 behaviour, so get_version_info is
+    #    pinned here to installed_package / drifted=False / reason_code=ok.
+    # 3. The drifted -> warning branch is covered by
+    #    tests/unit/test_mcp_service_health.py:331-370
+    #    (test_build_health_payload_marks_runtime_source_root_mismatch_for_restart);
+    #    do not re-assert it here.
     monkeypatch.setattr(
         mcp_service_module,
         "get_version_info",
