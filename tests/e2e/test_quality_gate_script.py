@@ -61,6 +61,27 @@ def _ci_health_ok_stdout(*, push_runs: int = 3) -> str:
     )
 
 
+def _main_tree_ok_stdout() -> str:
+    """Canned green payload for check_main_tree_verified.py; never touches the network."""
+
+    return json.dumps(
+        {
+            "layer": "main-tree",
+            "ok": True,
+            "status": "ok",
+            "main_sha": "a" * 40,
+            "main_tree": "b" * 40,
+            "verified_sha": "a" * 40,
+            "verified_tree": "b" * 40,
+            "verified_run_id": 1,
+            "verified_pr": 2,
+            "ancestor_note": "",
+            "detail": "main tip is exactly the verified PR head",
+            "conclusion": "CI gate: OK — main tip aaaaaaa 与已验证 aaaaaaa 同树/同提交",
+        }
+    )
+
+
 def _consistency_skipped_stdout() -> str:
     """Canned SKIPPED payload for check_workflow_consistency.py (no mirror configured)."""
 
@@ -117,6 +138,15 @@ def test_run_quality_gate_passes_when_no_new_vulns(
                 command=[name],
                 returncode=0,
                 stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
                 stderr="",
                 elapsed_ms=1.0,
             )
@@ -181,6 +211,15 @@ def test_main_fails_on_new_vulnerability(
                 command=[name],
                 returncode=0,
                 stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
                 stderr="",
                 elapsed_ms=1.0,
             )
@@ -265,6 +304,15 @@ def test_run_quality_gate_captures_friction_on_failure(
                 command=[name],
                 returncode=0,
                 stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
                 stderr="",
                 elapsed_ms=1.0,
             )
@@ -388,6 +436,15 @@ def test_run_quality_gate_emits_report_only_hotspot_summary(
                 command=[name],
                 returncode=0,
                 stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
                 stderr="",
                 elapsed_ms=1.0,
             )
@@ -517,6 +574,15 @@ def test_run_quality_gate_can_refresh_hotspot_baseline(
                 stderr="",
                 elapsed_ms=1.0,
             )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -587,6 +653,15 @@ def test_run_quality_gate_reports_hotspot_checks_without_failing_gate(
                 command=[name],
                 returncode=0,
                 stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
                 stderr="",
                 elapsed_ms=1.0,
             )
@@ -700,6 +775,15 @@ def test_main_accepts_hotspot_path_arguments(
                 command=[name],
                 returncode=0,
                 stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
                 stderr="",
                 elapsed_ms=1.0,
             )
@@ -846,6 +930,15 @@ def test_run_quality_gate_records_skipped_step_without_counting_it_as_passed(
                 stderr="",
                 elapsed_ms=1.0,
             )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
         if name == "pip_audit":
             return module.CommandResult(
                 name=name,
@@ -925,6 +1018,15 @@ def test_run_quality_gate_fails_when_freeze_commit_missing_without_opt_in(
                 command=[name],
                 returncode=0,
                 stdout=_ci_health_ok_stdout(),
+                stderr="",
+                elapsed_ms=1.0,
+            )
+        if name == "ci_main_tree_verified":
+            return module.CommandResult(
+                name=name,
+                command=[name],
+                returncode=0,
+                stdout=_main_tree_ok_stdout(),
                 stderr="",
                 elapsed_ms=1.0,
             )

@@ -1,53 +1,55 @@
 #!/usr/bin/env python
-"""Two-layer CI trigger health check: declaration (static) + liveness.
+"""CI trigger health check: declaration (static) + per-event liveness.
 
 Why this exists: `.github/workflows/ci.yml` already declares `push` (main,
-release/**), `pull_request` and `workflow_dispatch`, yet every one of the
-repository's 28 recorded runs is `workflow_dispatch` — `event=push`,
-`pull_request` and `schedule` add up to zero. The declaration was never the
-problem; the mechanism is dead. A gate that only reads the YAML would stay
-green forever, so this script checks both halves:
+release/**), `pull_request` and `workflow_dispatch`, yet the repository's
+recorded history contains zero `event=push` runs — while `event=pull_request`
+runs fire within seconds of opening or updating a PR. The declaration was never
+the problem; the push mechanism is dead and the PR channel is alive. One DEAD
+line must not hide a working channel, so liveness is judged per event:
 
-1. Static layer — parse `.github/workflows/ci.yml` and assert the three
-   triggers exist: `push` including `branches: main`, `pull_request`,
-   `workflow_dispatch`. Any missing item fails (exit 1) and is named.
-2. Liveness layer — ask the GitHub API for `event=push&branch=main` runs,
-   assert at least one run was created inside the last N days (default 7), and
-   assert that the newest such run's `head_sha` equals the current
-   `origin/main` SHA. A run from last week for an older commit proves nothing
-   about the commit that is on main now, so an old run is STALE, not OK.
-   `release/**` pushes and `workflow_dispatch` runs are excluded by the query
-   and re-checked run by run.
-
-The liveness layer is its own signal, never a silent pass and never a silent
-downgrade to report-only (downgrading needs an owner-approved ledger entry):
-
-    CI liveness: OK — 最近 7 天 N 次 push run
-    CI liveness: DEAD — 最近 7 天 0 次 push run，远端未验证
-    CI liveness: STALE — 最近 push run 为 abc1234，origin/main 为 def5678，main 最新提交未被 CI 验证
+    CI liveness: push=DEAD — 最近 7 天 0 次 push run on main
+    CI liveness: pull_request=OK — 最近一次 run 52913689605 (2026-12-31T06:09:49Z, conclusion=success)
+    CI liveness: pull_request=OK — 最近一次 run ... (..., conclusion=success, action=synchronize)
+    CI liveness: push=STALE — 最近 push run 为 abc1234，main 为 def5678，main 最新提交未被 CI 验证
+    CI liveness: pull_request=STALE — 最近一次 run <id> 的 head <sha7> 不是 PR 当前 head <sha7>
+    CI liveness: pull_request=FAILED — 最近一次 run <id> (<time>, conclusion=failure)
     CI liveness: UNKNOWN — 无法访问 GitHub API
-    CI liveness: UNVERIFIABLE — 所选载体没有可观测的远端 CI
+    CI liveness: UNVERIFIABLE — <reason>
 
-The verdict is split in two on purpose: the *carrier* says what could be
-observed (GitHub Actions via `gh`, or no remote at all) and the *conclusion*
-says what was observed. Carriers are pluggable — `GhProvider` is the default,
-`NullProvider` is for a local-only gate and answers UNVERIFIABLE instead of
-crashing or quietly passing. The policy is not hard-wired to GitHub.
+Counting rules are fixed: the push channel counts only `event=push` runs on
+`branch=main` (release/** pushes and `workflow_dispatch` runs are excluded by
+the query and re-checked run by run), and the pull_request channel records the
+triggering `action` (opened / reopened / synchronize / labeled) so a labelled
+probe run can never be read as push-side activity.
+
+Static layer — parse `.github/workflows/ci.yml` and assert the three triggers
+exist: `push` including `branches: main`, `pull_request`, `workflow_dispatch`.
+Any missing item fails (exit 1) and is named.
+
+Liveness verdicts — a single dead channel with a live sibling is DEGRADED, but
+only when a carrier decision has been recorded (`.github/ci-carrier.yml` with
+`carrier: pr-only|mirror|local` and a non-empty `decided_at`). Without that file
+a dead channel is a hard red. The carrier decision explains *why there is no
+push run*; it never explains *whether main's tip was verified* — that question
+belongs to `scripts/check_main_tree_verified.py`, which is never degraded.
 
 Exit codes:
-    0  both layers green
+    0  both channels OK (and the static layer green)
     1  static layer failed (a declared trigger is missing)
     2  usage / argument error
-    3  liveness layer not green (DEAD, STALE or UNKNOWN) — separate from 1
+    3  liveness not green and not degraded: DEAD, STALE, FAILED or UNKNOWN
     4  UNVERIFIABLE: the selected carrier has no observable remote CI
+    5  DEGRADED: one channel dead, the other OK, and the carrier decision is on file
 
 Offline, without `gh`, or unauthenticated the static layer still runs and the
 liveness layer reports UNKNOWN with exit code 3, so an unverifiable remote can
 never look like a pass.
 
 `--json` prints one machine-readable payload (static.layer, static.ok,
-liveness.layer, liveness.ok, liveness.push_runs_7d, verdict, ...) so the
-quality gate can count "not verified" separately from "failed".
+liveness.layer, liveness.ok, liveness.channels[], liveness.push_runs_7d,
+liveness.degraded, verdict) so the quality gate can count "not verified",
+"degraded" and "failed" separately.
 
 Usage:
     python scripts/check_ci_trigger_health.py --root . --json
@@ -77,29 +79,78 @@ STATIC_EXIT = 1
 USAGE_EXIT = 2
 LIVENESS_EXIT = 3
 UNVERIFIABLE_EXIT = 4
+DEGRADED_EXIT = 5
 
 DEFAULT_WINDOW_DAYS = 7
 DEFAULT_WORKFLOW = Path(".github/workflows/ci.yml")
 MAIN_BRANCH = "main"
 PER_PAGE = 100
 
-CONCLUSION_OK = "CI liveness: OK — 最近 {days} 天 {count} 次 push run"
-CONCLUSION_DEAD = "CI liveness: DEAD — 最近 {days} 天 0 次 push run，远端未验证"
-CONCLUSION_STALE = (
-    "CI liveness: STALE — 最近 push run 为 {run_sha}，origin/main 为 {base_sha}，"
-    "main 最新提交未被 CI 验证"
-)
 CONCLUSION_UNKNOWN = "CI liveness: UNKNOWN — 无法访问 GitHub API"
 CONCLUSION_UNVERIFIABLE = "CI liveness: UNVERIFIABLE — {reason}"
 
 CARRIER_GITHUB = "github-actions"
 CARRIER_NONE = "none"
 
+CHANNEL_PUSH = "push"
+CHANNEL_PULL_REQUEST = "pull_request"
+
 STATUS_OK = "ok"
 STATUS_DEAD = "dead"
 STATUS_STALE = "stale"
+STATUS_FAILED = "failed"
+STATUS_DEGRADED = "degraded"
 STATUS_UNKNOWN = "unknown"
 STATUS_UNVERIFIABLE = "unverifiable"
+
+# A carrier decision may only excuse a dead push channel when it is on file and
+# names a real alternative. `undecided` is an honest "not yet", not a waiver.
+CARRIER_DECISION_FILE = Path(".github/ci-carrier.yml")
+ALLOWED_CARRIERS = ("pr-only", "mirror", "local")
+CARRIER_DECISION_KEYS = ("carrier", "decided_at", "note", "push_channel_note")
+
+
+@dataclass(slots=True)
+class CarrierDecision:
+    """The recorded answer to "which carrier is expected to prove main?"."""
+
+    path: str
+    exists: bool = False
+    carrier: str = ""
+    decided_at: str = ""
+    note: str = ""
+    error: str = ""
+
+    @property
+    def allows_degraded(self) -> bool:
+        return bool(
+            self.exists
+            and not self.error
+            and self.carrier in ALLOWED_CARRIERS
+            and self.decided_at.strip()
+        )
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "path": self.path,
+            "exists": bool(self.exists),
+            "carrier": self.carrier,
+            "decided_at": self.decided_at,
+            "note": self.note,
+            "allows_degraded": self.allows_degraded,
+            "error": self.error,
+        }
+
+    def reason(self) -> str:
+        if not self.exists:
+            return f"carrier decision missing ({self.path})"
+        if self.error:
+            return f"carrier decision unreadable ({self.error})"
+        if self.carrier not in ALLOWED_CARRIERS:
+            return f"carrier={self.carrier or 'empty'} 未定（degraded 需 pr-only / mirror / local）"
+        if not self.decided_at.strip():
+            return "decided_at 为空（degraded 需留档决策时间）"
+        return f"carrier={self.carrier} decided_at={self.decided_at}"
 
 _MISSING = object()
 
@@ -124,50 +175,143 @@ class StaticResult:
 
 
 @dataclass(slots=True)
+class ChannelResult:
+    """One trigger channel (push, pull_request, ...) judged on its own."""
+
+    event: str
+    status: str  # ok | dead | stale | failed | unknown
+    count_7d: int | None = None
+    latest_run_id: int | None = None
+    latest_run_at: str = ""
+    latest_conclusion: str = ""
+    latest_action: str = ""
+    head_sha: str = ""
+    base_sha: str = ""
+    detail: str = ""
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "event": self.event,
+            "status": self.status,
+            "ok": self.status == STATUS_OK,
+            "count_7d": self.count_7d,
+            "latest_run_id": self.latest_run_id,
+            "latest_run_at": self.latest_run_at,
+            "latest_conclusion": self.latest_conclusion,
+            "latest_action": self.latest_action,
+            "head_sha": self.head_sha,
+            "base_sha": self.base_sha,
+            "detail": self.detail,
+        }
+
+    def conclusion_line(self, *, window_days: int) -> str:
+        if self.event == CHANNEL_PUSH:
+            if self.status == STATUS_OK:
+                return (
+                    f"CI liveness: push=OK — 最近 {int(window_days)} 天 "
+                    f"{int(self.count_7d or 0)} 次 push run on {MAIN_BRANCH}"
+                )
+            if self.status == STATUS_DEAD:
+                return (
+                    f"CI liveness: push=DEAD — 最近 {int(window_days)} 天 "
+                    f"0 次 push run on {MAIN_BRANCH}"
+                )
+            if self.status == STATUS_STALE:
+                return (
+                    f"CI liveness: push=STALE — 最近 push run 为 "
+                    f"{self.head_sha[:7] or 'unknown'}，{MAIN_BRANCH} 为 "
+                    f"{self.base_sha[:7] or 'unknown'}，main 最新提交未被 CI 验证"
+                )
+            return "CI liveness: push=UNKNOWN — 无法访问 GitHub API"
+        if self.status == STATUS_OK:
+            extras = [f"{self.latest_run_at or 'unknown time'}", f"conclusion={self.latest_conclusion or 'unknown'}"]
+            if self.latest_action:
+                extras.append(f"action={self.latest_action}")
+            return (
+                f"CI liveness: {self.event}=OK — 最近一次 run {self.latest_run_id} "
+                f"({', '.join(extras)})"
+            )
+        if self.status == STATUS_DEAD:
+            return (
+                f"CI liveness: {self.event}=DEAD — 最近 {int(window_days)} 天 "
+                f"0 次 {self.event} run"
+            )
+        if self.status == STATUS_STALE:
+            return (
+                f"CI liveness: {self.event}=STALE — 最近一次 run {self.latest_run_id} 的 "
+                f"head {self.head_sha[:7] or 'unknown'} 不是 PR 当前 head "
+                f"{self.base_sha[:7] or 'unknown'}"
+            )
+        if self.status == STATUS_FAILED:
+            return (
+                f"CI liveness: {self.event}=FAILED — 最近一次 run {self.latest_run_id} "
+                f"({self.latest_run_at or 'unknown time'}, "
+                f"conclusion={self.latest_conclusion or 'unknown'})"
+            )
+        return f"CI liveness: {self.event}=UNKNOWN — 无法访问 GitHub API"
+
+
+@dataclass(slots=True)
 class LivenessResult:
     ok: bool
-    status: str  # ok | dead | stale | unknown | unverifiable
-    push_runs_7d: int | None
+    status: str  # ok | dead | degraded | stale | failed | unknown | unverifiable
+    channels: list[ChannelResult] = field(default_factory=list)
     detail: str = ""
     repo: str = ""
-    total_count: int | None = None
     window_days: int = DEFAULT_WINDOW_DAYS
     provider: str = "gh"
     carrier: str = CARRIER_GITHUB
-    base_sha: str = ""
-    run_sha: str = ""
-    run_created_at: str = ""
+    carrier_decision: CarrierDecision | None = None
+    degraded: bool = False
+
+    def channel(self, event: str) -> ChannelResult | None:
+        for item in self.channels:
+            if item.event == event:
+                return item
+        return None
+
+    @property
+    def push(self) -> ChannelResult | None:
+        return self.channel(CHANNEL_PUSH)
+
+    @property
+    def pull_request(self) -> ChannelResult | None:
+        return self.channel(CHANNEL_PULL_REQUEST)
+
+    def conclusion_lines(self) -> list[str]:
+        if self.status == STATUS_UNVERIFIABLE:
+            return [CONCLUSION_UNVERIFIABLE.format(reason=self.detail or "所选载体没有可观测的远端 CI")]
+        if self.status == STATUS_UNKNOWN and not self.channels:
+            return [CONCLUSION_UNKNOWN]
+        lines = [item.conclusion_line(window_days=self.window_days) for item in self.channels]
+        if self.status == STATUS_UNKNOWN:
+            # The owner-facing fixed line, kept alongside the per-channel detail:
+            # "unknown" is one whole-layer verdict, never a per-trigger nuance.
+            lines.append(CONCLUSION_UNKNOWN)
+        if self.degraded:
+            carrier = (self.carrier_decision.carrier if self.carrier_decision else "") or "unknown"
+            lines.append(f"CI liveness: DEGRADED — push 通道失效已按 carrier={carrier} 留档，整体不判为通过")
+        return lines
 
     def conclusion_line(self) -> str:
-        if self.status == STATUS_OK:
-            return CONCLUSION_OK.format(days=self.window_days, count=int(self.push_runs_7d or 0))
-        if self.status == STATUS_DEAD:
-            return CONCLUSION_DEAD.format(days=self.window_days)
-        if self.status == STATUS_STALE:
-            return CONCLUSION_STALE.format(
-                run_sha=self.run_sha[:7] or "unknown",
-                base_sha=self.base_sha[:7] or "unknown",
-            )
-        if self.status == STATUS_UNVERIFIABLE:
-            return CONCLUSION_UNVERIFIABLE.format(
-                reason=self.detail or "所选载体没有可观测的远端 CI"
-            )
-        return CONCLUSION_UNKNOWN
+        return "\n".join(self.conclusion_lines())
 
     def to_payload(self) -> dict[str, Any]:
+        push = self.push
         return {
             "layer": "liveness",
             "ok": bool(self.ok),
             "status": self.status,
-            "push_runs_7d": self.push_runs_7d,
+            "push_runs_7d": push.count_7d if push is not None else None,
             "window_days": int(self.window_days),
-            "total_count": self.total_count,
             "repo": self.repo,
             "provider": self.provider,
             "carrier": self.carrier,
-            "base_sha": self.base_sha,
-            "run_sha": self.run_sha,
-            "run_created_at": self.run_created_at,
+            "degraded": bool(self.degraded),
+            "carrier_decision": self.carrier_decision.to_payload() if self.carrier_decision else None,
+            "channels": [item.to_payload() for item in self.channels],
+            "base_sha": push.base_sha if push is not None else "",
+            "run_sha": push.head_sha if push is not None else "",
             "detail": self.detail,
             "conclusion": self.conclusion_line(),
         }
@@ -177,7 +321,9 @@ class LivenessResult:
 class Report:
     static: StaticResult
     liveness: LivenessResult | None
-    verdict: str  # "ok" | "static_failed" | "dead" | "stale" | "unknown" | "unverifiable"
+    # "ok" | "static_failed" | "dead" | "degraded" | "stale" | "failed" |
+    # "unknown" | "unverifiable"
+    verdict: str
 
     @property
     def exit_code(self) -> int:
@@ -187,6 +333,8 @@ class Report:
             return STATIC_EXIT
         if self.verdict == STATUS_UNVERIFIABLE:
             return UNVERIFIABLE_EXIT
+        if self.verdict == STATUS_DEGRADED:
+            return DEGRADED_EXIT
         return LIVENESS_EXIT
 
     def to_payload(self) -> dict[str, Any]:
@@ -445,6 +593,242 @@ def _total_count(payload: dict[str, Any]) -> int | None:
     return int(raw) if isinstance(raw, int) else None
 
 
+def fetch_runs(
+    *, repo: str, event: str, branch: str | None = None, per_page: int = PER_PAGE
+) -> tuple[bool, dict[str, Any] | None, str]:
+    """Read runs for one event. Returns (ok, payload, detail)."""
+
+    endpoint = f"repos/{repo}/actions/runs?event={event}&per_page={per_page}"
+    if branch:
+        endpoint += f"&branch={branch}"
+    code, stdout, stderr = _exec(["gh", "api", endpoint])
+    if code != 0:
+        detail = (stderr or stdout).strip() or f"gh api exited {code}"
+        return False, None, detail
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        return False, None, f"gh api returned non-json output: {exc}"
+    if not isinstance(payload, dict):
+        return False, None, "gh api returned a non-object payload"
+    return True, payload, ""
+
+
+def recent_runs(
+    *,
+    payload: dict[str, Any],
+    event: str,
+    window_days: int,
+    branch: str | None = None,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Runs that count: the requested event, the requested branch, inside the window."""
+
+    reference = now if isinstance(now, datetime) else datetime.now(timezone.utc)
+    cutoff = reference - timedelta(days=int(window_days))
+    runs_raw = payload.get("workflow_runs")
+    runs = runs_raw if isinstance(runs_raw, list) else []
+    kept: list[dict[str, Any]] = []
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        # The API query already filters these; re-check per run so a loosened
+        # query can never inflate a count with other events or branches.
+        if str(run.get("event") or "") != event:
+            continue
+        if branch is not None and str(run.get("head_branch") or "") != branch:
+            continue
+        created = _parse_created_at(run.get("created_at"))
+        if created is None or created < cutoff:
+            continue
+        kept.append(run)
+    return kept
+
+
+def _pr_head_sha(run: dict[str, Any]) -> str:
+    """Head SHA the PR pointed at when the run was created (API `pull_requests`)."""
+
+    pulls = run.get("pull_requests")
+    if not isinstance(pulls, list) or not pulls:
+        return ""
+    first = pulls[0]
+    if not isinstance(first, dict):
+        return ""
+    head = first.get("head")
+    if not isinstance(head, dict):
+        return ""
+    return str(head.get("sha") or "").strip()
+
+
+def _push_channel(
+    *,
+    carrier: LivenessProvider,
+    repo: str,
+    window_days: int,
+    now: datetime | None,
+    expected_sha: str | None,
+    check_sha: bool,
+) -> ChannelResult:
+    ok, payload, detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PUSH, branch=MAIN_BRANCH)
+    if not ok or payload is None:
+        return ChannelResult(event=CHANNEL_PUSH, status=STATUS_UNKNOWN, detail=detail)
+    runs = recent_runs(payload=payload, event=CHANNEL_PUSH, window_days=window_days, branch=MAIN_BRANCH, now=now)
+    total = _total_count(payload)
+    if not runs:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_DEAD,
+            count_7d=0,
+            detail=(
+                f"0 push runs on {MAIN_BRANCH} in the last {int(window_days)}d "
+                f"(api total_count={total if total is not None else 'unknown'})"
+            ),
+        )
+    newest = _newest_run(runs) or {}
+    run_sha = str(newest.get("head_sha") or "").strip()
+    run_created = str(newest.get("created_at") or "").strip()
+    base_sha = (expected_sha or "").strip()
+    count = len(runs)
+    if not check_sha:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_OK,
+            count_7d=count,
+            latest_run_id=newest.get("id") if isinstance(newest.get("id"), int) else None,
+            latest_run_at=run_created,
+            latest_conclusion=str(newest.get("conclusion") or ""),
+            head_sha=run_sha,
+            base_sha=base_sha,
+            detail=f"{count} push runs on {MAIN_BRANCH} in the last {int(window_days)}d (sha check off)",
+        )
+    sha_detail = ""
+    if not base_sha:
+        base_sha, sha_detail = carrier.resolve_base_sha(repo=repo)
+    if not base_sha:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_UNKNOWN,
+            count_7d=count,
+            latest_run_at=run_created,
+            head_sha=run_sha,
+            detail=(
+                f"{count} push runs in the last {int(window_days)}d but the current "
+                f"{MAIN_BRANCH} sha is unknown: {sha_detail or 'unresolved'}"
+            ),
+        )
+    if not run_sha:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_UNKNOWN,
+            count_7d=count,
+            latest_run_at=run_created,
+            base_sha=base_sha,
+            detail=f"newest push run has no head_sha; {MAIN_BRANCH} is {base_sha[:7]}",
+        )
+    matching = [item for item in runs if str(item.get("head_sha") or "").strip() == base_sha]
+    if matching:
+        # A run of main's current tip anywhere in the window is the proof; an
+        # older run inside the window must not make a verified tip look stale.
+        verified = _newest_run(matching) or {}
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_OK,
+            count_7d=count,
+            latest_run_id=verified.get("id") if isinstance(verified.get("id"), int) else None,
+            latest_run_at=str(verified.get("created_at") or ""),
+            latest_conclusion=str(verified.get("conclusion") or ""),
+            head_sha=base_sha,
+            base_sha=base_sha,
+            detail=(
+                f"{count} push runs on {MAIN_BRANCH} in the last {int(window_days)}d; "
+                f"one of them is {base_sha[:7]}"
+            ),
+        )
+    if run_sha != base_sha:
+        return ChannelResult(
+            event=CHANNEL_PUSH,
+            status=STATUS_STALE,
+            count_7d=count,
+            latest_run_at=run_created,
+            head_sha=run_sha,
+            base_sha=base_sha,
+            detail=(
+                f"newest push run {run_sha[:7]} ({run_created or 'unknown time'}) is not "
+                f"{MAIN_BRANCH} {base_sha[:7]}: main has moved past the last verified commit"
+            ),
+        )
+    return ChannelResult(
+        event=CHANNEL_PUSH,
+        status=STATUS_OK,
+        count_7d=count,
+        latest_run_id=newest.get("id") if isinstance(newest.get("id"), int) else None,
+        latest_run_at=run_created,
+        latest_conclusion=str(newest.get("conclusion") or ""),
+        head_sha=run_sha,
+        base_sha=base_sha,
+        detail=f"{count} push runs on {MAIN_BRANCH} in the last {int(window_days)}d, newest {run_sha[:7]}",
+    )
+
+
+def _pull_request_channel(
+    *, carrier: LivenessProvider, repo: str, window_days: int, now: datetime | None
+) -> ChannelResult:
+    ok, payload, detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
+    if not ok or payload is None:
+        return ChannelResult(event=CHANNEL_PULL_REQUEST, status=STATUS_UNKNOWN, detail=detail)
+    runs = recent_runs(payload=payload, event=CHANNEL_PULL_REQUEST, window_days=window_days, now=now)
+    if not runs:
+        return ChannelResult(
+            event=CHANNEL_PULL_REQUEST,
+            status=STATUS_DEAD,
+            count_7d=0,
+            detail=f"0 pull_request runs in the last {int(window_days)}d",
+        )
+    newest = _newest_run(runs) or {}
+    run_id = newest.get("id") if isinstance(newest.get("id"), int) else None
+    run_at = str(newest.get("created_at") or "").strip()
+    conclusion = str(newest.get("conclusion") or "").strip()
+    action = str(newest.get("event") or "").strip()
+    # `event` on the run object is "pull_request"; the triggering action lives on
+    # the run's `name`/`display_title` only for humans, so record what we can.
+    for key in ("pull_request",):
+        extra = newest.get(key)
+        if isinstance(extra, dict):
+            action = str(extra.get("action") or action).strip()
+    head_sha = str(newest.get("head_sha") or "").strip()
+    pr_head = _pr_head_sha(newest)
+    base = {
+        "event": CHANNEL_PULL_REQUEST,
+        "count_7d": len(runs),
+        "latest_run_id": run_id,
+        "latest_run_at": run_at,
+        "latest_conclusion": conclusion,
+        "latest_action": action,
+        "head_sha": head_sha,
+    }
+    if pr_head and head_sha and pr_head != head_sha:
+        return ChannelResult(
+            **base,
+            status=STATUS_STALE,
+            base_sha=pr_head,
+            detail=(
+                f"newest pull_request run {run_id} covered {head_sha[:7]} but the PR head is "
+                f"{pr_head[:7]}: push another commit to re-validate"
+            ),
+        )
+    if conclusion != "success":
+        return ChannelResult(
+            **base,
+            status=STATUS_FAILED,
+            detail=f"newest pull_request run {run_id} concluded {conclusion or 'unknown'}",
+        )
+    return ChannelResult(
+        **base,
+        status=STATUS_OK,
+        detail=f"newest pull_request run {run_id} ({run_at or 'unknown time'}) is green",
+    )
+
+
 # --------------------------------------------------------------------------
 # Liveness providers (the carrier)
 # --------------------------------------------------------------------------
@@ -456,14 +840,14 @@ class LivenessProvider(Protocol):
     Splitting the carrier out keeps the check from being hard-wired to GitHub.
     A local-only gate selects `NullProvider` and gets UNVERIFIABLE (exit 4)
     instead of a crash or a silent pass; a future carrier (GitLab, Buildkite,
-    a recorded run log) only has to implement these two methods.
+    a recorded run log) only has to implement these methods.
     """
 
     name: str
     carrier: str
 
-    def fetch_push_runs(
-        self, *, repo: str, per_page: int = PER_PAGE
+    def fetch_runs(
+        self, *, repo: str, event: str, branch: str | None = None, per_page: int = PER_PAGE
     ) -> tuple[bool, dict[str, Any] | None, str]: ...
 
     def resolve_base_sha(self, *, repo: str) -> tuple[str | None, str]: ...
@@ -477,10 +861,15 @@ class GhProvider:
     name: str = "gh"
     carrier: str = CARRIER_GITHUB
 
+    def fetch_runs(
+        self, *, repo: str, event: str, branch: str | None = None, per_page: int = PER_PAGE
+    ) -> tuple[bool, dict[str, Any] | None, str]:
+        return fetch_runs(repo=repo, event=event, branch=branch, per_page=per_page)
+
     def fetch_push_runs(
         self, *, repo: str, per_page: int = PER_PAGE
     ) -> tuple[bool, dict[str, Any] | None, str]:
-        return fetch_push_runs(repo=repo, per_page=per_page)
+        return self.fetch_runs(repo=repo, event=CHANNEL_PUSH, branch=MAIN_BRANCH, per_page=per_page)
 
     def resolve_base_sha(self, *, repo: str) -> tuple[str | None, str]:
         """Current `main` SHA: git ls-remote first (offline git repo), then the API."""
@@ -516,10 +905,10 @@ class NullProvider:
     name: str = "none"
     carrier: str = CARRIER_NONE
 
-    def fetch_push_runs(
-        self, *, repo: str, per_page: int = PER_PAGE
+    def fetch_runs(
+        self, *, repo: str, event: str, branch: str | None = None, per_page: int = PER_PAGE
     ) -> tuple[bool, dict[str, Any] | None, str]:
-        _ = (repo, per_page)
+        _ = (repo, event, branch, per_page)
         return False, None, self.reason
 
     def resolve_base_sha(self, *, repo: str) -> tuple[str | None, str]:
@@ -533,6 +922,83 @@ def select_provider(*, name: str = "gh", root: Path | None = None) -> LivenessPr
     return GhProvider(root=root)
 
 
+def load_carrier_decision(root: Path | None = None) -> CarrierDecision:
+    """Read `.github/ci-carrier.yml`: which carrier is supposed to prove main?
+
+    The file records a decision, not a permission slip. It can only explain a
+    missing push run (degraded); it can never explain away an unverified main tip.
+    """
+
+    base = Path(root) if root is not None else Path.cwd()
+    return read_carrier_decision(base / CARRIER_DECISION_FILE)
+
+
+def read_carrier_decision(path: Path) -> CarrierDecision:
+    decision = CarrierDecision(path=str(path))
+    if not path.is_file():
+        return decision
+    decision.exists = True
+    try:
+        payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        decision.error = f"{exc.__class__.__name__}: {exc}"
+        return decision
+    if not isinstance(payload, dict):
+        decision.error = "ci-carrier.yml is not a mapping"
+        return decision
+    unknown = sorted(str(key) for key in payload if key not in CARRIER_DECISION_KEYS)
+    if unknown:
+        # A key nobody reads is a typo, not a decision: accepting it would let
+        # `decided-at:` spell itself into an "approved" carrier silently.
+        decision.error = "unknown key(s) in ci-carrier.yml: " + ", ".join(unknown)
+        return decision
+    decision.carrier = str(payload.get("carrier") or "").strip()
+    decided_at = payload.get("decided_at")
+    decision.decided_at = "" if decided_at is None else str(decided_at).strip()
+    decision.note = str(
+        payload.get("note") or payload.get("push_channel_note") or ""
+    ).strip()
+    return decision
+
+
+def _overall_status(channels: list[ChannelResult], *, carrier_decision: CarrierDecision | None) -> tuple[str, bool, bool, str]:
+    """Fold per-channel statuses into (status, ok, degraded, detail)."""
+
+    by_event = {item.event: item for item in channels}
+    push = by_event.get(CHANNEL_PUSH)
+    pull = by_event.get(CHANNEL_PULL_REQUEST)
+    if any(item.status == STATUS_UNKNOWN for item in channels):
+        unknown = [item for item in channels if item.status == STATUS_UNKNOWN]
+        # Carry the carrier's own words: "401 Bad credentials" is the one detail
+        # that tells an operator whether to log in or to look at the network.
+        causes = "; ".join(f"{item.event}: {item.detail}" for item in unknown if item.detail)
+        detail = f"cannot read GitHub API ({', '.join(item.event for item in unknown)})"
+        return STATUS_UNKNOWN, False, False, f"{detail}: {causes}" if causes else detail
+    statuses = {item.event: item.status for item in channels}
+    if push is not None and pull is not None and push.status == STATUS_DEAD and pull.status == STATUS_OK:
+        decision = carrier_decision
+        if decision is not None and decision.allows_degraded:
+            return STATUS_DEGRADED, False, True, f"push channel dead, carrier decision on file: {decision.reason()}"
+        reason = decision.reason() if decision is not None else "carrier decision missing"
+        return (
+            STATUS_DEAD,
+            False,
+            False,
+            f"push channel dead and no carrier decision on file ({reason}): hard red",
+        )
+    if all(item.status == STATUS_OK for item in channels):
+        return STATUS_OK, True, False, "all channels live: " + ", ".join(
+            f"{event}={status}" for event, status in sorted(statuses.items())
+        )
+    for candidate in (STATUS_DEAD, STATUS_STALE, STATUS_FAILED):
+        if candidate in statuses.values():
+            dead = [event for event, status in sorted(statuses.items()) if status == candidate]
+            return candidate, False, False, f"{candidate} channel(s): {', '.join(dead)}"
+    return STATUS_UNKNOWN, False, False, "no channel usable: " + ", ".join(
+        f"{event}={status}" for event, status in sorted(statuses.items())
+    )
+
+
 def check_liveness(
     *,
     repo: str | None,
@@ -541,6 +1007,7 @@ def check_liveness(
     provider: LivenessProvider | None = None,
     expected_sha: str | None = None,
     check_sha: bool = True,
+    carrier_decision: CarrierDecision | None = None,
 ) -> LivenessResult:
     carrier = provider if provider is not None else GhProvider()
     window = int(window_days)
@@ -548,125 +1015,46 @@ def check_liveness(
         return LivenessResult(
             ok=False,
             status=STATUS_UNVERIFIABLE,
-            push_runs_7d=None,
             detail=str(getattr(carrier, "reason", "") or "no observable remote CI"),
             repo=repo or "",
             window_days=window,
             provider=carrier.name,
             carrier=carrier.carrier,
+            carrier_decision=carrier_decision,
         )
     if not repo:
         return LivenessResult(
             ok=False,
             status=STATUS_UNKNOWN,
-            push_runs_7d=None,
             detail="cannot resolve owner/repo (no --repo, GITHUB_REPOSITORY or git remote)",
             window_days=window,
             provider=carrier.name,
             carrier=carrier.carrier,
+            carrier_decision=carrier_decision,
         )
-    ok, payload, detail = carrier.fetch_push_runs(repo=repo)
-    if not ok or payload is None:
-        return LivenessResult(
-            ok=False,
-            status=STATUS_UNKNOWN,
-            push_runs_7d=None,
-            detail=detail,
+    channels = [
+        _push_channel(
+            carrier=carrier,
             repo=repo,
             window_days=window,
-            provider=carrier.name,
-            carrier=carrier.carrier,
-        )
-    runs = recent_push_runs(payload=payload, window_days=window_days, now=now)
-    total = _total_count(payload)
-    if not runs:
-        return LivenessResult(
-            ok=False,
-            status=STATUS_DEAD,
-            push_runs_7d=0,
-            detail=(
-                f"0 push runs on {MAIN_BRANCH} in the last {window}d "
-                f"(api total_count={total if total is not None else 'unknown'})"
-            ),
-            repo=repo,
-            total_count=total,
-            window_days=window,
-            provider=carrier.name,
-            carrier=carrier.carrier,
-        )
-    newest = _newest_run(runs)
-    run_sha = str((newest or {}).get("head_sha") or "").strip()
-    run_created = str((newest or {}).get("created_at") or "").strip()
-    base_sha = (expected_sha or "").strip()
-    sha_detail = ""
-    if check_sha:
-        if not base_sha:
-            base_sha, sha_detail = carrier.resolve_base_sha(repo=repo)
-        if not base_sha:
-            return LivenessResult(
-                ok=False,
-                status=STATUS_UNKNOWN,
-                push_runs_7d=len(runs),
-                detail=(
-                    f"{len(runs)} push runs in the last {window}d but the current "
-                    f"{MAIN_BRANCH} sha is unknown: {sha_detail or 'unresolved'}"
-                ),
-                repo=repo,
-                total_count=total,
-                window_days=window,
-                provider=carrier.name,
-                carrier=carrier.carrier,
-                run_sha=run_sha,
-                run_created_at=run_created,
-            )
-        if not run_sha:
-            return LivenessResult(
-                ok=False,
-                status=STATUS_UNKNOWN,
-                push_runs_7d=len(runs),
-                detail=f"newest push run has no head_sha; {MAIN_BRANCH} is {base_sha[:7]}",
-                repo=repo,
-                total_count=total,
-                window_days=window,
-                provider=carrier.name,
-                carrier=carrier.carrier,
-                base_sha=base_sha,
-                run_created_at=run_created,
-            )
-        if run_sha != base_sha:
-            return LivenessResult(
-                ok=False,
-                status=STATUS_STALE,
-                push_runs_7d=len(runs),
-                detail=(
-                    f"newest push run {run_sha[:7]} ({run_created or 'unknown time'}) is not "
-                    f"{MAIN_BRANCH} {base_sha[:7]}: main has moved past the last verified commit"
-                ),
-                repo=repo,
-                total_count=total,
-                window_days=window,
-                provider=carrier.name,
-                carrier=carrier.carrier,
-                base_sha=base_sha,
-                run_sha=run_sha,
-                run_created_at=run_created,
-            )
-    return LivenessResult(
-        ok=True,
-        status=STATUS_OK,
-        push_runs_7d=len(runs),
-        detail=(
-            f"{len(runs)} push runs on {MAIN_BRANCH} in the last {window}d"
-            + (f", newest {run_sha[:7] or 'unknown'} == {MAIN_BRANCH} {base_sha[:7]}" if check_sha else "")
+            now=now,
+            expected_sha=expected_sha,
+            check_sha=check_sha,
         ),
+        _pull_request_channel(carrier=carrier, repo=repo, window_days=window, now=now),
+    ]
+    status, ok, degraded, detail = _overall_status(channels, carrier_decision=carrier_decision)
+    return LivenessResult(
+        ok=ok,
+        status=status,
+        channels=channels,
+        detail=detail,
         repo=repo,
-        total_count=total,
         window_days=window,
         provider=carrier.name,
         carrier=carrier.carrier,
-        base_sha=base_sha,
-        run_sha=run_sha,
-        run_created_at=run_created,
+        carrier_decision=carrier_decision,
+        degraded=degraded,
     )
 
 
@@ -685,6 +1073,7 @@ def build_report(
     skip_liveness: bool = False,
     provider: LivenessProvider | None = None,
     expected_sha: str | None = None,
+    carrier_decision: CarrierDecision | None = None,
 ) -> Report:
     resolved_workflow = (
         Path(workflow_path)
@@ -699,17 +1088,22 @@ def build_report(
     resolved_provider = (
         provider if provider is not None else GhProvider(root=Path(root))
     )
+    decision = carrier_decision if carrier_decision is not None else load_carrier_decision(Path(root))
     liveness = check_liveness(
         repo=resolve_repo(explicit=repo),
         window_days=window_days,
         now=now,
         provider=resolved_provider,
         expected_sha=expected_sha,
+        carrier_decision=decision,
     )
     return Report(static=static, liveness=liveness, verdict=liveness.status)
 
 
 def _print_report(*, report: Report, json_output: bool) -> None:
+    if json_output:
+        print(json.dumps(report.to_payload(), ensure_ascii=False))
+        return
     print(static_conclusion_line(result=report.static))
     if report.static.missing:
         print("CI static missing: " + ", ".join(report.static.missing))
@@ -719,11 +1113,10 @@ def _print_report(*, report: Report, json_output: bool) -> None:
         else:
             print("CI liveness: SKIPPED — --skip-liveness")
     else:
-        print(report.liveness.conclusion_line())
+        for line in report.liveness.conclusion_lines():
+            print(line)
         if report.liveness.status != "ok" and report.liveness.detail:
             print(f"CI liveness detail: {report.liveness.detail}")
-    if json_output:
-        print(json.dumps(report.to_payload(), ensure_ascii=False))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -774,6 +1167,15 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--carrier-file",
+        default=None,
+        help=(
+            "Carrier decision file (default: <root>/.github/ci-carrier.yml). "
+            "It can only excuse a dead push channel when carrier is pr-only/mirror/local "
+            "with a non-empty decided_at."
+        ),
+    )
+    parser.add_argument(
         "--skip-liveness",
         action="store_true",
         help=(
@@ -800,6 +1202,11 @@ def main(argv: list[str] | None = None) -> int:
         skip_liveness=bool(args.skip_liveness),
         provider=select_provider(name=str(args.provider), root=root),
         expected_sha=str(args.expect_sha) if args.expect_sha else None,
+        carrier_decision=(
+            read_carrier_decision(Path(str(args.carrier_file)))
+            if args.carrier_file
+            else load_carrier_decision(root)
+        ),
     )
     _print_report(report=report, json_output=bool(args.json_output))
     return report.exit_code

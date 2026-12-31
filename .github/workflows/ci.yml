@@ -110,7 +110,11 @@ jobs:
         run: python scripts/validate_docs_cli_snippets.py
 
   quality:
-    if: (github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-quality'))
+    # Required check = this job, on every pull_request. No label gate: a check
+    # that only runs when someone remembers to add a label means the default
+    # path has no check at all, and a skipped job is indistinguishable from a
+    # passing one in branch protection.
+    if: (github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) || (github.event_name == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -143,6 +147,14 @@ jobs:
       # push-triggered run for 7 days (or when the API is unreachable).
       - name: CI trigger health
         run: python scripts/check_ci_trigger_health.py --root . --json
+
+      # Per-trigger liveness above can be DEGRADED (push dead, PR alive, carrier
+      # decision on file). This step answers the stricter question the degraded
+      # status is not allowed to answer: is main's tip itself a tree that a green
+      # PR run verified? It is never degraded — UNVERIFIED-MAIN (exit 6) and
+      # STALE (exit 3) are hard failures.
+      - name: CI main tree verified
+        run: python scripts/check_main_tree_verified.py --root . --json
 
       # Mirror-vs-source workflow consistency. Only meaningful when a mirror
       # repository is configured (repository variable ACE_LITE_MIRROR_REPO);

@@ -42,6 +42,8 @@ SKIP_EXIT_CODE = 3
 # its status comes from the --json payload, never from the exit code alone.
 CI_TRIGGER_HEALTH_STEP = "ci_trigger_health"
 CI_TRIGGER_HEALTH_SCRIPT = "scripts/check_ci_trigger_health.py"
+CI_MAIN_TREE_STEP = "ci_main_tree_verified"
+CI_MAIN_TREE_SCRIPT = "scripts/check_main_tree_verified.py"
 
 # Mirror-vs-source workflow consistency. It runs every time and answers SKIPPED
 # (exit 3, listed in the summary) when no mirror is configured, so an absent
@@ -577,6 +579,11 @@ def _not_verified_check_count(summary: dict[str, Any]) -> int:
     return len(not_verified) if isinstance(not_verified, list) else 0
 
 
+def _degraded_check_count(summary: dict[str, Any]) -> int:
+    degraded = summary.get("degraded_checks")
+    return len(degraded) if isinstance(degraded, list) else 0
+
+
 def _build_markdown(summary: dict[str, Any]) -> str:
     commands = summary.get("commands")
     command_rows = commands if isinstance(commands, list) else []
@@ -595,6 +602,7 @@ def _build_markdown(summary: dict[str, Any]) -> str:
         f"- Passed: {bool(summary.get('passed', False))}",
         f"- Skipped checks: {_skipped_check_count(summary)}",
         f"- Not verified checks: {_not_verified_check_count(summary)}",
+        f"- Degraded checks: {_degraded_check_count(summary)}",
         f"- Fail on new vulnerabilities: {bool(summary.get('fail_on_new_vulns', False))}",
         "",
         "## Commands",
@@ -614,9 +622,12 @@ def _build_markdown(summary: dict[str, Any]) -> str:
         lines.append(
             "| {name} | {passed} | {code} | {elapsed:.2f} |".format(
                 name=str(row.get("name") or ""),
-                passed={"passed": "PASS", "skipped": "SKIP", "unverified": "UNVERIFIED"}.get(
-                    status, "FAIL"
-                ),
+                passed={
+                    "passed": "PASS",
+                    "skipped": "SKIP",
+                    "unverified": "UNVERIFIED",
+                    "degraded": "DEGRADED",
+                }.get(status, "FAIL"),
                 code=int(row.get("returncode", 0) or 0),
                 elapsed=float(row.get("elapsed_ms", 0.0) or 0.0),
             )
@@ -645,6 +656,23 @@ def _build_markdown(summary: dict[str, Any]) -> str:
                 "- {name}: {reason}".format(
                     name=str(row.get("name") or ""),
                     reason=str(row.get("reason") or "UNVERIFIED: no reason reported"),
+                )
+            )
+        lines.append("")
+    degraded = summary.get("degraded_checks")
+    degraded_rows = degraded if isinstance(degraded, list) else []
+    if degraded_rows:
+        # Degraded is neither pass nor fail: a channel is dead, but a recorded
+        # carrier decision says which carrier is supposed to carry the proof.
+        # It never excuses an unverified main tip — that stays a hard failure.
+        lines.extend(["", "### Degraded Checks (not passed, not failed)", ""])
+        for row in degraded_rows:
+            if not isinstance(row, dict):
+                continue
+            lines.append(
+                "- {name}: {reason}".format(
+                    name=str(row.get("name") or ""),
+                    reason=str(row.get("reason") or "DEGRADED: no reason reported"),
                 )
             )
         lines.append("")
@@ -816,6 +844,10 @@ def _quality_commands(
             [python_exe, CI_TRIGGER_HEALTH_SCRIPT, "--root", ".", "--json"],
         ),
         (
+            CI_MAIN_TREE_STEP,
+            [python_exe, CI_MAIN_TREE_SCRIPT, "--root", ".", "--json"],
+        ),
+        (
             WORKFLOW_CONSISTENCY_STEP,
             [
                 python_exe,
@@ -888,10 +920,12 @@ def _quality_hotspot_commands(
 def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
     """Map the CI trigger health payload to a gate row.
 
-    Three outcomes, deliberately distinct: passed, failed (static layer red or
-    liveness DEAD) and unverified (liveness UNKNOWN — no API access). Only the
-    first counts as a pass, and unverified is surfaced as such instead of being
-    either silently green or blurred into a test failure.
+    Four outcomes, deliberately distinct: passed, failed (static layer red, or a
+    channel DEAD without a recorded carrier decision), unverified (no API access)
+    and degraded (push channel dead, PR channel alive, carrier decision on file).
+    Only the first counts as a pass; unverified and degraded are surfaced in
+    their own buckets so they are neither silently green nor blurred into a
+    test failure.
     """
 
     payload = _extract_json_payload(result.stdout)
@@ -909,6 +943,10 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
     elif liveness_status in {"unknown", "unverifiable"} or verdict == "unverifiable":
         # No observable remote CI (or no API access): not verified, not a failure.
         status = "unverified"
+    elif verdict == "degraded":
+        # One channel dead, the sibling alive, and the carrier decision on file.
+        # Not a pass and not a failure: its own bucket, its own count.
+        status = "degraded"
     else:
         # Static failure, DEAD, STALE — all real failures.
         status = "failed"
@@ -930,6 +968,9 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
             "push_runs_7d": liveness_section.get("push_runs_7d"),
             "base_sha": liveness_section.get("base_sha"),
             "run_sha": liveness_section.get("run_sha"),
+            "degraded": bool(liveness_section.get("degraded", False)),
+            "channels": liveness_section.get("channels") or [],
+            "carrier_decision": liveness_section.get("carrier_decision"),
         },
     }
     if status == "unverified":
@@ -937,6 +978,46 @@ def _ci_trigger_health_record(*, result: CommandResult) -> dict[str, Any]:
         record["not_verified_reason"] = conclusion or (
             "UNVERIFIED: CI liveness not observable (UNKNOWN/UNVERIFIABLE)"
         )
+    if status == "degraded":
+        carrier = liveness_section.get("carrier_decision")
+        carrier_section = carrier if isinstance(carrier, dict) else {}
+        record["degraded_reason"] = (
+            "DEGRADED: push channel dead, pull_request channel alive, "
+            f"carrier={carrier_section.get('carrier') or 'unknown'} "
+            f"decided_at={carrier_section.get('decided_at') or 'unknown'}"
+        )
+    return record
+
+
+def _main_tree_record(*, result: CommandResult) -> dict[str, Any]:
+    """Map `check_main_tree_verified.py` to a gate row.
+
+    Exit 0 is the only pass. Exit 6 (UNVERIFIED-MAIN) and exit 3 (STALE or an
+    unreadable API) are always red: the carrier decision can explain a missing
+    push run, never an unverified main tip, so nothing here is ever degraded.
+    """
+
+    payload = _extract_json_payload(result.stdout)
+    status_value = str(payload.get("status") or "").strip()
+    record: dict[str, Any] = {
+        "name": result.name,
+        "command": result.command,
+        "returncode": result.returncode,
+        "elapsed_ms": result.elapsed_ms,
+        "passed": result.returncode == 0 and status_value == "ok",
+        "status": "passed" if result.returncode == 0 and status_value == "ok" else "failed",
+        "ci_main_tree": {
+            "status": status_value,
+            "main_sha": payload.get("main_sha"),
+            "main_tree": payload.get("main_tree"),
+            "verified_sha": payload.get("verified_sha"),
+            "verified_tree": payload.get("verified_tree"),
+            "verified_run_id": payload.get("verified_run_id"),
+            "verified_pr": payload.get("verified_pr"),
+            "ancestor_note": payload.get("ancestor_note"),
+            "conclusion": payload.get("conclusion"),
+        },
+    }
     return record
 
 
@@ -967,6 +1048,7 @@ def run_quality_gate(
     command_summaries: list[dict[str, Any]] = []
     skipped_check_names: list[str] = []
     not_verified_checks: list[dict[str, Any]] = []
+    degraded_checks: list[dict[str, Any]] = []
     hotspot_check_summaries: list[dict[str, Any]] = []
     all_required_passed = True
     friction_events_logged = 0
@@ -1012,6 +1094,8 @@ def run_quality_gate(
         _write_command_logs(result=result, output_dir=output_dir)
         if name == CI_TRIGGER_HEALTH_STEP:
             summary = _ci_trigger_health_record(result=result)
+        elif name == CI_MAIN_TREE_STEP:
+            summary = _main_tree_record(result=result)
         else:
             summary = {
                 "name": result.name,
@@ -1035,6 +1119,15 @@ def run_quality_gate(
             not_verified_checks.append({"name": name, "reason": reason})
             print(f"NOT VERIFIED: {name} ({reason})")
             continue
+        if status == "degraded":
+            # Neither pass nor fail: the gate cannot claim green (a channel is
+            # dead) but a recorded carrier decision means it is not the same
+            # failure as a red check either. Its own bucket, its own count.
+            reason = str(summary.get("degraded_reason") or "DEGRADED: no reason reported")
+            degraded_checks.append({"name": name, "reason": reason})
+            all_required_passed = False
+            print(f"DEGRADED: {name} ({reason})")
+            continue
         if status == "skipped":
             # Explicitly skipped is its own bucket: not a pass, not a failure.
             continue
@@ -1044,7 +1137,9 @@ def run_quality_gate(
                 query=name,
                 expected="command returncode=0",
                 actual=f"returncode={result.returncode}",
-                severity="high" if name in {"pytest_cov", CI_TRIGGER_HEALTH_STEP} else "medium",
+                severity="high"
+                if name in {"pytest_cov", CI_TRIGGER_HEALTH_STEP, CI_MAIN_TREE_STEP}
+                else "medium",
                 root_cause="quality_gate_command_failure",
                 manual_fix=(
                     "Inspect logs under artifacts/quality/latest/logs and fix lint/type/test/security issues."
@@ -1176,6 +1271,7 @@ def run_quality_gate(
         "commands": command_summaries,
         "skipped_checks": skipped_check_names,
         "not_verified_checks": not_verified_checks,
+        "degraded_checks": degraded_checks,
         "hotspot_checks": hotspot_check_summaries,
         "pip_audit": {
             "parsed": pip_parsed,

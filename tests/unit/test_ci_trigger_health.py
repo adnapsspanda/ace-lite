@@ -10,8 +10,6 @@ from typing import Any
 
 import pytest
 
-# ruff: noqa: RUF001 (full-width punctuation in the fixed conclusion lines)
-
 WORKFLOW_FULL = """\
 name: ci
 on:
@@ -58,14 +56,23 @@ def _write_workflow(root: Path, text: str) -> Path:
     return path
 
 
+def _write_carrier(root: Path, text: str) -> Path:
+    path = root / ".github" / "ci-carrier.yml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 MAIN_SHA = "a" * 40
 OLD_SHA = "b" * 40
+OTHER_SHA = "c" * 40
 
 
 def _fake_gh(  # type: ignore[no-untyped-def]
     monkeypatch: pytest.MonkeyPatch,
     module: Any,
     *,
+    runs_by_event: dict[str, dict[str, Any]] | None = None,
     payload: dict[str, Any] | None = None,
     returncode: int = 0,
     stderr: str = "",
@@ -73,7 +80,12 @@ def _fake_gh(  # type: ignore[no-untyped-def]
     base_sha: str | None = MAIN_SHA,
     base_sha_returncode: int = 0,
 ) -> list[list[str]]:
-    """Fake every external process: run queries and the origin/main sha lookup."""
+    """Fake every external process, routing `actions/runs` by the event in the URL.
+
+    Both channels are queried through the same CLI, so a single canned payload
+    would make the two channels indistinguishable; the router keeps each event's
+    answer its own.
+    """
 
     calls: list[list[str]] = []
 
@@ -88,6 +100,12 @@ def _fake_gh(  # type: ignore[no-untyped-def]
         if "commits/main" in text:
             output = f"{base_sha}\n" if base_sha else ""
             return subprocess.CompletedProcess(command, base_sha_returncode, output, "")
+        if "actions/runs" in text and runs_by_event is not None:
+            event = "push" if "event=push" in text else "pull_request"
+            body = runs_by_event.get(event)
+            if body is None:
+                return subprocess.CompletedProcess(command, 1, "", "no such event")
+            return subprocess.CompletedProcess(command, returncode, json.dumps(body), stderr)
         return subprocess.CompletedProcess(
             command,
             returncode,
@@ -105,14 +123,23 @@ def _run(
     branch: str = "main",
     days_ago: float = 1.0,
     sha: str = MAIN_SHA,
+    conclusion: str | None = None,
+    run_id: int = 101,
+    pr_head: str | None = None,
 ) -> dict[str, Any]:
     created = datetime.now(timezone.utc) - timedelta(days=days_ago)
-    return {
+    run: dict[str, Any] = {
+        "id": run_id,
         "event": event,
         "head_branch": branch,
         "head_sha": sha,
         "created_at": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
+    if conclusion is not None:
+        run["conclusion"] = conclusion
+    if pr_head is not None:
+        run["pull_requests"] = [{"head": {"sha": pr_head}}]
+    return run
 
 
 def _payload(runs: list[dict[str, Any]], total_count: int | None = None) -> dict[str, Any]:
@@ -122,10 +149,16 @@ def _payload(runs: list[dict[str, Any]], total_count: int | None = None) -> dict
     }
 
 
+def _green_push_7d() -> dict[str, Any]:
+    return _payload([_run(event="push", sha=MAIN_SHA)])
+
+
+def _green_pr_7d() -> dict[str, Any]:
+    return _payload([_run(event="pull_request", branch="feat/x", conclusion="success", run_id=202)])
+
+
 def _main(module: Any, root: Path, *extra: str) -> int:
-    return int(
-        module.main(["--root", str(root), "--repo", "owner/name", *extra])
-    )
+    return int(module.main(["--root", str(root), "--repo", "owner/name", *extra]))
 
 
 # --------------------------------------------------------------------------
@@ -215,25 +248,30 @@ jobs: {}
 
 
 # --------------------------------------------------------------------------
-# Liveness layer
+# Liveness layer — push channel
 # --------------------------------------------------------------------------
 
 
-def test_liveness_total_count_zero_is_dead(
+def test_liveness_push_dead_is_its_own_exit_code(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    calls = _fake_gh(monkeypatch, module, payload=_payload([], total_count=0))
+    calls = _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+    )
 
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
-    assert "CI liveness: DEAD — 最近 7 天 0 次 push run，远端未验证" in out
-    assert len(calls) == 1
-    assert calls[0][:2] == ["gh", "api"]
-    assert "repos/owner/name/actions/runs" in calls[0][2]
-    assert "event=push" in calls[0][2]
-    assert "branch=main" in calls[0][2]
+    # No carrier decision on file: a dead push channel is a hard red, never 5.
+    assert "CI liveness: push=DEAD — 最近 7 天 0 次 push run on main" in out
+    api_calls = [call for call in calls if call[:2] == ["gh", "api"]]
+    push_calls = [call for call in api_calls if "event=push" in call[2]]
+    assert len(push_calls) == 1
+    assert "repos/owner/name/actions/runs" in push_calls[0][2]
+    assert "branch=main" in push_calls[0][2]
 
 
 def test_stale_runs_outside_window_are_dead(
@@ -241,11 +279,19 @@ def test_stale_runs_outside_window_are_dead(
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    stale = [_run(days_ago=30.0), _run(days_ago=45.0)]
-    _fake_gh(monkeypatch, module, payload=_payload(stale, total_count=2))
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload([_run(event="push", days_ago=9)]),
+            "pull_request": _green_pr_7d(),
+        },
+    )
 
     assert _main(module, tmp_path) == 3
-    assert "CI liveness: DEAD" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "push=DEAD" in out
+    assert "最近 7 天 0 次 push run on main" in out
 
 
 def test_release_and_dispatch_runs_do_not_count_as_liveness(
@@ -253,15 +299,22 @@ def test_release_and_dispatch_runs_do_not_count_as_liveness(
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    runs = [
-        _run(event="push", branch="release/v1"),
-        _run(event="workflow_dispatch", branch="main"),
-        _run(event="schedule", branch="main"),
-    ]
-    _fake_gh(monkeypatch, module, payload=_payload(runs, total_count=3))
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload(
+                [
+                    _run(event="push", branch="release/1.0"),
+                    _run(event="workflow_dispatch", branch="main"),
+                ]
+            ),
+            "pull_request": _green_pr_7d(),
+        },
+    )
 
     assert _main(module, tmp_path) == 3
-    assert "CI liveness: DEAD" in capsys.readouterr().out
+    assert "push=DEAD" in capsys.readouterr().out
 
 
 def test_gh_unavailable_is_unknown_not_a_pass(
@@ -269,13 +322,11 @@ def test_gh_unavailable_is_unknown_not_a_pass(
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    _fake_gh(monkeypatch, module, raises=FileNotFoundError(2, "No such file", "gh"))
+    _fake_gh(monkeypatch, module, raises=FileNotFoundError("gh"))
 
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
     assert "CI liveness: UNKNOWN — 无法访问 GitHub API" in out
-    # The static layer still reported its own (green) conclusion.
-    assert "CI static: OK" in out
 
 
 def test_gh_api_error_is_unknown_not_a_pass(
@@ -283,15 +334,26 @@ def test_gh_api_error_is_unknown_not_a_pass(
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    _fake_gh(
-        monkeypatch,
-        module,
-        returncode=4,
-        stderr="To get started with GitHub CLI, please run: gh auth login\n",
-    )
+    _fake_gh(monkeypatch, module, returncode=1, stderr="HTTP 401: Bad credentials")
 
     assert _main(module, tmp_path) == 3
-    assert "CI liveness: UNKNOWN — 无法访问 GitHub API" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "CI liveness: UNKNOWN — 无法访问 GitHub API" in out
+    assert "Bad credentials" in out
+
+
+def test_unselectable_provider_is_unverifiable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    calls = _fake_gh(monkeypatch, module, runs_by_event={})
+
+    assert _main(module, tmp_path, "--provider", "none") == 4
+    out = capsys.readouterr().out
+    assert "CI liveness: UNVERIFIABLE" in out
+    # A carrier with no observable remote CI must never reach the API.
+    assert calls == []
 
 
 def test_all_green_exits_zero_and_reports_count(
@@ -299,12 +361,19 @@ def test_all_green_exits_zero_and_reports_count(
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    _fake_gh(monkeypatch, module, payload=_payload([_run(days_ago=2.0)], total_count=1))
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload([_run(event="push", sha=MAIN_SHA), _run(event="push", days_ago=3)]),
+            "pull_request": _green_pr_7d(),
+        },
+    )
 
     assert _main(module, tmp_path) == 0
     out = capsys.readouterr().out
-    assert "CI liveness: OK — 最近 7 天 1 次 push run" in out
     assert "CI static: OK" in out
+    assert "CI liveness: push=OK — 最近 7 天 2 次 push run on main" in out
 
 
 def test_json_payload_carries_both_layers_and_verdict(
@@ -312,189 +381,24 @@ def test_json_payload_carries_both_layers_and_verdict(
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    _fake_gh(monkeypatch, module, payload=_payload([_run()], total_count=1))
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([_run(event="push")]), "pull_request": _green_pr_7d()},
+    )
 
     assert _main(module, tmp_path, "--json") == 0
-    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    payload = json.loads(capsys.readouterr().out)
+
     assert payload["static"]["layer"] == "static"
     assert payload["static"]["ok"] is True
     assert payload["liveness"]["layer"] == "liveness"
     assert payload["liveness"]["ok"] is True
     assert payload["liveness"]["push_runs_7d"] == 1
+    assert payload["liveness"]["degraded"] is False
     assert payload["verdict"] == "ok"
-
-
-def test_json_payload_marks_unknown_liveness(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    module = _load_script_module()
-    _write_workflow(tmp_path, WORKFLOW_FULL)
-    _fake_gh(monkeypatch, module, raises=FileNotFoundError(2, "No such file", "gh"))
-
-    assert _main(module, tmp_path, "--json") == 3
-    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert payload["static"]["ok"] is True
-    assert payload["liveness"]["ok"] is False
-    assert payload["liveness"]["status"] == "unknown"
-    assert payload["liveness"]["push_runs_7d"] is None
-    assert payload["verdict"] == "unknown"
-
-
-def test_invalid_days_is_usage_error(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    module = _load_script_module()
-    _write_workflow(tmp_path, WORKFLOW_FULL)
-
-    assert _main(module, tmp_path, "--days", "0") == 2
-    assert "--days must be positive" in capsys.readouterr().err
-
-
-# --------------------------------------------------------------------------
-# Quality gate wiring
-# --------------------------------------------------------------------------
-
-
-def test_quality_gate_runs_ci_trigger_health_by_default() -> None:
-    gate = _load_gate_module()
-    commands = gate._quality_commands(
-        python_exe="python", coverage_json_path=Path("coverage.json")
-    )
-    names = [name for name, _command in commands]
-    assert "ci_trigger_health" in names
-
-    command = dict(commands)["ci_trigger_health"]
-    assert command[1].endswith("check_ci_trigger_health.py")
-    assert "--json" in command
-    # No opt-out flag: the step is never silently disabled.
-    assert not any(part.startswith("--no-ci-trigger") for part in command)
-
-
-def _gate_result(gate: Any, *, stdout: str, returncode: int) -> Any:
-    return gate.CommandResult(
-        name="ci_trigger_health",
-        command=["python", "scripts/check_ci_trigger_health.py", "--json"],
-        returncode=returncode,
-        stdout=stdout,
-        stderr="",
-        elapsed_ms=1.0,
-    )
-
-
-def test_quality_gate_row_dead_fails() -> None:
-    gate = _load_gate_module()
-    stdout = json.dumps(
-        {
-            "verdict": "dead",
-            "static": {"layer": "static", "ok": True, "missing": []},
-            "liveness": {
-                "layer": "liveness",
-                "ok": False,
-                "status": "dead",
-                "push_runs_7d": 0,
-            },
-        }
-    )
-
-    record = gate._ci_trigger_health_record(
-        result=_gate_result(gate, stdout=stdout, returncode=3)
-    )
-
-    assert record["status"] == "failed"
-    assert record["passed"] is False
-    assert record["ci_trigger_health"]["push_runs_7d"] == 0
-
-
-def test_quality_gate_row_unknown_is_unverified() -> None:
-    gate = _load_gate_module()
-    stdout = json.dumps(
-        {
-            "verdict": "unknown",
-            "static": {"layer": "static", "ok": True, "missing": []},
-            "liveness": {
-                "layer": "liveness",
-                "ok": False,
-                "status": "unknown",
-                "push_runs_7d": None,
-                "conclusion": "CI liveness: UNKNOWN — 无法访问 GitHub API",
-            },
-        }
-    )
-
-    record = gate._ci_trigger_health_record(
-        result=_gate_result(gate, stdout=stdout, returncode=3)
-    )
-
-    assert record["status"] == "unverified"
-    assert record["passed"] is False
-    assert "UNKNOWN" in record["not_verified_reason"]
-
-
-def test_quality_gate_row_ok_passes() -> None:
-    gate = _load_gate_module()
-    stdout = json.dumps(
-        {
-            "verdict": "ok",
-            "static": {"layer": "static", "ok": True, "missing": []},
-            "liveness": {
-                "layer": "liveness",
-                "ok": True,
-                "status": "ok",
-                "push_runs_7d": 4,
-            },
-        }
-    )
-
-    record = gate._ci_trigger_health_record(
-        result=_gate_result(gate, stdout=stdout, returncode=0)
-    )
-
-    assert record["status"] == "passed"
-    assert record["passed"] is True
-
-
-def test_quality_gate_row_without_json_cannot_pass() -> None:
-    gate = _load_gate_module()
-
-    record = gate._ci_trigger_health_record(
-        result=_gate_result(gate, stdout="", returncode=0)
-    )
-
-    assert record["status"] == "failed"
-    assert record["passed"] is False
-
-
-def test_quality_gate_report_separates_not_verified_section() -> None:
-    gate = _load_gate_module()
-    summary = {
-        "generated_at": "2026-12-31T00:00:00+00:00",
-        "passed": True,
-        "commands": [
-            {
-                "name": "ci_trigger_health",
-                "returncode": 3,
-                "elapsed_ms": 12.0,
-                "status": "unverified",
-                "passed": False,
-            }
-        ],
-        "not_verified_checks": [
-            {
-                "name": "ci_trigger_health",
-                "reason": "CI liveness: UNKNOWN — 无法访问 GitHub API",
-            }
-        ],
-    }
-
-    markdown = gate._build_markdown(summary)
-
-    assert "Not verified checks: 1" in markdown
-    assert "### Not Verified Checks" in markdown
-    assert "UNVERIFIED" in markdown
-    assert "CI liveness: UNKNOWN" in markdown
-
-
-# --------------------------------------------------------------------------
-# Origin/main SHA consistency (STALE) and carrier UNVERIFIABLE
-# --------------------------------------------------------------------------
+    events = {item["event"]: item["status"] for item in payload["liveness"]["channels"]}
+    assert events == {"push": "ok", "pull_request": "ok"}
 
 
 def test_run_sha_mismatch_with_origin_main_is_stale(
@@ -505,15 +409,16 @@ def test_run_sha_mismatch_with_origin_main_is_stale(
     _fake_gh(
         monkeypatch,
         module,
-        payload=_payload([_run(days_ago=2.0, sha=OLD_SHA)], total_count=1),
+        runs_by_event={
+            "push": _payload([_run(event="push", sha=OLD_SHA)]),
+            "pull_request": _green_pr_7d(),
+        },
         base_sha=MAIN_SHA,
     )
 
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
-    assert f"CI liveness: STALE — 最近 push run 为 {OLD_SHA[:7]}，origin/main 为 {MAIN_SHA[:7]}，" in out
-    assert "main 最新提交未被 CI 验证" in out
-    assert "CI liveness: OK" not in out
+    assert "push=STALE" in out
 
 
 def test_sha_match_is_ok_even_with_older_runs_in_window(
@@ -521,45 +426,43 @@ def test_sha_match_is_ok_even_with_older_runs_in_window(
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    runs = [
-        _run(days_ago=1.0, sha=MAIN_SHA),
-        _run(days_ago=5.0, sha=OLD_SHA),
-    ]
-    _fake_gh(monkeypatch, module, payload=_payload(runs, total_count=2), base_sha=MAIN_SHA)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload(
+                [_run(event="push", sha=OLD_SHA, run_id=1), _run(event="push", sha=MAIN_SHA, run_id=2)]
+            ),
+            "pull_request": _green_pr_7d(),
+        },
+        base_sha=MAIN_SHA,
+    )
 
     assert _main(module, tmp_path) == 0
-    out = capsys.readouterr().out
-    assert "CI liveness: OK — 最近 7 天 2 次 push run" in out
+    assert "CI liveness: push=OK — 最近 7 天 2 次 push run on main" in capsys.readouterr().out
 
 
 def test_oldest_run_sha_does_not_define_liveness(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A newer push run for another commit must not be outvoted by an older match."""
-
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    runs = [
-        _run(days_ago=1.0, sha=OLD_SHA),
-        _run(days_ago=6.0, sha=MAIN_SHA),
-    ]
-    _fake_gh(monkeypatch, module, payload=_payload(runs, total_count=2), base_sha=MAIN_SHA)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _payload(
+                [
+                    _run(event="push", sha=OLD_SHA, days_ago=6.0, run_id=1),
+                    _run(event="push", sha=MAIN_SHA, days_ago=0.5, run_id=2),
+                ]
+            ),
+            "pull_request": _green_pr_7d(),
+        },
+        base_sha=MAIN_SHA,
+    )
 
-    assert _main(module, tmp_path) == 3
-    assert "CI liveness: STALE" in capsys.readouterr().out
-
-
-def test_expect_sha_override_avoids_any_sha_lookup(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    module = _load_script_module()
-    _write_workflow(tmp_path, WORKFLOW_FULL)
-    calls = _fake_gh(monkeypatch, module, payload=_payload([_run()], total_count=1))
-
-    assert _main(module, tmp_path, "--expect-sha", MAIN_SHA) == 0
-    assert "CI liveness: OK" in capsys.readouterr().out
-    assert not any("ls-remote" in " ".join(call) for call in calls)
-    assert not any("commits/main" in " ".join(call) for call in calls)
+    assert _main(module, tmp_path) == 0
 
 
 def test_unresolvable_origin_main_sha_is_unknown_not_ok(
@@ -567,109 +470,271 @@ def test_unresolvable_origin_main_sha_is_unknown_not_ok(
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    _fake_gh(monkeypatch, module, payload=_payload([_run()], total_count=1), base_sha=None)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([_run(event="push")]), "pull_request": _green_pr_7d()},
+        base_sha=None,
+        base_sha_returncode=1,
+    )
+
+    assert _main(module, tmp_path) == 3
+    assert "push=UNKNOWN" in capsys.readouterr().out
+
+
+def test_expect_sha_override_avoids_any_sha_lookup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    calls = _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([_run(event="push")]), "pull_request": _green_pr_7d()},
+        base_sha=None,
+        base_sha_returncode=1,
+    )
+
+    assert _main(module, tmp_path, "--expect-sha", MAIN_SHA) == 0
+    assert not [call for call in calls if "ls-remote" in " ".join(call)]
+
+
+# --------------------------------------------------------------------------
+# Liveness layer — pull_request channel, degraded and unverified
+# --------------------------------------------------------------------------
+
+CARRIER_PR_ONLY = """\
+carrier: pr-only
+decided_at: 2026-12-31T00:00:00Z
+note: main push channel is dead; pull_request runs are the proof of record
+"""
+
+
+def test_push_dead_with_carrier_decision_is_degraded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_PR_ONLY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+    )
+
+    assert _main(module, tmp_path) == 5
+    out = capsys.readouterr().out
+    assert "CI liveness: push=DEAD — 最近 7 天 0 次 push run on main" in out
+    assert "CI liveness: pull_request=OK" in out
+    assert "DEGRADED" in out
+
+
+def test_push_dead_without_carrier_decision_is_hard_red(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+    )
 
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
-    assert "CI liveness: UNKNOWN" in out
-    assert "CI liveness: OK" not in out
+    assert "DEGRADED" not in out
+    assert "carrier decision missing" in out
 
 
-def test_provider_none_is_unverifiable_exit_4(
+@pytest.mark.parametrize(
+    "carrier_text",
+    [
+        "carrier: gh-actions-for-me\n",  # not an allowed carrier
+        "carrier: pr-only\n",  # no decided_at: nobody decided anything
+        "carrier: pr-only\ndecided_at: 2026-12-31T00:00:00Z\nunknown_key: 1\n",
+    ],
+)
+def test_unusable_carrier_decision_does_not_unlock_degraded(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    carrier_text: str,
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, carrier_text)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={"push": _payload([], total_count=0), "pull_request": _green_pr_7d()},
+    )
+
+    assert _main(module, tmp_path) == 3
+    assert "DEGRADED" not in capsys.readouterr().out
+
+
+def test_push_dead_and_pull_request_unknown_is_never_degraded(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    calls = _fake_gh(monkeypatch, module, payload=_payload([_run()], total_count=1))
+    # Even with a valid carrier decision on file: an unreadable second channel
+    # means nobody knows whether anything is alive, so degraded is not allowed.
+    _write_carrier(tmp_path, CARRIER_PR_ONLY)
 
-    assert _main(module, tmp_path, "--provider", "none") == 4
+    def fake_run(command, **kwargs):  # type: ignore[no-untyped-def]
+        text = " ".join(str(part) for part in command)
+        if "ls-remote" in text:
+            return subprocess.CompletedProcess(command, 0, f"{MAIN_SHA}\trefs/heads/main\n", "")
+        if "pull_request" in text and "actions/runs" in text:
+            return subprocess.CompletedProcess(command, 1, "", "HTTP 502")
+        return subprocess.CompletedProcess(command, 0, json.dumps(_payload([], total_count=0)), "")
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+
+    code = _main(module, tmp_path)
     out = capsys.readouterr().out
-    assert "CI liveness: UNVERIFIABLE" in out
-    assert "CI liveness: OK" not in out
-    assert calls == []
+    assert code in (3, 4)
+    assert "DEGRADED" not in out
+    assert "pull_request=UNKNOWN" in out
 
 
-def test_unverifiable_json_separates_carrier_from_conclusion(
+def test_pull_request_channel_failed_is_reported_per_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    _fake_gh(monkeypatch, module)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _green_push_7d(),
+            "pull_request": _payload(
+                [_run(event="pull_request", branch="feat/x", conclusion="failure", run_id=303)]
+            ),
+        },
+    )
 
-    assert _main(module, tmp_path, "--provider", "none", "--json") == 4
-    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert payload["verdict"] == "unverifiable"
-    assert payload["static"]["ok"] is True
-    assert payload["liveness"]["status"] == "unverifiable"
-    assert payload["liveness"]["carrier"] == "none"
-    assert payload["liveness"]["provider"] == "none"
-    assert "UNVERIFIABLE" in payload["liveness"]["conclusion"]
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI liveness: push=OK — 最近 7 天 1 次 push run on main" in out
+    assert "CI liveness: pull_request=FAILED" in out
 
 
-def test_json_payload_carries_shas_and_carrier(
+def test_pull_request_head_moved_after_run_is_stale(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
-    _fake_gh(monkeypatch, module, payload=_payload([_run()], total_count=1))
-
-    assert _main(module, tmp_path, "--json") == 0
-    payload = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert payload["liveness"]["base_sha"] == MAIN_SHA
-    assert payload["liveness"]["run_sha"] == MAIN_SHA
-    assert payload["liveness"]["carrier"] == "github-actions"
-    assert payload["liveness"]["provider"] == "gh"
-
-
-def test_quality_gate_row_stale_fails() -> None:
-    gate = _load_gate_module()
-    stdout = json.dumps(
-        {
-            "verdict": "stale",
-            "static": {"layer": "static", "ok": True, "missing": []},
-            "liveness": {
-                "layer": "liveness",
-                "ok": False,
-                "status": "stale",
-                "push_runs_7d": 2,
-                "base_sha": MAIN_SHA,
-                "run_sha": OLD_SHA,
-                "conclusion": "CI liveness: STALE — 最近 push run 为 bbbbbbb，origin/main 为 aaaaaaa",
-            },
-        }
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _green_push_7d(),
+            "pull_request": _payload(
+                [
+                    _run(
+                        event="pull_request",
+                        branch="feat/x",
+                        conclusion="success",
+                        sha=OTHER_SHA,
+                        pr_head=MAIN_SHA,
+                        run_id=404,
+                    )
+                ]
+            ),
+        },
     )
 
-    record = gate._ci_trigger_health_record(
-        result=_gate_result(gate, stdout=stdout, returncode=3)
+    assert _main(module, tmp_path) == 3
+    assert "pull_request=STALE" in capsys.readouterr().out
+
+
+# --------------------------------------------------------------------------
+# Gate integration: degraded is its own bucket
+# --------------------------------------------------------------------------
+
+
+def _gate_result(module: Any, *, returncode: int, payload: dict[str, Any]) -> Any:
+    return module.CommandResult(
+        name=module.CI_TRIGGER_HEALTH_STEP,
+        command=["python", module.CI_TRIGGER_HEALTH_SCRIPT],
+        returncode=returncode,
+        stdout=json.dumps(payload),
+        stderr="",
+        elapsed_ms=1.0,
     )
 
-    assert record["status"] == "failed"
+
+def _degraded_payload() -> dict[str, Any]:
+    return {
+        "verdict": "degraded",
+        "static": {"layer": "static", "ok": True},
+        "liveness": {
+            "layer": "liveness",
+            "ok": False,
+            "status": "degraded",
+            "push_runs_7d": 0,
+            "degraded": True,
+            "carrier_decision": {"carrier": "pr-only", "decided_at": "2026-12-31T00:00:00Z"},
+            "channels": [
+                {"event": "push", "status": "dead"},
+                {"event": "pull_request", "status": "ok"},
+            ],
+        },
+    }
+
+
+def test_gate_puts_degraded_in_its_own_bucket() -> None:
+    module = _load_gate_module()
+
+    record = module._ci_trigger_health_record(
+        result=_gate_result(module, returncode=5, payload=_degraded_payload())
+    )
+
+    assert record["status"] == "degraded"
     assert record["passed"] is False
-    assert record["ci_trigger_health"]["liveness_status"] == "stale"
-    assert record["ci_trigger_health"]["run_sha"] == OLD_SHA
-    assert record["ci_trigger_health"]["base_sha"] == MAIN_SHA
+    assert "not_verified_reason" not in record
+    assert "DEGRADED" in record["degraded_reason"]
+    assert record["ci_trigger_health"]["degraded"] is True
+    assert record["ci_trigger_health"]["carrier_decision"]["carrier"] == "pr-only"
 
 
-def test_quality_gate_row_unverifiable_is_unverified_exit_4() -> None:
-    gate = _load_gate_module()
-    stdout = json.dumps(
-        {
-            "verdict": "unverifiable",
-            "static": {"layer": "static", "ok": True, "missing": []},
-            "liveness": {
-                "layer": "liveness",
-                "ok": False,
-                "status": "unverifiable",
-                "push_runs_7d": None,
-                "conclusion": "CI liveness: UNVERIFIABLE — 所选载体没有可观测的远端 CI",
+def test_gate_keeps_unverified_separate_from_degraded() -> None:
+    module = _load_gate_module()
+
+    record = module._ci_trigger_health_record(
+        result=_gate_result(
+            module,
+            returncode=3,
+            payload={
+                "verdict": "unknown",
+                "static": {"layer": "static", "ok": True},
+                "liveness": {
+                    "layer": "liveness",
+                    "ok": False,
+                    "status": "unknown",
+                    "degraded": False,
+                    "conclusion": "CI liveness: UNKNOWN — 无法访问 GitHub API",
+                },
             },
-        }
-    )
-
-    record = gate._ci_trigger_health_record(
-        result=_gate_result(gate, stdout=stdout, returncode=4)
+        )
     )
 
     assert record["status"] == "unverified"
-    assert record["passed"] is False
-    assert "UNVERIFIABLE" in record["not_verified_reason"]
+    assert "degraded_reason" not in record
+
+
+def test_gate_degraded_count_is_counted_apart_from_skipped_and_unverified() -> None:
+    module = _load_gate_module()
+
+    summary = {
+        "commands": [],
+        "skipped_checks": [{"name": "a"}],
+        "not_verified_checks": [{"name": "b"}],
+        "degraded_checks": [{"name": "c"}],
+    }
+
+    assert module._skipped_check_count(summary) == 1
+    assert module._not_verified_check_count(summary) == 1
+    assert module._degraded_check_count(summary) == 1

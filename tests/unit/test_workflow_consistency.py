@@ -308,7 +308,8 @@ def test_quality_gate_runs_consistency_step_and_passes_mirror(
             python_exe=sys.executable, coverage_json_path=tmp_path / "coverage.json"
         )
     ]
-    assert names.index("workflow_consistency") == names.index("ci_trigger_health") + 1
+    assert names.index("ci_main_tree_verified") == names.index("ci_trigger_health") + 1
+    assert names.index("workflow_consistency") == names.index("ci_main_tree_verified") + 1
 
 
 def test_quality_gate_records_consistency_skip_but_does_not_fail(
