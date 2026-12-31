@@ -99,6 +99,9 @@ STATUS_OK = "ok"
 STATUS_DEAD = "dead"
 STATUS_STALE = "stale"
 STATUS_FAILED = "failed"
+# PENDING is not a verdict: a run exists for the PR head but has not finished.
+# The gate must not call that red — inside CI that run is the gate itself.
+STATUS_PENDING = "pending"
 STATUS_DEGRADED = "degraded"
 STATUS_UNKNOWN = "unknown"
 STATUS_UNVERIFIABLE = "unverifiable"
@@ -193,7 +196,7 @@ class ChannelResult:
         return {
             "event": self.event,
             "status": self.status,
-            "ok": self.status == STATUS_OK,
+            "ok": self.status in (STATUS_OK, STATUS_PENDING),
             "count_7d": self.count_7d,
             "latest_run_id": self.latest_run_id,
             "latest_run_at": self.latest_run_at,
@@ -230,6 +233,12 @@ class ChannelResult:
             return (
                 f"CI liveness: {self.event}=OK — 最近一次 run {self.latest_run_id} "
                 f"({', '.join(extras)})"
+            )
+        if self.status == STATUS_PENDING:
+            return (
+                f"CI liveness: {self.event}=PENDING — PR head "
+                f"{self.base_sha[:7] or 'unknown'} 的 run {self.latest_run_id} 仍在执行，"
+                "等它结束再判定"
             )
         if self.status == STATUS_DEAD:
             return (
@@ -770,6 +779,39 @@ def _push_channel(
     )
 
 
+def _pending_runs_for_current_head(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Runs that are still executing for the newest PR head we can see."""
+
+    if not runs:
+        return []
+    newest = _newest_run(runs) or {}
+    pr_head = _pr_head_sha(newest)
+    if not pr_head:
+        return []
+    return [
+        item
+        for item in runs
+        if not str(item.get("conclusion") or "").strip()
+        and str(item.get("head_sha") or "").strip() == pr_head
+    ]
+
+
+def _pending_result(pending: list[dict[str, Any]], *, runs: list[dict[str, Any]]) -> ChannelResult:
+    newest = _newest_run(pending) or {}
+    run_id = newest.get("id") if isinstance(newest.get("id"), int) else None
+    head_sha = str(newest.get("head_sha") or "").strip()
+    return ChannelResult(
+        event=CHANNEL_PULL_REQUEST,
+        status=STATUS_PENDING,
+        count_7d=len(runs),
+        latest_run_id=run_id,
+        latest_run_at=str(newest.get("created_at") or "").strip(),
+        head_sha=head_sha,
+        base_sha=head_sha,
+        detail=f"run {run_id} for {head_sha[:7]} is still executing",
+    )
+
+
 def _pull_request_channel(
     *, carrier: LivenessProvider, repo: str, window_days: int, now: datetime | None
 ) -> ChannelResult:
@@ -788,7 +830,10 @@ def _pull_request_channel(
     # makes the gate fail on its own in-progress run — the check would see itself
     # and call itself red, on every PR, forever.
     completed = [item for item in runs if str(item.get("conclusion") or "").strip()]
+    pending = _pending_runs_for_current_head(runs)
     if not completed:
+        if pending:
+            return _pending_result(pending, runs=runs)
         return ChannelResult(
             event=CHANNEL_PULL_REQUEST,
             status=STATUS_DEAD,
@@ -820,6 +865,11 @@ def _pull_request_channel(
         "latest_action": action,
         "head_sha": head_sha,
     }
+    if pr_head and head_sha and pr_head != head_sha and pending:
+        # The PR head moved and a run for the new head is already executing: that
+        # is CI being alive, not a stale verdict. Judging it here would fail the
+        # gate on the very run that asks the question.
+        return _pending_result(pending, runs=runs)
     if pr_head and head_sha and pr_head != head_sha:
         return ChannelResult(
             **base,
@@ -989,7 +1039,12 @@ def _overall_status(channels: list[ChannelResult], *, carrier_decision: CarrierD
         detail = f"cannot read GitHub API ({', '.join(item.event for item in unknown)})"
         return STATUS_UNKNOWN, False, False, f"{detail}: {causes}" if causes else detail
     statuses = {item.event: item.status for item in channels}
-    if push is not None and pull is not None and push.status == STATUS_DEAD and pull.status == STATUS_OK:
+    if (
+        push is not None
+        and pull is not None
+        and push.status == STATUS_DEAD
+        and pull.status in (STATUS_OK, STATUS_PENDING)
+    ):
         decision = carrier_decision
         if decision is not None and decision.allows_degraded:
             return STATUS_DEGRADED, False, True, f"push channel dead, carrier decision on file: {decision.reason()}"
@@ -1000,7 +1055,7 @@ def _overall_status(channels: list[ChannelResult], *, carrier_decision: CarrierD
             False,
             f"push channel dead and no carrier decision on file ({reason}): hard red",
         )
-    if all(item.status == STATUS_OK for item in channels):
+    if all(item.status in (STATUS_OK, STATUS_PENDING) for item in channels):
         return STATUS_OK, True, False, "all channels live: " + ", ".join(
             f"{event}={status}" for event, status in sorted(statuses.items())
         )

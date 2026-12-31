@@ -651,6 +651,53 @@ def test_in_progress_run_is_not_counted_as_failed(
     assert "CI liveness: pull_request=OK — 最近一次 run 202" in out
 
 
+def test_own_in_progress_run_for_the_new_head_is_pending_not_red(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The run asking the question must not answer "stale" about itself.
+
+    When the PR head moves, the newest completed run covers the old head and the
+    newest run overall covers the new head but is still executing — which is the
+    gate's own run. Reporting STALE there makes quality red on every push.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _green_push_7d(),
+            "pull_request": _payload(
+                [
+                    _run(
+                        event="pull_request",
+                        branch="feat/x",
+                        days_ago=0.01,
+                        sha="b" * 40,
+                        run_id=999,
+                        pr_head="b" * 40,
+                    ),
+                    _run(
+                        event="pull_request",
+                        branch="feat/x",
+                        conclusion="success",
+                        sha="a" * 40,
+                        run_id=202,
+                        # the API reports the PR's *current* head on every run
+                        pr_head="b" * 40,
+                    ),
+                ]
+            ),
+        },
+    )
+
+    assert _main(module, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "CI liveness: pull_request=PENDING" in out
+    assert "run 999" in out
+
+
 def test_only_in_progress_runs_is_not_a_pass(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
