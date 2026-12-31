@@ -264,27 +264,32 @@ phase: bootstrap   # 或 steady
 | --- | --- | --- | --- | --- |
 | bootstrap（PR #1） | `feat/ci-trigger-health` | 52928827180（push=DEAD 的真实证据行） | `CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED` | 5 |
 | steady（旧口径：两条硬条件，已被推翻） | `ci-carrier-steady` | 52934620454（commit 5a7e1aa） | 该 run 打印的是 `条件 1/2` + `条件 2/2` 与 `push=... (informational)`：口径已作废，仅留作历史 | 0 |
-| steady（当前口径：三条硬条件） | `ci-carrier-steady` | PENDING-EVIDENCE | 见下方「steady 取证」 | PENDING-EVIDENCE |
+| steady（当前口径：三条硬条件） | `ci-carrier-steady` | 52937529884（commit 9f6eb17） | 见下方「steady 取证」 | 0 |
 
-### steady 取证（当前口径：三条硬性条件）
+### steady 取证（run 52937529884，commit `9f6eb17`）
 
 本次 `phase: steady` 的几何关系：main tip `cd8b150` 的 tree 就是 PR #1 head
 `29167d1` 的 tree（①），PR #1 在该 head 上有 OK run `52928827180`（②），main tip
 那次合并的 push run 是 `52929869240`（③，`event=push`、`head_branch=main`、
-`conclusion=success`）。所以同一条路径上有三份各自的证据，互不代替。
+`conclusion=success`）。同一路径上有三份各自的证据，互不代替。
 
-`CI trigger health report`（run PENDING-EVIDENCE）：
-
-```
-PENDING-EVIDENCE
-```
-
-`CI trigger health verdict`：同一份 JSON，步骤退出码 0。
-
-`CI main tree verified` 与 `CI main tree verdict` 两行相同：
+`CI trigger health report`（原文）：
 
 ```
-PENDING-EVIDENCE
+CI static: OK — triggers present: push (branches: main), pull_request, workflow_dispatch
+CI gate: 条件 1/3 main tree — OK：main tree b1ff592 == 最近合入 PR #1 head 29167d1 的 tree
+CI gate: 条件 2/3 pull_request — OK：合入 PR #1 head 29167d1 有 OK run 52928827180
+CI gate: 条件 3/3 push — OK：main tip cd8b150 的合并 push run 52929869240 成功
+CI gate: OK — steady: 三条硬性条件都成立（main tree == 已验证 PR head tree；最近合入的 PR 有 pull_request OK 记录；main tip 的合并 push run 成功）
+```
+
+`CI trigger health verdict`：同一份 JSON 报 `"verdict": "ok"`、`"status": "ok"`，
+`"steady": true`、`"push_condition_status": "ok"`，步骤退出码 0。
+
+`CI main tree verified` 与 `CI main tree verdict` 两行相同（原文）：
+
+```
+CI gate: OK — main tip cd8b150 与已验证 29167d1 同树/同提交
 ```
 
 整条 run 结论 `success`（quality / test / docs-validate 全绿）。
