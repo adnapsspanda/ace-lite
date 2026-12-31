@@ -105,6 +105,9 @@ STATUS_FAILED = "failed"
 # PENDING is not a verdict: a run exists for the PR head but has not finished.
 # The gate must not call that red — inside CI that run is the gate itself.
 STATUS_PENDING = "pending"
+# NONE: every pull_request run that could testify was excluded (this run itself,
+# or a sibling still executing for the same head). Not OK and not FAILED.
+STATUS_NONE = "none"
 STATUS_UNKNOWN = "unknown"
 # `bootstrap` is a season, not a pass: blocking is off until the code's own
 # legitimacy check says main already carries a verified tree.
@@ -125,6 +128,9 @@ CONCLUSION_BOOTSTRAP = (
     "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED"
 )
 CONCLUSION_BOOTSTRAP_NOTE = "本 PR 未被阻断是因为 bootstrap，不是因为它通过了"
+CONCLUSION_PULL_REQUEST_INFO = (
+    "CI liveness: pull_request={status} (informational, self run excluded)"
+)
 CONCLUSION_BOOTSTRAP_INVALID = (
     "CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree"
 )
@@ -261,7 +267,25 @@ class ChannelResult:
                 f"({self.latest_run_at or 'unknown time'}, "
                 f"conclusion={self.latest_conclusion or 'unknown'})"
             )
+        if self.status == STATUS_NONE:
+            return (
+                f"CI liveness: {self.event}=NONE — 剔除本次 run 与同 head 仍在执行的 run 后 "
+                "没有可用 run"
+            )
         return f"CI liveness: {self.event}=UNKNOWN — 无法访问 GitHub API"
+
+    def informational_label(self) -> str:
+        """OK / FAILED / NONE: the only three labels the informational line allows.
+
+        Anything that is not a completed success or a completed failure —
+        excluded, pending, stale, unreachable — is NONE, never a soft OK.
+        """
+
+        if self.status == STATUS_OK:
+            return "OK"
+        if self.status == STATUS_FAILED:
+            return "FAILED"
+        return "NONE"
 
 
 @dataclass(slots=True)
@@ -309,9 +333,22 @@ class LivenessResult:
             # tree, so `phase: bootstrap` is now a false statement.
             return [CONCLUSION_BOOTSTRAP_INVALID]
         if self.bootstrap:
-            # Fixed text, so nobody can reword "not blocked" into "passed".
-            return [CONCLUSION_BOOTSTRAP, CONCLUSION_BOOTSTRAP_NOTE]
+            # Fixed text, so nobody can reword "not blocked" into "passed". The
+            # pull_request line is printed *and* sticky: "informational" is part
+            # of the line, so a reader can see at a glance what did not judge.
+            return [
+                self.pull_request_informational_line(),
+                CONCLUSION_BOOTSTRAP,
+                CONCLUSION_BOOTSTRAP_NOTE,
+            ]
         return lines
+
+    def pull_request_informational_line(self) -> str:
+        """The bootstrap-only pull_request line; never feeds the exit code."""
+
+        channel = self.pull_request
+        label = channel.informational_label() if channel is not None else "NONE"
+        return CONCLUSION_PULL_REQUEST_INFO.format(status=label)
 
     def conclusion_line(self) -> str:
         return "\n".join(self.conclusion_lines())
@@ -795,6 +832,70 @@ def _push_channel(
     )
 
 
+# Run statuses GitHub reports before a run has a verdict. A run in one of these
+# states cannot testify about itself.
+IN_FLIGHT_STATUSES = ("queued", "in_progress", "waiting", "requested", "pending")
+
+
+def _github_run_id() -> str:
+    """The run id of the job calling us, when CI gives us one."""
+
+    return str(os.environ.get("GITHUB_RUN_ID") or "").strip()
+
+
+def _current_head_sha(runs: list[dict[str, Any]]) -> str:
+    """The PR head this check is running for: CI's hint first, then the runs."""
+
+    hinted = str(os.environ.get("GITHUB_HEAD_SHA") or "").strip()
+    if hinted:
+        return hinted
+    if not runs:
+        return ""
+    return _pr_head_sha(_newest_run(runs) or {})
+
+
+def _run_key(run: dict[str, Any]) -> str:
+    return str(run.get("id") or "").strip()
+
+
+def self_excluded_runs(
+    runs: list[dict[str, Any]], *, current_head: str, github_run_id: str
+) -> list[dict[str, Any]]:
+    """Runs that may not testify about this gate.
+
+    Exclusion is precise, not "stop looking at the channel": the self-reference
+    is identifiable (its run id, its head), so it is named and skipped instead
+    of blinding the whole channel.
+
+    - the run executing this check (`$GITHUB_RUN_ID`) is never evidence about
+      itself, whatever its status;
+    - a run for the current head that has not completed yet has no verdict to
+      offer, and reading its emptiness as failure makes the gate fail on the
+      very run that asks the question.
+    """
+
+    excluded: list[dict[str, Any]] = []
+    for item in runs:
+        run_id = _run_key(item)
+        head = str(item.get("head_sha") or "").strip()
+        is_this_run = bool(github_run_id) and run_id == github_run_id
+        is_executing_sibling = (
+            bool(current_head) and head == current_head and _still_executing(item)
+        )
+        if is_this_run or is_executing_sibling:
+            excluded.append(item)
+    return excluded
+
+
+def _still_executing(run: dict[str, Any]) -> bool:
+    """No verdict yet: in-flight status, or no status and no conclusion."""
+
+    status = str(run.get("status") or "").strip()
+    if status in IN_FLIGHT_STATUSES:
+        return True
+    return not status and not str(run.get("conclusion") or "").strip()
+
+
 def _pending_runs_for_current_head(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Runs that are still executing for the newest PR head we can see."""
 
@@ -829,33 +930,71 @@ def _pending_result(pending: list[dict[str, Any]], *, runs: list[dict[str, Any]]
 
 
 def _pull_request_channel(
-    *, carrier: LivenessProvider, repo: str, window_days: int, now: datetime | None
+    *,
+    carrier: LivenessProvider,
+    repo: str,
+    window_days: int,
+    now: datetime | None,
+    informational: bool = False,
 ) -> ChannelResult:
+    """Judge the pull_request channel — minus the runs that would judge themselves.
+
+    `informational=True` is the bootstrap reading: the same exclusion and the
+    same judgement, but "no usable run" becomes NONE instead of DEAD, because
+    during bootstrap this line is printed and never decides the exit code.
+    """
+
     ok, payload, detail = carrier.fetch_runs(repo=repo, event=CHANNEL_PULL_REQUEST)
     if not ok or payload is None:
         return ChannelResult(event=CHANNEL_PULL_REQUEST, status=STATUS_UNKNOWN, detail=detail)
     runs = recent_runs(payload=payload, event=CHANNEL_PULL_REQUEST, window_days=window_days, now=now)
-    if not runs:
+    # One exclusion rule, used by both seasons: bootstrap prints the result,
+    # steady judges with it. Never two copies of "which run is me".
+    current_head = _current_head_sha(runs)
+    excluded_ids = {
+        _run_key(item)
+        for item in self_excluded_runs(
+            runs, current_head=current_head, github_run_id=_github_run_id()
+        )
+    }
+    visible = [item for item in runs if _run_key(item) not in excluded_ids]
+    # PENDING is still read from every run, not from `visible`: an in-progress
+    # run for the current head is exactly what steady must wait for.
+    pending = _pending_runs_for_current_head(runs)
+    if not visible:
+        if informational:
+            return ChannelResult(
+                event=CHANNEL_PULL_REQUEST,
+                status=STATUS_NONE,
+                count_7d=0,
+                detail=(
+                    f"{len(excluded_ids)} pull_request run(s) excluded as self-reference; "
+                    "no usable run left"
+                ),
+            )
+        if pending:
+            return _pending_result(pending, runs=runs)
+        detail = (
+            f"{len(runs)} pull_request run(s) in the last {int(window_days)}d, none usable"
+            if runs
+            else f"0 pull_request runs in the last {int(window_days)}d"
+        )
         return ChannelResult(
             event=CHANNEL_PULL_REQUEST,
             status=STATUS_DEAD,
-            count_7d=0,
-            detail=f"0 pull_request runs in the last {int(window_days)}d",
+            count_7d=0 if not runs else len(runs),
+            detail=detail,
         )
-    # A run that is still executing has no conclusion yet. Judging it as failed
-    # makes the gate fail on its own in-progress run — the check would see itself
-    # and call itself red, on every PR, forever.
-    completed = [item for item in runs if str(item.get("conclusion") or "").strip()]
-    pending = _pending_runs_for_current_head(runs)
+    completed = [item for item in visible if str(item.get("conclusion") or "").strip()]
     if not completed:
         if pending:
             return _pending_result(pending, runs=runs)
         return ChannelResult(
             event=CHANNEL_PULL_REQUEST,
-            status=STATUS_DEAD,
-            count_7d=0,
+            status=STATUS_DEAD if not informational else STATUS_NONE,
+            count_7d=len(visible),
             detail=(
-                f"{len(runs)} pull_request run(s) in the last {int(window_days)}d, "
+                f"{len(visible)} pull_request run(s) in the last {int(window_days)}d, "
                 "none completed yet"
             ),
         )
@@ -1117,12 +1256,22 @@ def _apply_bootstrap(
         return
     push = result.push
     if push is not None and push.status == STATUS_DEAD:
-        # The pull_request channel is deliberately *not* consulted: inside CI its
-        # newest run is this very gate, so a red PR channel here would mean
-        # "bootstrap is not allowed because bootstrap is blocked" — self-defeating.
-        # Bootstrap only ever softens "push never runs"; a live push channel
-        # makes `phase: bootstrap` illegitimate above, and a STALE/FAILED push
-        # channel is a different failure that stays red.
+        # The pull_request channel is still evaluated — it just does not vote.
+        # Its own run is named and excluded (see `self_excluded_runs`), so the
+        # gate can report "what the PR channel looks like right now" without
+        # letting the run that asks the question answer it. Bootstrap only ever
+        # softens "push never runs"; a live push channel makes `phase: bootstrap`
+        # illegitimate above, and a STALE/FAILED push channel stays red.
+        informational = _pull_request_channel(
+            carrier=carrier,
+            repo=repo,
+            window_days=result.window_days,
+            now=None,
+            informational=True,
+        )
+        result.channels = [
+            item for item in result.channels if item.event != CHANNEL_PULL_REQUEST
+        ] + [informational]
         result.status = STATUS_BOOTSTRAP
         # Neither a pass nor a failure: its own bucket (exit 5). `ok` stays False
         # so no summary can ever add it to the passed count.

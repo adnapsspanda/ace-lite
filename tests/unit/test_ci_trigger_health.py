@@ -41,6 +41,18 @@ def _load_script_module():  # type: ignore[no-untyped-def]
     return module
 
 
+@pytest.fixture(autouse=True)
+def _no_ci_self_reference(monkeypatch: pytest.MonkeyPatch) -> None:
+    """This suite runs *inside* CI, where the real run id and head are exported.
+
+    Leaving them set would make "which run is me" depend on the job running the
+    tests; every test that needs a self-reference sets it explicitly.
+    """
+
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    monkeypatch.delenv("GITHUB_HEAD_SHA", raising=False)
+
+
 def _load_gate_module():  # type: ignore[no-untyped-def]
     script_path = Path(__file__).resolve().parents[2] / "scripts" / "run_quality_gate.py"
     spec = importlib.util.spec_from_file_location("run_quality_gate_ci_health", script_path)
@@ -140,6 +152,7 @@ def _run(
     conclusion: str | None = None,
     run_id: int = 101,
     pr_head: str | None = None,
+    status: str | None = None,
 ) -> dict[str, Any]:
     created = datetime.now(timezone.utc) - timedelta(days=days_ago)
     run: dict[str, Any] = {
@@ -151,6 +164,8 @@ def _run(
     }
     if conclusion is not None:
         run["conclusion"] = conclusion
+    if status is not None:
+        run["status"] = status
     if pr_head is not None:
         run["pull_requests"] = [{"head": {"sha": pr_head}}]
     return run
@@ -625,39 +640,174 @@ def test_steady_with_dead_push_channel_is_hard_red(
     assert "push=DEAD" in out
 
 
-def test_bootstrap_survives_a_red_pull_request_channel(
+def _informational_line(label: str) -> str:
+    return f"CI liveness: pull_request={label} (informational, self run excluded)"
+
+
+def _bootstrap_with_pr_runs(*runs: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {"push": _payload([], total_count=0), "pull_request": _payload(list(runs))}
+
+
+def test_bootstrap_reports_none_when_only_this_run_exists(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The PR channel is this gate's own run: a red one must not veto bootstrap.
+    """The gate's own run is named and skipped, so the line says NONE — not OK.
 
-    Otherwise bootstrap would be impossible exactly when it is needed — the PR
-    that introduces the gate fails quality, so its own run reads FAILED.
+    "Do not consult the channel" was rejected: the self-reference is
+    identifiable, so it is excluded precisely and the rest is still reported.
     """
 
     module = _load_script_module()
     _write_workflow(tmp_path, WORKFLOW_FULL)
     _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
-    runs = {
-        "push": _payload([], total_count=0),
-        "pull_request": _payload(
-            [
-                _run(
-                    event="pull_request",
-                    branch="feat/x",
-                    conclusion="failure",
-                    run_id=303,
-                    sha=PR_HEAD_SHA,
-                )
-            ]
+    monkeypatch.setenv("GITHUB_RUN_ID", "777")
+    monkeypatch.setenv("GITHUB_HEAD_SHA", PR_HEAD_SHA)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_bootstrap_with_pr_runs(
+            _run(
+                event="pull_request",
+                branch="feat/x",
+                sha=PR_HEAD_SHA,
+                run_id=777,
+                status="in_progress",
+            )
         ),
-    }
-    _fake_gh(monkeypatch, module, runs_by_event=runs, trees=_bootstrap_trees(pr_tree=TREE_OTHER))
+        trees=_bootstrap_trees(pr_tree=TREE_OTHER),
+    )
 
     assert _main(module, tmp_path) == 5
     out = capsys.readouterr().out
+    assert _informational_line("NONE") in out
     assert "CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED" in out
-    # One fixed conclusion line during bootstrap, not a per-channel scoreboard.
-    assert "pull_request=" not in out
+
+
+def test_bootstrap_excludes_an_in_flight_sibling_for_the_same_head(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Not only "this run": any run for the current head without a verdict."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
+    monkeypatch.setenv("GITHUB_RUN_ID", "777")
+    monkeypatch.setenv("GITHUB_HEAD_SHA", PR_HEAD_SHA)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_bootstrap_with_pr_runs(
+            _run(
+                event="pull_request",
+                branch="feat/x",
+                sha=PR_HEAD_SHA,
+                run_id=888,
+                status="in_progress",
+            )
+        ),
+        trees=_bootstrap_trees(pr_tree=TREE_OTHER),
+    )
+
+    assert _main(module, tmp_path) == 5
+    assert _informational_line("NONE") in capsys.readouterr().out
+
+
+def test_bootstrap_reports_informational_ok_for_a_completed_green_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
+    monkeypatch.setenv("GITHUB_RUN_ID", "777")
+    monkeypatch.setenv("GITHUB_HEAD_SHA", PR_HEAD_SHA)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_bootstrap_with_pr_runs(
+            _run(
+                event="pull_request",
+                branch="feat/x",
+                sha=PR_HEAD_SHA,
+                run_id=888,
+                conclusion="success",
+                status="completed",
+            )
+        ),
+        trees=_bootstrap_trees(pr_tree=TREE_OTHER),
+    )
+
+    assert _main(module, tmp_path) == 5
+    out = capsys.readouterr().out
+    assert _informational_line("OK") in out
+    assert "CI gate: BOOTSTRAP — blocking disabled" in out
+
+
+def test_bootstrap_reports_informational_failed_and_still_exits_5(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A red PR run is reported, and it still does not vote: exit stays 5."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_BOOTSTRAP)
+    monkeypatch.setenv("GITHUB_RUN_ID", "777")
+    monkeypatch.setenv("GITHUB_HEAD_SHA", PR_HEAD_SHA)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_bootstrap_with_pr_runs(
+            _run(
+                event="pull_request",
+                branch="feat/x",
+                sha=PR_HEAD_SHA,
+                run_id=888,
+                conclusion="failure",
+                status="completed",
+            )
+        ),
+        trees=_bootstrap_trees(pr_tree=TREE_OTHER),
+    )
+
+    assert _main(module, tmp_path) == 5
+    out = capsys.readouterr().out
+    assert _informational_line("FAILED") in out
+    assert "CI gate: BOOTSTRAP — blocking disabled" in out
+
+
+def test_steady_still_waits_with_pending_for_an_in_flight_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Regression: steady keeps its PENDING rule, from the same exclusion code."""
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    monkeypatch.setenv("GITHUB_RUN_ID", "777")
+    monkeypatch.setenv("GITHUB_HEAD_SHA", PR_HEAD_SHA)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event={
+            "push": _green_push_7d(),
+            "pull_request": _payload(
+                [
+                    _run(
+                        event="pull_request",
+                        branch="feat/x",
+                        sha=PR_HEAD_SHA,
+                        run_id=888,
+                        status="in_progress",
+                        pr_head=PR_HEAD_SHA,
+                    )
+                ]
+            ),
+        },
+    )
+
+    assert _main(module, tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "CI liveness: pull_request=PENDING" in out
+    assert "informational" not in out
 
 
 def test_push_dead_without_carrier_file_is_hard_red(

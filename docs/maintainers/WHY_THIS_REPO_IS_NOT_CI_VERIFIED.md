@@ -48,6 +48,7 @@
 | `CI liveness: push=STALE — 最近 push run 为 <sha7>，main 为 <sha7>，main 最新提交未被 CI 验证` | 有 push run，但跑的不是 main 现在这个提交 | 3 |
 | `CI liveness: pull_request=OK \| DEAD \| FAILED \| STALE — ...` | PR 通道独立判定：最近一次 run 绿、无 run、最近一次红、PR head 已前进 | 0 / 3 |
 | `CI liveness: pull_request=PENDING — PR head <sha> 的 run <id> 仍在执行...` | 当前 head 的 run 还没结束（在 CI 里就是这道检查自己的 run）：既不算绿也不算红，不计入失败 | 0 |
+| `CI liveness: pull_request=OK \| FAILED \| NONE (informational, self run excluded)` | **仅 bootstrap**：PR 通道照查，但剔除 `$GITHUB_RUN_ID` 本次 run 与同 head 仍在执行的 run 后再判定；`NONE` = 剔除后没有可用 run。该行只供人看，不参与退出码（bootstrap 仍是 5） | 5 |
 | `CI liveness: push=UNKNOWN — 无法访问 GitHub API` | `gh` 缺失、未登录、API 报错、或读不到 `origin/main` | 3 |
 | `CI liveness: UNKNOWN — 无法访问 GitHub API` | 同上，整层汇总（任何通道读不到都算未验证） | 3 |
 | `CI liveness: UNVERIFIABLE — <原因>` | 所选载体没有可观测的远端 CI（例如本地门禁 `--provider none`） | 4 |
@@ -94,6 +95,21 @@ phase: bootstrap   # 或 steady
   结论行固定为 `CI gate: BOOTSTRAP — blocking disabled, push=DEAD, main-tree=UNVERIFIED`，
   quality 日志额外打印一行原文 `本 PR 未被阻断是因为 bootstrap，不是因为它通过了`；
   退出码 5，门禁摘要把它放进 **Not Verified Checks** 桶，**不计入通过数**。
+  该行之前还会打印一行 PR 通道现状：
+  `CI liveness: pull_request=OK|FAILED|NONE (informational, self run excluded)`。
+
+**这行是 informational（只在 bootstrap 出现）**：它照实报告 PR 通道现在长什么样，
+但不参与退出码计算——bootstrap 仍是 5，红也不会变红、绿也不会变绿。三种标签只有
+`OK`（剔除后最近一次完成的 run 是绿）、`FAILED`（剔除后最近一次完成的 run 是红）、
+`NONE`（剔除后没有可用 run，包括「只有本次 run」和「只有同 head 还在跑的 run」）。
+
+**为什么不能靠「bootstrap 期间整体不查 pull_request」回避自指**：自指是**可精确定位**
+的——本次 run 就是 `$GITHUB_RUN_ID`，同一个 head 还没跑完的 run 就是
+`head_sha == 当前 head && status == in_progress`。既然能点名，就该点名跳过，剩下的
+照常判定并如实报告；「闭眼不看」会把「PR 通道其实已经绿了」这种有用信息一起丢掉，
+还会掩盖「PR 通道整体坏了」这件事。同一段剔除代码同时服务 steady 的 `PENDING`
+判定和 bootstrap 的 informational 行，不允许两套实现。
+
 - 条件**已成立**（main 已经承载了被验证过的树/提交）：`phase: bootstrap` 已失效，
   无论通道多绿都退出 3，并打印
   `CI carrier: bootstrap phase no longer legitimate — main already carries a verified tree`。
