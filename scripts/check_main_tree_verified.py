@@ -90,6 +90,7 @@ CONCLUSION_NOT_VERIFIED = (
     "CI gate: NOT VERIFIED (bootstrap): main-tree={status} — informational, blocking disabled"
 )
 CONCLUSION_NO_DECISION = "CI carrier: no decision — {path} is missing (report step exits 3)"
+GITHUB_SUMMARY_HEADER = "## CI main tree verified"
 
 MAIN_REF = "origin/main"
 MAIN_BRANCH = "main"
@@ -369,6 +370,26 @@ def _with_skips(detail: str, skipped: list[str]) -> str:
     if not skipped:
         return detail
     return f"{detail}；{'；'.join(skipped)}"
+
+
+def write_github_summary(path: Path, *, result: TreeResult) -> None:
+    """Mirror the verdict and any skipped-candidate notes into `$GITHUB_STEP_SUMMARY`.
+
+    The step summary is an audit trail, not a second verdict: it carries the
+    same conclusion line, evidence and detail as stdout, so notes about
+    candidates that were *not compared* stay visible in the GitHub UI.
+    """
+
+    lines = [GITHUB_SUMMARY_HEADER, "", result.conclusion_line()]
+    if result.evidence:
+        lines.append(f"CI gate evidence: {result.evidence}")
+    if result.ancestor_note:
+        lines.append(f"CI gate detail: {result.ancestor_note}")
+    if result.detail:
+        lines.append(f"CI gate detail: {result.detail}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
 
 
 def _is_ancestor(*, root: Path | None, ancestor: str, descendant: str) -> bool:
@@ -884,6 +905,11 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Append `phase=` / `verdict=` here (pass $GITHUB_OUTPUT).",
     )
+    parser.add_argument(
+        "--github-summary",
+        default=None,
+        help="Append the verdict and skipped-candidate notes here (pass $GITHUB_STEP_SUMMARY).",
+    )
     args = parser.parse_args(argv)
     mode = str(args.mode)
 
@@ -917,6 +943,8 @@ def main(argv: list[str] | None = None) -> int:
         with outputs.open("a", encoding="utf-8") as handle:
             handle.write(f"phase={result.phase or 'none'}\n")
             handle.write(f"status={result.status}\n")
+    if args.github_summary:
+        write_github_summary(Path(str(args.github_summary)), result=result)
     if args.json_output:
         payload = result.to_payload()
         payload["exit_code"] = (

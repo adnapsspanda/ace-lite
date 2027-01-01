@@ -826,3 +826,58 @@ def test_object_presence_check_keeps_an_unreadable_head_out_of_patch_id(
 
     assert missing not in patch_id_heads
     assert PR_HEAD_SHA in patch_id_heads
+
+
+def test_main_writes_skipped_notes_to_github_step_summary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """An unreadable candidate must be visible in the run's step summary too."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: BASE_SHA)
+    monkeypatch.setattr(module, "_object_present", lambda *, root, sha: sha != "7" * 40)
+    monkeypatch.setattr(module, "_diff_patch_id", lambda **_: (PATCH_ID, ""))
+
+    missing = "7" * 40
+    result = _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=missing, pr=2), _run(sha=PR_HEAD_SHA)],
+        verified=[
+            {"sha": missing, "tree": OLD_TREE, "run_id": 2, "pr": 2, "base": BASE_SHA},
+            {"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 7, "pr": 6, "base": BASE_SHA},
+        ],
+        merged_prs={MAIN_SHA: 6},
+    )
+    assert result.ok is True
+    assert "skipped PR #2" in result.detail
+
+    summary = tmp_path / "summary.md"
+    monkeypatch.setattr(
+        module,
+        "check_main_tree",
+        lambda **_: module.TreeResult(
+            ok=result.ok,
+            status=result.status,
+            main_sha=result.main_sha,
+            main_tree=result.main_tree,
+            detail=result.detail,
+            evidence=result.evidence,
+        ),
+    )
+    code = module.main(
+        [
+            "--root",
+            str(tmp_path),
+            "--repo",
+            "owner/name",
+            "--github-summary",
+            str(summary),
+        ]
+    )
+    assert code == 0
+    text = summary.read_text(encoding="utf-8")
+    assert "CI main tree verified" in text
+    assert "CI gate: OK" in text
+    assert "skipped PR #2" in text
