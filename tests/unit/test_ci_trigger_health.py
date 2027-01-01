@@ -1993,6 +1993,7 @@ def test_ci_workflow_splits_main_tree_report_and_verdict_steps() -> None:
     report = by_name["CI main tree verified"]
     assert report["id"] == "ci_main_tree_report"
     assert "--mode report" in str(report["run"])
+    assert '--github-summary "$GITHUB_STEP_SUMMARY"' in str(report["run"])
     assert 'echo "CI main tree verdict: skipped: bootstrap phase"' in str(report["run"])
     assert "NOT VERIFIED" in str(report["run"])
     # Both accounting rows must reach the step summary, not just one.
