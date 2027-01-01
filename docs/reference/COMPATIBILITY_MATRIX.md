@@ -4,6 +4,10 @@
 
 - Python: `>= 3.10`
 
+OS-level verification is tracked separately in
+[`PLATFORM_SUPPORT.md`](PLATFORM_SUPPORT.md). WSL2 is verified; native Linux,
+macOS, and Windows are currently unverified.
+
 ## Optional dependencies
 
 - Local embeddings (CPU): install extras `local-ai` (uses `sentence-transformers`)
@@ -31,11 +35,13 @@ Default language profile:
 - Ruby
 - PHP
 - Solidity
+- Markdown
+- Bash
+- PowerShell
 
 Opt-in (extension-based detection only unless enabled in `--languages`):
 - Kotlin (`.kt`, `.kts`)
 - Swift (`.swift`)
-- Bash (`.sh`, `.bash`)
 - Lua (`.lua`)
 
 ## External tools (optional)

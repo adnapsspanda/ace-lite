@@ -12,13 +12,80 @@ ACE-Lite avoids "dump the whole repository into the model" workflows. Instead, i
 
 If you want full-repo packing with minimal setup, consider tools like Repomix. ACE-Lite is optimized for **top-k relevant context** with **benchmarkable retrieval quality**.
 
+## Quick start (30 seconds)
+
+Requires Python 3.10+ and a source checkout.
+
+```bash
+git clone https://github.com/adnapsspanda/ace-lite.git
+cd ace-lite
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e .                   # add ".[dev]" only if you will run the test suite
+ace-lite --version                 # ace-lite, version 0.4.0
+ace-lite demo                      # self-contained demo; no server or network needed
+```
+
+`ace-lite demo` prints one JSON object with `demo_root`, `query`, `repo`, and a
+nested `plan`. The parts to look at are `plan.source_plan.steps` (the pipeline
+that ran) and `plan.source_plan.candidate_chunks` (the retrieved evidence):
+
+```text
+plan.source_plan.steps
+  = ["memory", "index", "repomap", "augment", "skills",
+     "source_plan", "validate"]
+plan.source_plan.candidate_chunks[].path
+  = ["app/shutdown/middleware.py", "app/shutdown/allowlist.py",
+     "app/shutdown/phase.py", "app/handlers/withdraw.py"]
+```
+
+For a smaller example with readable output, run the checked-in fixture:
+
+```bash
+bash examples/minimal/run.sh
+```
+
+It indexes a three-file toy repo and prints the ranked evidence for one query.
+See [`examples/minimal/README.md`](examples/minimal/README.md).
+
+## Where to look next
+
+| If you want to... | Read |
+| --- | --- |
+| Understand the pipeline and design | [`docs/design/ARCHITECTURE_OVERVIEW.md`](docs/design/ARCHITECTURE_OVERVIEW.md) |
+| Follow a longer CLI walkthrough | [`docs/guides/GETTING_STARTED.md`](docs/guides/GETTING_STARTED.md) |
+| Configure an MCP client | [`docs/guides/MCP_SETUP.md`](docs/guides/MCP_SETUP.md) and the snippet below |
+| Run one minimal end-to-end case | [`examples/minimal/README.md`](examples/minimal/README.md) |
+| Fix an install, index, MCP, or skills-dir failure | [`docs/guides/TROUBLESHOOTING.md`](docs/guides/TROUBLESHOOTING.md) |
+| Run the benchmark or count token savings | [`docs/guides/BENCHMARK.md`](docs/guides/BENCHMARK.md) and [`docs/reference/TOKEN_ACCOUNTING.md`](docs/reference/TOKEN_ACCOUNTING.md) |
+| Check platform support and Windows caveats | [`docs/reference/PLATFORM_SUPPORT.md`](docs/reference/PLATFORM_SUPPORT.md) |
+| Understand index, memory, and MCP data exposure | [`docs/reference/PRIVACY_AND_SECURITY.md`](docs/reference/PRIVACY_AND_SECURITY.md) |
+| Work on the engine itself | [`docs/guides/LOCAL_DEVELOPMENT.md`](docs/guides/LOCAL_DEVELOPMENT.md) |
+| Cut a release or maintain the repo | [`docs/maintainers/README.md`](docs/maintainers/README.md) |
+| Check claims we must not make | [`docs/reference/DOC_CLAIMS_POLICY.md`](docs/reference/DOC_CLAIMS_POLICY.md) |
+
+## Project status
+
+- **Pre-1.0.** The package is `v0.4.0`. CLI flags and MCP tool payloads can change between minor releases; pin a version if you depend on them.
+- **Local by default.** Indexing, ranking, and planning run on local files. Memory defaults to `none`, embeddings are opt-in, and no hosted vector DB is required.
+- **CI.** `pull_request` workflows run on every PR, and `push`-triggered runs on `main` are live. The carrier decision in `.github/ci-carrier.yml` is `phase: steady`, so the quality gate accepts a merge only when three hard conditions hold: `main`'s tree equals the verified PR head tree, the most recently merged PR has a green `pull_request` run, and the `push` run for `main`'s tip succeeded. `bench` and `release-freeze-gates` stay skipped on ordinary PRs. One thing has not changed: do not describe `main` as "protected by GitHub CI" or as "CI-verified on every push". The exact wording rules are in [`docs/reference/DOC_CLAIMS_POLICY.md`](docs/reference/DOC_CLAIMS_POLICY.md).
+- **Retrieval caveats.** `plan-quick` returns a shortlist, not a full source plan; on ambiguous queries the evidence list can contain plausible-but-irrelevant chunks; C/C++ symbol extraction is best-effort. Benchmark scores are regression signals for this project, not a public leaderboard.
+- **Known limitations** are listed at the end of this file.
+
+There is deliberately no CI badge on this README. A green workflow badge is
+normally read as "the default branch is protected and every gate passed," but
+here `bench` and `release-freeze-gates` are skipped on ordinary PRs (they need
+`workflow_dispatch` or the `run-benchmarks` label), so a green badge would vouch
+for less than its reader assumes. Badge wording rules are in
+[`docs/reference/DOC_CLAIMS_POLICY.md`](docs/reference/DOC_CLAIMS_POLICY.md).
+
 ## Core capabilities
 
 - **Deterministic pipeline**: `memory -> index -> repomap -> augment -> skills -> history_channel -> context_refine -> source_plan -> validation`
-- **Hybrid retrieval defaults**: multiple rankers + fusion (lexical / semantic / graph / worktree / feedback), with fail-open behavior
-- **Multi-language indexing** (tree-sitter): Python / TypeScript+TSX / JavaScript / Go / Solidity / Rust / Java / C / C++ / C# / Ruby / PHP
+- **Hybrid retrieval defaults**: lexical, graph, worktree, and feedback signals fused with fail-open behavior; semantic/embedding rerank is opt-in
+- **Multi-language indexing** (tree-sitter): Python / TypeScript+TSX / JavaScript / Go / Solidity / Rust / Java / C / C++ / C# / Ruby / PHP / Markdown / Bash / PowerShell
 - **Skill lazy-loading**: route Markdown skills by query intent, load section-level content only
-- **Dual-channel memory**: MCP primary with REST fallback
+- **Optional dual-channel memory**: MCP primary with REST fallback, opt-in via `--memory-primary` / `--memory-secondary` (both default to `none` so plans stay local and fast)
 - **RepoMap generation**: token-budgeted repository map (`json` + `md`)
 - **Validation-aware planning**: source plans can carry validation tests, patch artifacts, and evidence checks
 - **Workspace planning**: multi-repo routing, workspace summaries, and evidence-gated workspace plans
@@ -63,27 +130,30 @@ The stronger open-source claim for ACE-Lite is not "it beats every alternative e
 
 ## Installation
 
+The quick start above is enough for normal use:
+
 ```bash
 python -m venv .venv
-.venv\Scripts\activate
-pip install -e .[dev]
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e .
+```
+
+Install with development extras only when you will run the tests or helper scripts:
+
+```bash
+pip install -e ".[dev]"
+pytest
 ```
 
 Requirements:
 
 - Python 3.10+
-- For source checkouts, rerun `ace-lite self-update` or `python -m pip install -e .[dev]` after pulling changes so console entrypoints and package metadata stay in sync
+- For source checkouts, rerun `pip install -e .` (or `ace-lite self-update`) after pulling changes so console entrypoints and package metadata stay in sync
 
-## Quickstart
+## Common commands
 
-See `docs/README.md` and `docs/guides/GETTING_STARTED.md` for the fastest path.
+See `docs/README.md` and `docs/guides/GETTING_STARTED.md` for the guided path.
 For developing ACE-Lite itself from a local checkout, see `docs/guides/LOCAL_DEVELOPMENT.md`.
-
-One-command demo (after install):
-
-```bash
-ace-lite demo
-```
 
 Top-level CLI areas currently exposed by the codebase:
 
@@ -172,6 +242,29 @@ MCP server entrypoint:
 ace-lite-mcp --transport stdio --root . --skills-dir skills
 ```
 
+Minimal stdio client configuration (use absolute paths; point `command` at the
+Python interpreter from the environment where `ace-lite` is installed):
+
+```json
+{
+  "mcpServers": {
+    "ace-lite": {
+      "command": "/absolute/path/to/.venv/bin/python",
+      "args": [
+        "-m", "ace_lite.mcp_server",
+        "--transport", "stdio",
+        "--root", "/absolute/path/to/your/repo",
+        "--skills-dir", "/absolute/path/to/your/repo/skills"
+      ]
+    }
+  }
+}
+```
+
+If `ace-lite-mcp` is already on the client's `PATH`, `"command": "ace-lite-mcp"`
+works too; then drop `"-m", "ace_lite.mcp_server"` and keep the remaining
+arguments. See `docs/guides/MCP_SETUP.md` for host-specific examples.
+
 PowerShell helpers:
 
 ```powershell
@@ -236,6 +329,7 @@ the commit reachable.
 
 - `src/ace_lite/` runtime engine and CLI
 - `tests/` pytest test suite
+- `examples/` small runnable examples (start with `examples/minimal/`)
 - `skills/` Markdown skill manifests and sections
 - `benchmark/` cases, matrix config, scoring contracts
 - `scripts/` smoke/benchmark helper scripts
@@ -285,13 +379,17 @@ pkg/contract/
 - Architecture overview: `docs/design/ARCHITECTURE_OVERVIEW.md`
 - Maintainer docs: `docs/maintainers/README.md`
 - Reference docs: `docs/reference/ACEIGNORE_COOKBOOK.md`
+- Claims policy: `docs/reference/DOC_CLAIMS_POLICY.md`
 - Upgrade guide: `docs/reference/UPGRADE_GUIDE.md`
 
 ## Known limitations
 
+- `plan-quick` is a fast shortlist. It does not run the full validation pipeline; use `plan` when you need a source plan with validation tests and constraints.
+- Retrieval is heuristic. Ambiguous queries can surface plausible-but-irrelevant chunks, and very large or mixed-language repos can miss a symbol that `rg` would find directly.
 - Language symbol extraction is best-effort for some grammars (especially C/C++); ranking still falls back to path/module/content signals.
-- Embeddings are optional, but when enabled you must keep the embedding `model` + `dimension` consistent with your vector store/collection.
-- Design and maintainer notes live under `docs/design/` and `docs/maintainers/`.
+- Embeddings and memory are optional and off by default. When embeddings are enabled you must keep the embedding `model` + `dimension` consistent with your vector store/collection. When memory is disabled, nothing is remembered across sessions.
+- Benchmark numbers in this repository are internal regression signals with project-specific cases; they are not a public leaderboard and do not establish cross-tool superiority.
+- Design and maintainer notes live under `docs/design/` and `docs/maintainers/`; some dated files there are research logs, not stable contracts.
 
 ## Governance
 

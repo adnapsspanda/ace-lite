@@ -58,6 +58,50 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   wording with exit codes, and the rule that the source repo stays the only
   truth source while a mirror must be byte-identical.
 
+### Documentation
+
+- Rebuilt the README first screen around a 30-second source install, expected
+  `ace-lite demo` output, a repository navigation table, and an honest project
+  status section. Memory is now documented as opt-in (`none` by default), and
+  the installation path no longer requires development extras.
+- Added `examples/minimal/`: a four-file fixture plus `run.sh` that indexes it,
+  runs `plan-quick`, and prints the ranked evidence with the explanation for
+  each candidate. The example is exercised locally and documented with its
+  expected output.
+- Added `docs/reference/DOC_CLAIMS_POLICY.md`, which fixes the CI, benchmark, and
+  stability wording the project must use. It forbids "`main` is protected by
+  GitHub CI" and records the accurate statement: `pull_request` and `push` runs
+  are live, the `phase: steady` gate checks main tree, merged-PR PR run, and
+  main-tip push run, and `bench` / `release-freeze-gates` stay skipped on
+  ordinary PRs.
+- Corrected documentation drift: the default `plan` language profile is the full
+  16-language list (not a five-language "fast" profile), dual-channel memory is
+  no longer described as enabled by default, and semantic/embedding rerank is
+  marked opt-in.
+- Added a first-mile troubleshooting guide covering install failures, empty
+  indexes, MCP connection failures, and `--skills-dir` resolution. Each section
+  records the diagnostic command and the output it produces. The guide also
+  documents an observed CLI inconsistency: `skills catalog` resolves a relative
+  `--skills-dir` under `--root`, while `plan` resolves it under the process
+  working directory; absolute paths avoid the difference.
+- Added a measured token-accounting note (selected chunks vs whole selected
+  files vs all Python under `src/ace_lite`), with the counting script and
+  tokenizer stated. It is presented as one local measurement, not a benchmark.
+- Replaced the empty benchmark guide with a methodology page: reproducible
+  commands, the "internal regression signal, not a leaderboard" rule, and only
+  figures already recorded in `docs/releases/v0.4.0.md` with dates.
+- Added platform-support and privacy/security references. The platform matrix
+  marks only WSL2 as verified and leaves native Linux, macOS, and Windows as
+  unverified; the privacy page describes what the index, docs cache, and notes
+  store.
+- Made the generic MCP registration example use absolute interpreter, `--root`,
+  and `--skills-dir` paths, and recorded the verified stdio handshake.
+- Extended the claims policy with a badge rule: no CI badge (skipped jobs make a
+  green badge read as stronger than it is), and only version or license badges
+  if a badge is added. Corrected the compatibility
+  matrix so Markdown, Bash, and PowerShell are listed in the default language
+  profile.
+
 ### Changed
 
 - **A missing pinned commit now fails the freeze check instead of skipping it.**

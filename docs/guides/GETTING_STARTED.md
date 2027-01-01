@@ -2,9 +2,9 @@
 
 This guide gets you to a working plan quickly and gives a simple workflow you can reuse on real repos.
 
-Index supports (tree-sitter): Python, TypeScript/TSX, JavaScript, Go, Rust, Java, C, C++, C#, Ruby, PHP, Solidity (plus Kotlin/Swift/Bash/Lua via opt-in detection).
+Index supports (tree-sitter): Python, TypeScript/TSX, JavaScript, Go, Rust, Java, C, C++, C#, Ruby, PHP, Solidity, Markdown, Bash, and PowerShell. Kotlin/Swift/Lua are opt-in only.
 
-Note: the CLI `plan` command defaults to a **fast** language profile (`python,typescript,javascript,go,markdown`). If you work on other languages, pass `--languages ...` (or set defaults in MCP via `ACE_LITE_DEFAULT_LANGUAGES`).
+Note: the CLI `plan` command uses this full default language profile. If you work on other languages, pass `--languages ...` (or set defaults in MCP via `ACE_LITE_DEFAULT_LANGUAGES`). A narrower profile indexes faster, but files outside it are invisible to retrieval.
 
 ## 1) Fastest end-to-end check
 
