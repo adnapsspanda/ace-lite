@@ -246,7 +246,22 @@ def _pr_base_sha(run: dict[str, Any]) -> str:
     return ""
 
 
-def _merged_pr_map(*, repo: str) -> tuple[dict[str, int], str]:
+def _merged_pr_entry(value: Any) -> tuple[int, str]:
+    """(pr_number, pr_head_sha) from a merged-PR map value; int is a legacy map."""
+
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        number, head = value
+        try:
+            return int(number), str(head or "")
+        except (TypeError, ValueError):
+            return 0, str(head or "")
+    try:
+        return int(value), ""
+    except (TypeError, ValueError):
+        return 0, ""
+
+
+def _merged_pr_map(*, repo: str) -> tuple[dict[str, tuple[int, str]], str]:
     """{merge_commit_sha: pr_number} for recently merged PRs — one API call.
 
     A merge-commit merge leaves the PR's `merge_commit_sha` on main's first
@@ -267,14 +282,23 @@ def _merged_pr_map(*, repo: str) -> tuple[dict[str, int], str]:
     )
     if not ok or not isinstance(payload, list):
         return {}, detail or "gh api returned a non-list payload"
-    mapping: dict[str, int] = {}
+    mapping: dict[str, tuple[int, str]] = {}
     for item in payload:
         if not isinstance(item, dict) or not item.get("merged_at"):
             continue
         sha = str(item.get("merge_commit_sha") or "").strip()
         number = item.get("number")
-        if sha and isinstance(number, int):
-            mapping[sha] = number
+        if not sha or not isinstance(number, int):
+            continue
+        # The merged PR's head travels with the number: a pull_request run for a
+        # merged PR does not always carry a `pull_requests` payload (older runs
+        # answer `null`), so the PR number cannot always be read back from the
+        # run. The head commit still says which content was verified.
+        head = item.get("head")
+        head_sha = ""
+        if isinstance(head, dict):
+            head_sha = str(head.get("sha") or "").strip()
+        mapping[sha] = (number, head_sha)
     if len(payload) >= PER_PAGE:
         # A full page: the most recently updated PER_PAGE closed PRs filled the
         # window, so an older merge_commit_sha may fall outside it. Say so; the
@@ -298,6 +322,53 @@ def _diff_patch_id(*, root: Path | None, base: str, head: str) -> tuple[str, str
 
     patch_id, detail = _carrier_module()._diff_patch_id(root=root, base=base, head=head)
     return str(patch_id or ""), str(detail or "")
+
+
+def _object_present(*, root: Path | None, sha: str) -> bool:
+    """True when `sha` resolves to a commit in the local clone.
+
+    Only a *readable* repository can say an object is absent: when git cannot
+    even open the repo here, the existence question is unanswerable and the
+    patch-id attempt below is allowed to decide instead of pre-empting it.
+    """
+
+    if root is None or not sha:
+        return False
+    repo_code, _out, _err = _exec(["git", "-C", str(root), "rev-parse", "--git-dir"])
+    if repo_code != 0:
+        return True
+    code, _stdout, _stderr = _exec(
+        ["git", "-C", str(root), "cat-file", "-e", f"{sha}^{{commit}}"]
+    )
+    return code == 0
+
+
+def _unreadable_candidate(*, root: Path | None, base: str, head: str) -> str:
+    """Why this candidate cannot be compared, or "" when both ends resolve.
+
+    A shallow CI checkout only holds the commits the run needs, so the head of
+    a long-closed PR (or its base) can be absent. Comparing it would fail with
+    `Invalid symmetric difference expression` — a fact about the clone, not
+    about main's tip. Such a candidate is skipped and the reason recorded;
+    it never promotes the whole judgement to UNKNOWN on its own.
+    """
+
+    if root is None:
+        # Nothing can be proven about object availability, but the patch-id
+        # attempt below still decides; do not pre-empt it here.
+        return ""
+    for label, sha in (("base", base), ("head", head)):
+        if not _object_present(root=root, sha=sha):
+            return f"{label} {sha[:7]} unreadable (not in clone)"
+    return ""
+
+
+def _with_skips(detail: str, skipped: list[str]) -> str:
+    """Append the skipped-candidate notes to a detail line, when any."""
+
+    if not skipped:
+        return detail
+    return f"{detail}；{'；'.join(skipped)}"
 
 
 def _is_ancestor(*, root: Path | None, ancestor: str, descendant: str) -> bool:
@@ -474,7 +545,7 @@ def check_main_tree(
     main_sha: str | None = None,
     main_tree: str | None = None,
     verified: list[dict[str, Any]] | None = None,
-    merged_prs: dict[str, int] | None = None,
+    merged_prs: dict[str, Any] | None = None,
 ) -> TreeResult:
     """Judge main's tip against successful PR runs.
 
@@ -587,7 +658,25 @@ def check_main_tree(
     main_parent = _first_parent(root=root, sha=main_sha) if root is not None else ""
     if root is not None and not main_parent:
         unknown.append(f"cannot read the first parent of main tip {main_sha[:7]}")
+    # Candidates whose objects do not resolve (a shallow CI clone only holds the
+    # commits the run needs) are *skipped*, never promoted to "all evidence is
+    # unreadable": one stale PR from long ago must not turn a decidable case
+    # into exit 3. The reason is kept so a reader sees what was not compared,
+    # and it only becomes UNKNOWN when no candidate was readable at all.
+    skipped: list[str] = []
+    comparable = 0
+    main_patch = ""
     if main_parent:
+        main_patch, main_patch_detail = _diff_patch_id(
+            root=root, base=main_parent, head=main_sha
+        )
+        if not main_patch:
+            # main's own tip cannot be read: this is evidence about nothing.
+            unknown.append(
+                f"patch-id unreadable for main tip {main_sha[:7]} 的父提交 "
+                f"{main_parent[:7]}: {main_patch_detail}"
+            )
+    if main_patch:
         for item in verified:
             base = str(item.get("base") or "")
             head = str(item.get("sha") or "")
@@ -604,16 +693,18 @@ def check_main_tree(
                 root=root, ancestor=base, descendant=main_parent
             ):
                 continue
-            main_patch, main_detail = _diff_patch_id(
-                root=root, base=main_parent, head=main_sha
-            )
+            unreadable = _unreadable_candidate(root=root, base=base, head=head)
+            if unreadable:
+                skipped.append(f"skipped PR #{item.get('pr')}: {unreadable}")
+                continue
             pr_patch, pr_detail = _diff_patch_id(root=root, base=base, head=head)
-            if not main_patch or not pr_patch:
-                unknown.append(
-                    f"patch-id unreadable for PR #{item.get('pr')}: "
-                    f"{main_detail or pr_detail}"
+            if not pr_patch:
+                skipped.append(
+                    f"skipped PR #{item.get('pr')}: head {head[:7]} unreadable "
+                    f"({pr_detail})"
                 )
                 continue
+            comparable += 1
             if main_patch == pr_patch:
                 return TreeResult(
                     ok=True,
@@ -625,9 +716,10 @@ def check_main_tree(
                     verified_run_id=item.get("run_id"),
                     verified_pr=item.get("pr"),
                     verified_runs=len(verified),
-                    detail=(
+                    detail=_with_skips(
                         "main tip is the squash of a verified PR "
-                        "(same parent commit, same patch-id)"
+                        "(same parent commit, same patch-id)",
+                        skipped,
                     ),
                     evidence=(
                         f"条件 (b) squash：main tip {main_sha[:7]} 的父提交 "
@@ -649,7 +741,7 @@ def check_main_tree(
         elif merged_detail:
             unknown.append(f"cannot list merged PRs: {merged_detail}")
     if merged_prs and main_sha in merged_prs:
-        merged_pr = int(merged_prs[main_sha])
+        merged_pr, merged_head = _merged_pr_entry(merged_prs[main_sha])
         # A merge_commit_sha on main's tip only proves *a PR landed there*; it
         # does not prove that PR's CI was green. Shape (c) therefore only counts
         # when that same PR also owns a successful pull_request run, so the
@@ -659,7 +751,16 @@ def check_main_tree(
             for item in verified
             if isinstance(item.get("pr"), int)
         }
-        if merged_pr in verified_prs:
+        verified_heads = {
+            str(item.get("sha") or "").strip()
+            for item in verified
+            if str(item.get("sha") or "").strip()
+        }
+        # Older pull_request runs answer `pull_requests: null`, so the PR number
+        # cannot always be read back from the run. The merged PR's own head still
+        # names the content its green run verified: match on either identity.
+        matched_by_head = bool(merged_head) and merged_head in verified_heads
+        if merged_pr in verified_prs or matched_by_head:
             return TreeResult(
                 ok=True,
                 status=STATUS_OK,
@@ -669,20 +770,28 @@ def check_main_tree(
                 verified_tree=main_tree,
                 verified_pr=merged_pr,
                 verified_runs=len(verified),
-                detail=(
+                detail=_with_skips(
                     "main tip is the merge_commit_sha of a merged PR "
-                    "that also carries a green pull_request run"
+                    "that also carries a green pull_request run",
+                    skipped,
                 ),
                 evidence=(
                     f"条件 (c) merge-commit：PR #{merged_pr} 的 "
                     f"merge_commit_sha {main_sha} == main tip，且该 PR 有成功的 "
                     f"pull_request run"
+                    + (f"（head {merged_head[:7]}）" if matched_by_head else "")
                 ),
                 repo=resolved_repo,
             )
         # The merged PR owns no green run: the merge alone is not verification.
         # Fall through to the stale/unverified verdicts below so the result stays
         # non-zero without pretending the evidence was unreadable.
+
+    if main_parent and main_patch and comparable == 0 and skipped:
+        # Candidates existed and main's own patch was readable, yet not one of
+        # them could be compared: that is *no readable evidence* (exit 3), not a
+        # silent "no match", and certainly not OK.
+        unknown.append("no readable squash candidate: " + "; ".join(skipped))
 
     if unknown:
         return TreeResult(
@@ -728,6 +837,9 @@ def check_main_tree(
     if truncation_note:
         # Surface the coverage warning on the verdict a reader actually sees.
         detail = f"{detail}；{truncation_note}"
+    # Skipped candidates are named on the non-OK verdict too: "not compared" must
+    # never read as "compared and unequal".
+    detail = _with_skips(detail, skipped)
     return TreeResult(
         ok=False,
         status=STATUS_UNVERIFIED_MAIN,

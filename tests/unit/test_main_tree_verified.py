@@ -681,3 +681,148 @@ def test_truncated_merged_pr_window_is_reported_on_the_unverified_verdict(
     assert result.status != module.STATUS_UNREADABLE
     assert module.MERGED_WINDOW_TRUNCATED in result.detail
     assert module.MERGED_WINDOW_TRUNCATED in json.dumps(result.to_payload())
+
+
+# --------------------------------------------------------------------------
+# Candidate isolation: an unreadable *candidate* is skipped, not escalated
+# --------------------------------------------------------------------------
+
+
+def test_unreadable_closed_pr_head_does_not_block_a_provable_ok(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A stale PR head missing from a shallow clone must not sink the judgement.
+
+    PR #2 was closed without merging long ago, so its head is absent from a CI
+    checkout. It can only be *skipped*; the merged PR #6 (whose head the clone
+    does hold) still proves main's tip, and the skip is named in the detail.
+    """
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: BASE_SHA)
+    monkeypatch.setattr(module, "_diff_patch_id", lambda **_: (PATCH_ID, ""))
+
+    missing = "9" * 40
+
+    def fake_object_present(*, root: Any, sha: str) -> bool:
+        return sha != missing
+
+    monkeypatch.setattr(module, "_object_present", fake_object_present)
+
+    result = _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=PR_HEAD_SHA), _run(sha=missing, pr=2)],
+        verified=[
+            # The stale candidate first: it must not decide anything.
+            {"sha": missing, "tree": OLD_TREE, "run_id": 2, "pr": 2, "base": BASE_SHA},
+            {"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 7, "pr": 6, "base": BASE_SHA},
+        ],
+        merged_prs={MAIN_SHA: 6},
+    )
+
+    assert result.status == "ok"
+    assert result.exit_code == 0
+    assert result.verified_pr == 6
+    assert "skipped PR #2" in result.detail
+    assert "unreadable" in result.detail
+    assert result.status != module.STATUS_UNREADABLE
+
+
+def test_readable_candidates_that_really_differ_stay_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Not compared is not the same as compared-and-different: this one is red."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: BASE_SHA)
+    monkeypatch.setattr(module, "_object_present", lambda **_: True)
+
+    def unequal(*, root: Any, base: str, head: str) -> tuple[str, str]:
+        return ("f" * 40 if head == MAIN_SHA else "0" * 40), ""
+
+    monkeypatch.setattr(module, "_diff_patch_id", unequal)
+
+    result = _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        verified=[
+            {"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 8, "pr": 6, "base": BASE_SHA}
+        ],
+        merged_prs={},
+    )
+
+    assert result.ok is False
+    assert result.exit_code != 0
+    assert result.status == module.STATUS_UNVERIFIED_MAIN
+    assert result.status != module.STATUS_UNREADABLE
+
+
+def test_all_candidates_unreadable_is_unknown_evidence(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Zero comparable candidates is no readable evidence at all: exit 3, never OK."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: BASE_SHA)
+    # main's own patch stays readable; only the candidates are missing.
+    monkeypatch.setattr(module, "_diff_patch_id", lambda **_: (PATCH_ID, ""))
+    monkeypatch.setattr(module, "_object_present", lambda **_: False)
+
+    result = _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        verified=[
+            {"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 9, "pr": 6, "base": BASE_SHA}
+        ],
+        merged_prs={},
+    )
+
+    line = result.conclusion_line()
+    assert result.ok is False
+    assert result.exit_code == 3
+    assert result.status == module.STATUS_UNREADABLE
+    assert "CI gate: UNKNOWN-EVIDENCE" in line
+    assert "no readable squash candidate" in result.detail
+    assert "UNVERIFIED-MAIN" not in line
+
+
+def test_object_presence_check_keeps_an_unreadable_head_out_of_patch_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The existence check must precede the patch-id call, not follow it."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: BASE_SHA)
+
+    missing = "7" * 40
+    patch_id_heads: list[str] = []
+
+    def recording_patch_id(*, root: Any, base: str, head: str) -> tuple[str, str]:
+        patch_id_heads.append(head)
+        return PATCH_ID, ""
+
+    monkeypatch.setattr(module, "_diff_patch_id", recording_patch_id)
+    monkeypatch.setattr(
+        module, "_object_present", lambda *, root, sha: sha != missing
+    )
+
+    _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=missing, pr=2), _run(sha=PR_HEAD_SHA)],
+        verified=[
+            {"sha": missing, "tree": OLD_TREE, "run_id": 2, "pr": 2, "base": BASE_SHA},
+            {"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 7, "pr": 6, "base": BASE_SHA},
+        ],
+        merged_prs={MAIN_SHA: 6},
+    )
+
+    assert missing not in patch_id_heads
+    assert PR_HEAD_SHA in patch_id_heads
