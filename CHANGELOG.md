@@ -70,8 +70,10 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   expected output.
 - Added `docs/reference/DOC_CLAIMS_POLICY.md`, which fixes the CI, benchmark, and
   stability wording the project must use. It forbids "`main` is protected by
-  GitHub CI" and records the accurate statement: PR checks run, while
-  `push`-triggered workflows do not run on this fork.
+  GitHub CI" and records the accurate statement: `pull_request` and `push` runs
+  are live, the `phase: steady` gate checks main tree, merged-PR PR run, and
+  main-tip push run, and `bench` / `release-freeze-gates` stay skipped on
+  ordinary PRs.
 - Corrected documentation drift: the default `plan` language profile is the full
   16-language list (not a five-language "fast" profile), dual-channel memory is
   no longer described as enabled by default, and semantic/embedding rerank is
@@ -94,8 +96,9 @@ The format is based on Keep a Changelog, and this project follows Semantic Versi
   store.
 - Made the generic MCP registration example use absolute interpreter, `--root`,
   and `--skills-dir` paths, and recorded the verified stdio handshake.
-- Extended the claims policy with a badge rule: no CI badge on this fork, and
-  only version or license badges if a badge is added. Corrected the compatibility
+- Extended the claims policy with a badge rule: no CI badge (skipped jobs make a
+  green badge read as stronger than it is), and only version or license badges
+  if a badge is added. Corrected the compatibility
   matrix so Markdown, Bash, and PowerShell are listed in the default language
   profile.
 

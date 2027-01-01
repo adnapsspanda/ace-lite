@@ -68,13 +68,15 @@ See [`examples/minimal/README.md`](examples/minimal/README.md).
 
 - **Pre-1.0.** The package is `v0.4.0`. CLI flags and MCP tool payloads can change between minor releases; pin a version if you depend on them.
 - **Local by default.** Indexing, ranking, and planning run on local files. Memory defaults to `none`, embeddings are opt-in, and no hosted vector DB is required.
-- **CI on this fork.** `pull_request` workflows run, so every change merged into `main` was verified on its PR. The `push`-triggered workflows declared in `.github/workflows/ci.yml` do not run on this fork, so do not describe `main` as "protected by GitHub CI" or as "CI-verified on every push". The exact wording rules are in [`docs/reference/DOC_CLAIMS_POLICY.md`](docs/reference/DOC_CLAIMS_POLICY.md).
+- **CI.** `pull_request` workflows run on every PR, and `push`-triggered runs on `main` are live. The carrier decision in `.github/ci-carrier.yml` is `phase: steady`, so the quality gate accepts a merge only when three hard conditions hold: `main`'s tree equals the verified PR head tree, the most recently merged PR has a green `pull_request` run, and the `push` run for `main`'s tip succeeded. `bench` and `release-freeze-gates` stay skipped on ordinary PRs. One thing has not changed: do not describe `main` as "protected by GitHub CI" or as "CI-verified on every push". The exact wording rules are in [`docs/reference/DOC_CLAIMS_POLICY.md`](docs/reference/DOC_CLAIMS_POLICY.md).
 - **Retrieval caveats.** `plan-quick` returns a shortlist, not a full source plan; on ambiguous queries the evidence list can contain plausible-but-irrelevant chunks; C/C++ symbol extraction is best-effort. Benchmark scores are regression signals for this project, not a public leaderboard.
 - **Known limitations** are listed at the end of this file.
 
 There is deliberately no CI badge on this README. A green workflow badge is
-normally read as "the default branch is protected and every push is checked,"
-which is not true on this fork. Badge wording rules are in
+normally read as "the default branch is protected and every gate passed," but
+here `bench` and `release-freeze-gates` are skipped on ordinary PRs (they need
+`workflow_dispatch` or the `run-benchmarks` label), so a green badge would vouch
+for less than its reader assumes. Badge wording rules are in
 [`docs/reference/DOC_CLAIMS_POLICY.md`](docs/reference/DOC_CLAIMS_POLICY.md).
 
 ## Core capabilities
