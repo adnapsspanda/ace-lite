@@ -190,7 +190,8 @@ jobs:
           set +e
           outputs_file="$(mktemp)"
           python scripts/check_main_tree_verified.py --root . --mode report \
-            --github-output "${outputs_file}"
+            --github-output "${outputs_file}" \
+            --github-summary "$GITHUB_STEP_SUMMARY"
           code=$?
           set -e
           cat "${outputs_file}" >> "$GITHUB_OUTPUT"

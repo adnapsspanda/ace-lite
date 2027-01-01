@@ -1236,6 +1236,96 @@ def _pending_result(pending: list[dict[str, Any]], *, runs: list[dict[str, Any]]
     )
 
 
+def _pr_base_ref(run: dict[str, Any]) -> str:
+    """The base branch the run's PR targeted, when the run object carries it."""
+
+    pulls = run.get("pull_requests")
+    if not isinstance(pulls, list) or not pulls:
+        return ""
+    first = pulls[0]
+    if not isinstance(first, dict):
+        return ""
+    base = first.get("base")
+    if not isinstance(base, dict):
+        return ""
+    return str(base.get("ref") or "").strip()
+
+
+def _closed_unmerged_pr_heads(*, repo: str) -> tuple[set[str], str]:
+    """Head SHAs of PRs closed without merging — the counter-evidence set."""
+
+    code, stdout, stderr = _exec(["gh", "api", MERGED_PRS_ENDPOINT.format(repo=repo)])
+    if code != 0:
+        return set(), (stderr.strip() or f"gh api exited {code}")
+    try:
+        rows = json.loads(stdout or "[]")
+    except json.JSONDecodeError:
+        return set(), "cannot parse the closed pull request list"
+    if not isinstance(rows, list):
+        return set(), "cannot parse the closed pull request list"
+    heads: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("state") or "").strip() != "closed":
+            continue
+        if row.get("merged_at") is not None or row.get("merged") is True:
+            continue
+        head = row.get("head")
+        sha = ""
+        if isinstance(head, dict):
+            sha = str(head.get("sha") or "").strip()
+        elif isinstance(head, str):
+            sha = head.strip()
+        if sha:
+            heads.add(sha)
+    return heads, ""
+
+
+def _pull_request_runs_for_main(
+    *, repo: str, runs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Runs that may speak about a PR aimed at main and that actually landed.
+
+    Two filters, both about the subject rather than the channel:
+
+    - a run whose PR targeted another base branch says nothing about main;
+    - a red run from a PR closed *without* merging is counter-evidence about
+      nothing (the merge never happened), yet it used to become "the newest
+      pull_request run" and turn the whole channel FAILED while condition ② —
+      anchored on the last merged PR — read OK. Only failed runs from such PRs
+      are dropped; every green record and every in-flight run stays visible.
+    """
+
+    closed_unmerged, detail = _closed_unmerged_pr_heads(repo=repo)
+    kept: list[dict[str, Any]] = []
+    for run in runs:
+        base = _pr_base_ref(run)
+        if base and base != MAIN_BRANCH:
+            continue
+        head = str(run.get("head_sha") or "").strip()
+        conclusion = str(run.get("conclusion") or "").strip()
+        # Only a *finished and failed* run is counter-evidence about nothing.
+        # An in-flight run (no conclusion yet) must stay visible so the channel
+        # can still report it as pending — the same promise the docstring makes.
+        if (
+            head
+            and head in closed_unmerged
+            and conclusion
+            and conclusion != "success"
+        ):
+            continue
+        kept.append(run)
+    if detail:
+        # Conservative direction: when the counter-evidence set could not be
+        # read, nothing is filtered, but the degradation must not be silent.
+        degraded = f"closed-unmerged PR filter degraded: {detail}"
+        for run in kept:
+            marker = str(run.get("_filter_note") or "")
+            run["_filter_note"] = f"{marker}; {degraded}" if marker else degraded
+    return kept
+
+
 def _pull_request_channel(
     *,
     carrier: LivenessProvider,
@@ -1255,6 +1345,27 @@ def _pull_request_channel(
     if not ok or payload is None:
         return ChannelResult(event=CHANNEL_PULL_REQUEST, status=STATUS_UNKNOWN, detail=detail)
     runs = recent_runs(payload=payload, event=CHANNEL_PULL_REQUEST, window_days=window_days, now=now)
+    # Subject filter before the self-reference filter: a run for a PR that
+    # targeted another branch, or that came from a PR closed without merging, is
+    # not evidence about main either way. Without this a red run on an abandoned
+    # PR became "the newest pull_request run" and read as FAILED while condition
+    # ② (anchored on the last merged PR) read OK.
+    runs = _pull_request_runs_for_main(repo=repo, runs=runs)
+    # The counter-evidence lookup can fail; when it does nothing is filtered
+    # (the conservative direction), but the degradation must stay visible in the
+    # diagnostic instead of silently reading as "no closed-unmerged PRs".
+    filter_notes = sorted(
+        {str(item.get("_filter_note") or "").strip() for item in runs} - {""}
+    )
+    filter_note = "；".join(filter_notes)
+
+    def _annotated(result: ChannelResult) -> ChannelResult:
+        if filter_note:
+            result.detail = (
+                f"{result.detail}；{filter_note}" if result.detail else filter_note
+            )
+        return result
+
     # One exclusion rule, used by both seasons: bootstrap prints the result,
     # steady judges with it. Never two copies of "which run is me".
     current_head = _current_head_sha(runs)
@@ -1270,40 +1381,46 @@ def _pull_request_channel(
     pending = _pending_runs_for_current_head(runs)
     if not visible:
         if informational:
-            return ChannelResult(
-                event=CHANNEL_PULL_REQUEST,
-                status=STATUS_NONE,
-                count_7d=0,
-                detail=(
-                    f"{len(excluded_ids)} pull_request run(s) excluded as self-reference; "
-                    "no usable run left"
-                ),
+            return _annotated(
+                ChannelResult(
+                    event=CHANNEL_PULL_REQUEST,
+                    status=STATUS_NONE,
+                    count_7d=0,
+                    detail=(
+                        f"{len(excluded_ids)} pull_request run(s) excluded as self-reference; "
+                        "no usable run left"
+                    ),
+                )
             )
         if pending:
-            return _pending_result(pending, runs=runs)
+            return _annotated(_pending_result(pending, runs=runs))
         detail = (
             f"{len(runs)} pull_request run(s) in the last {int(window_days)}d, none usable"
             if runs
             else f"0 pull_request runs in the last {int(window_days)}d"
         )
-        return ChannelResult(
-            event=CHANNEL_PULL_REQUEST,
-            status=STATUS_DEAD,
-            count_7d=0 if not runs else len(runs),
-            detail=detail,
+        return _annotated(
+            ChannelResult(
+                event=CHANNEL_PULL_REQUEST,
+                status=STATUS_DEAD,
+                count_7d=0 if not runs else len(runs),
+                detail=detail,
+            )
         )
     completed = [item for item in visible if str(item.get("conclusion") or "").strip()]
     if not completed:
         if pending:
-            return _pending_result(pending, runs=runs)
-        return ChannelResult(
-            event=CHANNEL_PULL_REQUEST,
-            status=STATUS_DEAD if not informational else STATUS_NONE,
-            count_7d=len(visible),
-            detail=(
-                f"{len(visible)} pull_request run(s) in the last {int(window_days)}d, "
-                "none completed yet"
-            ),
+            return _annotated(_pending_result(pending, runs=runs))
+        return _annotated(
+            ChannelResult(
+                event=CHANNEL_PULL_REQUEST,
+                status=STATUS_DEAD if not informational else STATUS_NONE,
+                count_7d=len(visible),
+                detail=(
+                    f"{len(visible)} pull_request run(s) in the last {int(window_days)}d, "
+                    "none completed yet"
+                ),
+            )
         )
     newest = _newest_run(completed) or {}
     run_id = newest.get("id") if isinstance(newest.get("id"), int) else None
@@ -1331,27 +1448,36 @@ def _pull_request_channel(
         # The PR head moved and a run for the new head is already executing: that
         # is CI being alive, not a stale verdict. Judging it here would fail the
         # gate on the very run that asks the question.
-        return _pending_result(pending, runs=runs)
+        return _annotated(_pending_result(pending, runs=runs))
     if pr_head and head_sha and pr_head != head_sha:
-        return ChannelResult(
-            **base,
-            status=STATUS_STALE,
-            base_sha=pr_head,
-            detail=(
-                f"newest pull_request run {run_id} covered {head_sha[:7]} but the PR head is "
-                f"{pr_head[:7]}: push another commit to re-validate"
-            ),
+        return _annotated(
+            ChannelResult(
+                **base,
+                status=STATUS_STALE,
+                base_sha=pr_head,
+                detail=(
+                    f"newest pull_request run {run_id} covered {head_sha[:7]} but the PR head is "
+                    f"{pr_head[:7]}: push another commit to re-validate"
+                ),
+            )
         )
     if conclusion != "success":
-        return ChannelResult(
-            **base,
-            status=STATUS_FAILED,
-            detail=f"newest pull_request run {run_id} concluded {conclusion or 'unknown'}",
+        return _annotated(
+            ChannelResult(
+                **base,
+                status=STATUS_FAILED,
+                detail=f"newest pull_request run {run_id} concluded {conclusion or 'unknown'}",
+            )
         )
-    return ChannelResult(
-        **base,
-        status=STATUS_OK,
-        detail=f"newest completed pull_request run {run_id} ({run_at or 'unknown time'}) is green",
+    return _annotated(
+        ChannelResult(
+            **base,
+            status=STATUS_OK,
+            detail=(
+                f"newest completed pull_request run {run_id} "
+                f"({run_at or 'unknown time'}) is green"
+            ),
+        )
     )
 
 
@@ -1467,6 +1593,66 @@ def _commit_tree(*, root: Path | None, repo: str, sha: str) -> str:
     if code != 0:
         return ""
     return stdout.strip().splitlines()[0].strip() if stdout.strip() else ""
+
+
+def _diff_patch_id(*, root: Path | None, base: str, head: str) -> tuple[str, str]:
+    """(patch_id, detail) of the changes `head` introduces on top of `base`.
+
+    Three-dot semantics: `git diff base...head` diffs from the merge base, so
+    the answer is "what this branch adds" rather than "how the branch differs
+    from base's tip". That is exactly the question a squash merge raises — the
+    squash puts the same set of changes on main as one new commit, so main's own
+    `main^..main` patch and the PR's `merge-base..pr_head` patch carry the same
+    id even though the two commits have different trees.
+
+    An empty id always means "no evidence", never "equal": the caller turns that
+    into UNKNOWN and the gate stays non-zero.
+    """
+
+    if root is None:
+        return "", "no worktree to diff in"
+    if not base or not head:
+        return "", "missing revision for diff"
+    code, stdout, stderr = _exec(
+        ["git", "-C", str(root), "diff", f"{base}...{head}"], timeout=120.0
+    )
+    if code != 0:
+        return "", (stderr or f"git diff exited {code}").strip()
+    if not stdout.strip():
+        return "", f"empty diff between {base}...{head}"
+    try:
+        completed = subprocess.run(
+            ["git", "patch-id", "--stable"],
+            input=stdout,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            timeout=120.0,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:  # pragma: no cover - defensive
+        return "", f"{exc.__class__.__name__}: {exc}"
+    ids: list[str] = []
+    for line in str(completed.stdout or "").splitlines():
+        parts = line.split()
+        if parts:
+            candidate = parts[0].strip()
+            if candidate and candidate not in ids:
+                ids.append(candidate)
+    if int(completed.returncode) != 0 or not ids:
+        return "", "git patch-id produced no id"
+    if len(ids) != 1:
+        # `git patch-id` normally prints one line per commit in the diff. More
+        # than one distinct id means the range is not a single change, so there
+        # is no "the" patch-id to compare: that is an absence of evidence, not
+        # an equality. Picking the first line would silently compare the wrong
+        # patch and could turn a real mismatch into OK.
+        return "", (
+            f"git patch-id produced {len(ids)} distinct ids (not a single patch): "
+            + ", ".join(ids)
+        )
+    return ids[0], ""
 
 
 def _main_tip_tree(
@@ -1855,6 +2041,115 @@ def _fetch_anchor_main(*, root: Path | None) -> tuple[str, str, str]:
     return before, after, status
 
 
+def _first_parent(*, root: Path | None, sha: str) -> str:
+    """The first parent of `sha`, or "" when unreadable (root commit, shallow clone)."""
+
+    if root is None or not sha:
+        return ""
+    code, stdout, _stderr = _exec(
+        ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{sha}^"]
+    )
+    return stdout.strip() if code == 0 else ""
+
+
+def _ensure_commit(*, root: Path | None, sha: str) -> bool:
+    """Make `sha` available locally, fetching it by name when the clone lacks it."""
+
+    if root is None or not sha:
+        return False
+    code, _stdout, _stderr = _exec(
+        ["git", "-C", str(root), "cat-file", "-e", f"{sha}^{{commit}}"]
+    )
+    if code == 0:
+        return True
+    _exec(["git", "-C", str(root), "fetch", "--quiet", "origin", sha], timeout=120.0)
+    code, _stdout, _stderr = _exec(
+        ["git", "-C", str(root), "cat-file", "-e", f"{sha}^{{commit}}"]
+    )
+    return code == 0
+
+
+def _main_tree_condition(
+    *, root: Path | None, repo: str, main_sha: str, main_tree: str, pr_head: str, pr_label: str
+) -> tuple[str, str]:
+    """Condition ① — did main absorb the content the last merged PR carried?
+
+    The literal question is "same tree", and that answer still comes first: an
+    equal tree is proof no matter how the PR landed. It is the *only* answer
+    that stops working under a squash merge — squash rewrites the PR's commits
+    into one new commit on main, so main's tree is the squash's tree and can
+    never equal the PR head's tree even when the content is byte-identical.
+    Blocking there would make `phase: steady` unreachable for every repository
+    that squashes.
+
+    So the fallback compares the change both sides introduce, as a patch:
+
+      * main side: `main^SQUASH..main` — what the merge added to main;
+      * PR side: `main^..pr_head` — what the PR added on its own base.
+
+    Both arms go through `git diff` with three-dot (merge-base) semantics, which
+    is what makes the two comparable when the PR branched off an older main. The
+    two patch ids are printed in full: the equivalence is the evidence, not a
+    claim about it.
+
+    No id on either side is UNKNOWN, never OK: missing evidence keeps the gate
+    non-zero instead of quietly granting the condition.
+    """
+
+    merged_tree = _commit_tree(root=root, repo=repo, sha=pr_head)
+    if not merged_tree:
+        return (
+            CONDITION_UNKNOWN,
+            f"cannot read the tree of 合入 PR {pr_label}head {pr_head[:7]}",
+        )
+    if merged_tree == main_tree:
+        return (
+            CONDITION_OK,
+            f"main tree {main_tree[:7]} == 最近合入 PR {pr_label}head {pr_head[:7]} 的 tree",
+        )
+    main_base = _first_parent(root=root, sha=main_sha)
+    if not main_base:
+        return (
+            CONDITION_UNKNOWN,
+            f"tree 不等（main {main_tree[:7]} != PR head {merged_tree[:7]}）且读不到 main 的父提交，"
+            "无法比对 diff",
+        )
+    for candidate in (main_base, pr_head):
+        if not _ensure_commit(root=root, sha=candidate):
+            return (
+                CONDITION_UNKNOWN,
+                f"tree 不等（main {main_tree[:7]} != PR head {merged_tree[:7]}）且对象 "
+                f"{candidate[:7]} 不在本地，无法比对 diff",
+            )
+    main_patch, main_patch_detail = _diff_patch_id(root=root, base=main_base, head=main_sha)
+    pr_patch, pr_patch_detail = _diff_patch_id(root=root, base=main_base, head=pr_head)
+    if not main_patch or not pr_patch:
+        causes = "; ".join(
+            item
+            for item in (
+                f"main: {main_patch_detail}" if main_patch_detail else "",
+                f"PR head: {pr_patch_detail}" if pr_patch_detail else "",
+            )
+            if item
+        )
+        return (
+            CONDITION_UNKNOWN,
+            f"tree 不等（main {main_tree[:7]} != PR head {merged_tree[:7]}）且取不到两侧 "
+            f"patch-id（{causes}）",
+        )
+    if main_patch == pr_patch:
+        return (
+            CONDITION_OK,
+            f"tree 不等但 diff 等价（main tree {main_tree[:7]} vs PR head {merged_tree[:7]}；"
+            f"patch-id {main_patch} == {pr_patch}）",
+        )
+    return (
+        CONDITION_MISMATCH,
+        f"main tree {main_tree[:7]} != 最近合入 PR {pr_label}head {pr_head[:7]} 的 tree "
+        f"{merged_tree[:7]}，且 diff 不等价（patch-id {main_patch} != {pr_patch}）",
+    )
+
+
 def _steady_conditions(
     *, carrier: LivenessProvider, repo: str, root: Path | None, main_tip: str = ""
 ) -> SteadyConditions:
@@ -1885,23 +2180,14 @@ def _steady_conditions(
     elif not pr_head:
         main_condition = (CONDITION_UNKNOWN, pr_lookup_detail)
     else:
-        merged_tree = _commit_tree(root=root, repo=repo, sha=pr_head)
-        if not merged_tree:
-            main_condition = (
-                CONDITION_UNKNOWN,
-                f"cannot read the tree of 合入 PR {pr_label}head {pr_head[:7]}",
-            )
-        elif merged_tree == main_tree:
-            main_condition = (
-                CONDITION_OK,
-                f"main tree {main_tree[:7]} == 最近合入 PR {pr_label}head {pr_head[:7]} 的 tree",
-            )
-        else:
-            main_condition = (
-                CONDITION_MISMATCH,
-                f"main tree {main_tree[:7]} != 最近合入 PR {pr_label}head {pr_head[:7]} "
-                f"的 tree {merged_tree[:7]}",
-            )
+        main_condition = _main_tree_condition(
+            root=root,
+            repo=repo,
+            main_sha=main_sha,
+            main_tree=main_tree,
+            pr_head=pr_head,
+            pr_label=pr_label,
+        )
 
     pull_condition = _pull_request_condition(
         carrier=carrier,
