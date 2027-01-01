@@ -51,6 +51,11 @@ CI_MAIN_TREE_SCRIPT = "scripts/check_main_tree_verified.py"
 WORKFLOW_CONSISTENCY_STEP = "workflow_consistency"
 WORKFLOW_CONSISTENCY_SCRIPT = "scripts/check_workflow_consistency.py"
 
+# Line ending policy: A mixed / B non-exempt CRLF / C exempt sha256 lock /
+# D freeze_*/** as normal paths. Always on, no skip switch.
+LINE_ENDINGS_STEP = "line_endings"
+LINE_ENDINGS_SCRIPT = "scripts/check_line_endings.py"
+
 MYPY_HOTSPOT_COMPANION_TARGETS = {
     "src/ace_lite/orchestrator.py": (
         "src/ace_lite/orchestrator_runtime_support_types.py",
@@ -835,6 +840,10 @@ def _quality_commands(
                 *(["--mirror", str(mirror_repo)] if mirror_repo else []),
                 "--json",
             ],
+        ),
+        (
+            LINE_ENDINGS_STEP,
+            [python_exe, LINE_ENDINGS_SCRIPT, "--root", "."],
         ),
         ("freeze_rebuild", freeze_command),
         (

@@ -1,0 +1,13 @@
+# 默认：文本按内容判定，检出统一 LF
+* text=auto eol=lf
+
+# 二进制
+*.png binary
+*.jpg binary
+*.ico binary
+
+# 哈希钉死：MANIFEST.sha256 记录的是 CRLF 现值，禁止任何行尾改写
+# 豁免清单唯一来源就是这里的 -text 行（不设目录级通配）
+src/ace_lite/plan_quick.py -text
+src/ace_lite/parsers/treesitter_engine.py -text
+pyproject.toml -text
