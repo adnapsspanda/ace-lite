@@ -709,6 +709,20 @@ def test_steady_with_a_main_tree_mismatch_is_nonzero(
         runs_by_event=_steady_runs(),
         trees=_bootstrap_trees(pr_tree=TREE_OTHER),
     )
+    # Trees differ (via the fake gh above), so the squash-compat arm runs — and
+    # the two patch ids differ too. The fallback must not turn a genuinely
+    # different landing into OK. `_commit_tree` stays real (backed by the fake
+    # gh): stubbing it would make both sides read the same tree and silently
+    # pass condition ① through the strict-equality arm.
+    monkeypatch.setattr(module, "_first_parent", lambda **_: OLD_SHA)
+    monkeypatch.setattr(module, "_ensure_commit", lambda **_: True)
+    main_side = {"n": 0}
+
+    def fake_patch_id(*, root, base, head):  # type: ignore[no-untyped-def]
+        main_side["n"] += 1
+        return (PATCH_A, "") if main_side["n"] == 1 else (PATCH_B, "")
+
+    monkeypatch.setattr(module, "_diff_patch_id", fake_patch_id)
 
     assert _main(module, tmp_path) == 3
     out = capsys.readouterr().out
@@ -1990,3 +2004,253 @@ def test_ci_workflow_splits_main_tree_report_and_verdict_steps() -> None:
 
     names = [step.get("name") for step in steps]
     assert names.index("CI main tree verified") < names.index("CI main tree verdict")
+
+
+# --------------------------------------------------------------------------
+# Condition ① under a squash merge: trees differ, the patch-id decides
+# --------------------------------------------------------------------------
+
+PATCH_A = "1" * 40
+PATCH_B = "2" * 40
+
+
+def _stub_condition_one_readers(
+    monkeypatch: pytest.MonkeyPatch,
+    module: Any,
+    *,
+    pr_tree: str,
+    patch_ids: list[tuple[str, str]],
+) -> list[tuple[str, str]]:
+    """Stub the four git/gh readers `_main_tree_condition` asks for.
+
+    `patch_ids` is consumed in call order: main side first, PR side second —
+    the same order the real function uses.
+    """
+
+    monkeypatch.setattr(module, "_commit_tree", lambda **_: pr_tree)
+    monkeypatch.setattr(module, "_first_parent", lambda **_: OLD_SHA)
+    monkeypatch.setattr(module, "_ensure_commit", lambda **_: True)
+    seen: list[tuple[str, str]] = []
+
+    def fake_patch_id(*, root, base, head):  # type: ignore[no-untyped-def]
+        seen.append((base, head))
+        if len(seen) <= len(patch_ids):
+            return patch_ids[len(seen) - 1]
+        return "", "unexpected extra diff call"
+
+    monkeypatch.setattr(module, "_diff_patch_id", fake_patch_id)
+    return seen
+
+
+def test_condition_one_accepts_a_squash_equivalent_patch_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Trees differ (the squash rewrote them) but the change is the same → OK.
+
+    This is the case `main tree == pr head tree` can never cover, and the reason
+    the patch-id fallback exists: without it every squashing repository would be
+    stuck in bootstrap forever.
+    """
+
+    module = _load_script_module()
+    seen = _stub_condition_one_readers(
+        monkeypatch,
+        module,
+        pr_tree=TREE_OTHER,
+        patch_ids=[(PATCH_A, ""), (PATCH_A, "")],
+    )
+
+    status, detail = module._main_tree_condition(
+        root=Path("/nonexistent"),
+        repo="owner/name",
+        main_sha=MAIN_SHA,
+        main_tree=TREE_MAIN,
+        pr_head=PR_HEAD_SHA,
+        pr_label="#1 ",
+    )
+
+    assert status == module.CONDITION_OK
+    # Both sides were really compared, in the documented order.
+    assert [call[1] for call in seen] == [MAIN_SHA, PR_HEAD_SHA]
+    assert f"patch-id {PATCH_A} == {PATCH_A}" in detail
+
+
+def test_condition_one_rejects_different_patch_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Genuinely different content must stay a MISMATCH, not a lenient OK."""
+
+    module = _load_script_module()
+    _stub_condition_one_readers(
+        monkeypatch,
+        module,
+        pr_tree=TREE_OTHER,
+        patch_ids=[(PATCH_A, ""), (PATCH_B, "")],
+    )
+
+    status, detail = module._main_tree_condition(
+        root=Path("/nonexistent"),
+        repo="owner/name",
+        main_sha=MAIN_SHA,
+        main_tree=TREE_MAIN,
+        pr_head=PR_HEAD_SHA,
+        pr_label="#1 ",
+    )
+
+    assert status == module.CONDITION_MISMATCH
+    # The printed conclusion line upper-cases the status, so this is the FAIL text.
+    assert status.upper() == "MISMATCH"
+    assert f"patch-id {PATCH_A} != {PATCH_B}" in detail
+
+
+def test_condition_one_is_unknown_when_a_patch_id_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fail-closed: no id on either side is UNKNOWN, never OK."""
+
+    module = _load_script_module()
+    _stub_condition_one_readers(
+        monkeypatch,
+        module,
+        pr_tree=TREE_OTHER,
+        patch_ids=[("", "git patch-id produced no id"), ("", "git patch-id produced no id")],
+    )
+
+    status, detail = module._main_tree_condition(
+        root=Path("/nonexistent"),
+        repo="owner/name",
+        main_sha=MAIN_SHA,
+        main_tree=TREE_MAIN,
+        pr_head=PR_HEAD_SHA,
+        pr_label="#1 ",
+    )
+
+    assert status == module.CONDITION_UNKNOWN
+    assert status != module.CONDITION_OK
+    assert "取不到两侧" in detail
+
+
+def test_diff_patch_id_has_no_id_when_patch_id_output_is_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty `git patch-id` run is no evidence, and says so."""
+
+    module = _load_script_module()
+    monkeypatch.setattr(
+        module, "_exec", lambda command, **_kwargs: (0, "diff --git a/b b/b\n", "")
+    )
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda command, **_kwargs: subprocess.CompletedProcess(command, 0, "", ""),
+    )
+
+    patch_id, detail = module._diff_patch_id(
+        root=Path("/nonexistent"), base=OLD_SHA, head=MAIN_SHA
+    )
+
+    assert patch_id == ""
+    assert detail == "git patch-id produced no id"
+
+
+def test_diff_patch_id_refuses_a_range_with_several_distinct_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Several distinct ids mean "no single patch", so there is no evidence.
+
+    `git patch-id` prints one line per commit in the diff. A range that still
+    carries several commits yields several ids, and picking the first one would
+    compare an arbitrary patch — which can turn a real mismatch into OK. The
+    function must refuse instead, and the duplicate line here proves the
+    counting is over *distinct* ids rather than raw lines.
+    """
+
+    module = _load_script_module()
+    monkeypatch.setattr(
+        module, "_exec", lambda command, **_kwargs: (0, "diff --git a/b b/b\n", "")
+    )
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda command, **_kwargs: subprocess.CompletedProcess(
+            command, 0, f"{PATCH_A} 1\n{PATCH_B} 1\n{PATCH_A} 2\n", ""
+        ),
+    )
+
+    patch_id, detail = module._diff_patch_id(
+        root=Path("/nonexistent"), base=OLD_SHA, head=MAIN_SHA
+    )
+
+    assert patch_id == ""
+    assert "2 distinct ids" in detail
+    assert PATCH_A in detail and PATCH_B in detail
+
+
+def test_steady_with_a_non_single_patch_id_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A multi-patch range is not evidence, so condition ① stays red.
+
+    Trees differ, so the squash-compat arm runs; the ids cannot be boiled down
+    to one, so the condition is UNKNOWN (never OK) and the gate exits non-zero.
+    """
+
+    module = _load_script_module()
+    _write_workflow(tmp_path, WORKFLOW_FULL)
+    _write_carrier(tmp_path, CARRIER_STEADY)
+    _fake_gh(
+        monkeypatch,
+        module,
+        runs_by_event=_steady_runs(),
+        trees=_bootstrap_trees(pr_tree=TREE_OTHER),
+    )
+    monkeypatch.setattr(module, "_first_parent", lambda **_: OLD_SHA)
+    monkeypatch.setattr(module, "_ensure_commit", lambda **_: True)
+    monkeypatch.setattr(
+        module,
+        "_diff_patch_id",
+        lambda **_: ("", f"git patch-id produced 2 distinct ids (not a single patch): {PATCH_A}, {PATCH_B}"),
+    )
+
+    assert _main(module, tmp_path) == 3
+    out = capsys.readouterr().out
+    assert "CI gate: 条件 1/3 main tree — UNKNOWN" in out
+    assert "CI gate: 条件 1/3 main tree — OK" not in out
+    assert "2 distinct ids" in out
+    assert module.CONCLUSION_STEADY_OK not in out
+
+
+# --------------------------------------------------------------------------
+# Liveness: an abandoned PR's red run is not evidence about main
+# --------------------------------------------------------------------------
+
+
+def test_closed_unmerged_pr_failure_does_not_sink_the_pull_request_channel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failure on a PR closed without merging is dropped; a green one is kept."""
+
+    module = _load_script_module()
+    monkeypatch.setattr(
+        module, "_closed_unmerged_pr_heads", lambda **_: ({OTHER_SHA}, "")
+    )
+
+    red = _run(
+        event="pull_request",
+        branch="feat/abandoned",
+        sha=OTHER_SHA,
+        conclusion="failure",
+        run_id=404,
+    )
+    green = _run(
+        event="pull_request",
+        branch="feat/abandoned",
+        sha=OTHER_SHA,
+        conclusion="success",
+        run_id=405,
+    )
+
+    kept = module._pull_request_runs_for_main(repo="owner/name", runs=[red, green])
+
+    assert [item["id"] for item in kept] == [405]
+
