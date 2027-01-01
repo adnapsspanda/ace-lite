@@ -68,6 +68,7 @@ from __future__ import annotations
 # ruff: noqa: RUF001 (fixed conclusion lines carry full-width characters)
 import argparse
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -372,24 +373,36 @@ def _with_skips(detail: str, skipped: list[str]) -> str:
     return f"{detail}；{'；'.join(skipped)}"
 
 
-def write_github_summary(path: Path, *, result: TreeResult) -> None:
-    """Mirror the verdict and any skipped-candidate notes into `$GITHUB_STEP_SUMMARY`.
+def _skipped_notes(detail: str) -> list[str]:
+    """Extract the `skipped PR #...` notes appended to a verdict detail."""
 
-    The step summary is an audit trail, not a second verdict: it carries the
-    same conclusion line, evidence and detail as stdout, so notes about
-    candidates that were *not compared* stay visible in the GitHub UI.
+    return [part.strip() for part in detail.split("；") if "skipped PR #" in part]
+
+
+def write_github_summary(path: Path, *, result: TreeResult) -> None:
+    """Append skipped-candidate notes to `$GITHUB_STEP_SUMMARY` when any exist.
+
+    The step summary is an audit trail, not a second verdict: it carries only
+    the skipped count and each reason (and never changes the verdict's exit
+    code). Normal paths with no skipped candidates write nothing, and a
+    non-writable path is ignored so a healthy verdict cannot be turned red.
     """
 
-    lines = [GITHUB_SUMMARY_HEADER, "", result.conclusion_line()]
-    if result.evidence:
-        lines.append(f"CI gate evidence: {result.evidence}")
-    if result.ancestor_note:
-        lines.append(f"CI gate detail: {result.ancestor_note}")
-    if result.detail:
-        lines.append(f"CI gate detail: {result.detail}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
+    skipped = _skipped_notes(result.detail)
+    if not skipped:
+        return
+    lines = [
+        GITHUB_SUMMARY_HEADER,
+        "",
+        f"CI gate skipped candidates: {len(skipped)}",
+        *(f"- {note}" for note in skipped),
+    ]
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+    except OSError:
+        return
 
 
 def _is_ancestor(*, root: Path | None, ancestor: str, descendant: str) -> bool:
@@ -908,10 +921,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--github-summary",
         default=None,
-        help="Append the verdict and skipped-candidate notes here (pass $GITHUB_STEP_SUMMARY).",
+        help="Append skipped-candidate notes here (pass $GITHUB_STEP_SUMMARY).",
     )
     args = parser.parse_args(argv)
     mode = str(args.mode)
+    summary_path = (
+        Path(str(args.github_summary)).expanduser().resolve()
+        if args.github_summary
+        else Path(os.environ["GITHUB_STEP_SUMMARY"]).expanduser().resolve()
+        if os.environ.get("GITHUB_STEP_SUMMARY")
+        else None
+    )
 
     root = Path(str(args.root)).expanduser().resolve()
     result = check_main_tree(root=root, repo=args.repo, main_ref=str(args.main_ref))
@@ -943,8 +963,8 @@ def main(argv: list[str] | None = None) -> int:
         with outputs.open("a", encoding="utf-8") as handle:
             handle.write(f"phase={result.phase or 'none'}\n")
             handle.write(f"status={result.status}\n")
-    if args.github_summary:
-        write_github_summary(Path(str(args.github_summary)), result=result)
+    if summary_path is not None:
+        write_github_summary(summary_path, result=result)
     if args.json_output:
         payload = result.to_payload()
         payload["exit_code"] = (

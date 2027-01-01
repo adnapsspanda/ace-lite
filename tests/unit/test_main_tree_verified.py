@@ -789,6 +789,7 @@ def test_all_candidates_unreadable_is_unknown_evidence(
     assert result.status == module.STATUS_UNREADABLE
     assert "CI gate: UNKNOWN-EVIDENCE" in line
     assert "no readable squash candidate" in result.detail
+    assert "skipped PR #6: base ddddddd unreadable (not in clone)" in result.detail
     assert "UNVERIFIED-MAIN" not in line
 
 
@@ -878,6 +879,94 @@ def test_main_writes_skipped_notes_to_github_step_summary(
     )
     assert code == 0
     text = summary.read_text(encoding="utf-8")
-    assert "CI main tree verified" in text
-    assert "CI gate: OK" in text
-    assert "skipped PR #2" in text
+    assert "CI gate skipped candidates: 1" in text
+    assert "skipped PR #2: head 7777777 unreadable (not in clone)" in text
+    assert "skipped PR #6" not in text
+    assert "CI gate: OK" not in text
+
+
+def test_github_step_summary_env_var_writes_skipped_notes_without_side_effects(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`$GITHUB_STEP_SUMMARY` is honored when set; unset gives the same exit code."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: BASE_SHA)
+    monkeypatch.setattr(module, "_object_present", lambda *, root, sha: sha != "7" * 40)
+    monkeypatch.setattr(module, "_diff_patch_id", lambda **_: (PATCH_ID, ""))
+    notes = "no readable squash candidate: skipped PR #2: head 7777777 unreadable (not in clone)"
+    monkeypatch.setattr(
+        module,
+        "check_main_tree",
+        lambda **_: module.TreeResult(
+            ok=False,
+            status=module.STATUS_UNREADABLE,
+            main_sha=MAIN_SHA,
+            main_tree=MAIN_TREE,
+            detail=notes,
+        ),
+    )
+
+    summary = tmp_path / "step_summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    code_with_env = module.main(["--root", str(tmp_path), "--repo", "owner/name"])
+    text = summary.read_text(encoding="utf-8")
+    assert code_with_env == 3
+    assert "CI gate skipped candidates: 1" in text
+    assert "skipped PR #2: head 7777777 unreadable (not in clone)" in text
+
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    code_without_env = module.main(["--root", str(tmp_path), "--repo", "owner/name"])
+    assert code_without_env == code_with_env
+
+
+def test_github_step_summary_normal_path_and_write_failure_are_safe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """No skipped notes writes nothing; an unwritable summary cannot turn OK red."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(
+        module,
+        "check_main_tree",
+        lambda **_: module.TreeResult(
+            ok=True,
+            status=module.STATUS_OK,
+            main_sha=MAIN_SHA,
+            verified_sha=MAIN_SHA,
+            main_tree=MAIN_TREE,
+            detail="",
+        ),
+    )
+
+    clean = tmp_path / "clean.md"
+    assert (
+        module.main(
+            ["--root", str(tmp_path), "--repo", "owner/name", "--github-summary", str(clean)]
+        )
+        == 0
+    )
+    assert not clean.exists()
+
+    monkeypatch.setattr(
+        module,
+        "check_main_tree",
+        lambda **_: module.TreeResult(
+            ok=True,
+            status=module.STATUS_OK,
+            main_sha=MAIN_SHA,
+            verified_sha=MAIN_SHA,
+            main_tree=MAIN_TREE,
+            detail="skipped PR #2: head 7777777 unreadable (not in clone)",
+        ),
+    )
+    blocked = tmp_path / "dir_not_file"
+    blocked.mkdir()
+    assert (
+        module.main(
+            ["--root", str(tmp_path), "--repo", "owner/name", "--github-summary", str(blocked)]
+        )
+        == 0
+    )
