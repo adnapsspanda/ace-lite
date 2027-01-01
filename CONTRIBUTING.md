@@ -39,6 +39,30 @@ python scripts/run_release_freeze_regression.py --matrix-config benchmark/matrix
 - Use type hints on public functions.
 - Prefer deterministic logic in pipeline stages.
 
+### Line endings
+
+- Text files use LF (`.gitattributes`: `* text=auto eol=lf`); binaries are
+  declared with `binary`.
+- The three hash-pinned files (`src/ace_lite/plan_quick.py`,
+  `src/ace_lite/parsers/treesitter_engine.py`, `pyproject.toml`) are CRLF and
+  marked `-text`. Do not renormalize them; see
+  `artifacts/p1_recall_plan/freeze_4e80ac2/FREEZE.md` (行尾冻结与豁免).
+- Run `python scripts/check_line_endings.py --root .` before opening a PR. It
+  is also part of the `quality` CI job and `scripts/run_quality_gate.py`.
+
+### Blame and the renormalize commit
+
+The repository-wide line-ending renormalize rewrote 89 files without changing
+any content. To keep `git blame` useful, configure Git to ignore that commit:
+
+```bash
+git config blame.ignoreRevsFile .git-blame-ignore-revs
+```
+
+`.git-blame-ignore-revs` lists the renormalize commit SHA (one per line, with
+a comment header); `git blame` will then attribute unchanged lines to the
+pre-renormalize commits.
+
 ## Commit messages
 
 Use imperative style with optional scope, for example:

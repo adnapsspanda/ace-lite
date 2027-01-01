@@ -218,6 +218,11 @@ jobs:
         if: vars.ACE_LITE_MIRROR_REPO != ''
         run: python scripts/check_workflow_consistency.py --source . --mirror "${{ vars.ACE_LITE_MIRROR_REPO }}"
 
+      # Line ending policy (A mixed / B non-exempt CRLF / C exempt sha256 lock /
+      # D freeze_*/** treated as normal paths). Always on, no skip switch.
+      - name: Line ending policy
+        run: python scripts/check_line_endings.py --root .
+
       - name: Run unified quality gate
         run: |
           python scripts/run_quality_gate.py \

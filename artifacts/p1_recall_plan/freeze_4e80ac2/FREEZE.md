@@ -201,3 +201,26 @@ Same machine, fresh processes (details and per-case table in `B_REPORT.md`):
 
 The hot-query regression is an open acceptance item, not a pass. See the
 performance section of `B_REPORT.md`.
+
+## 行尾冻结与豁免
+
+以下 3 个文件的行尾（CRLF）是被 `MANIFEST.sha256` 的 sha256 现值钉死的输入，
+不是风格选择：
+
+- `src/ace_lite/plan_quick.py`
+- `src/ace_lite/parsers/treesitter_engine.py`
+- `pyproject.toml`
+
+它们不得被任何 renormalize / 行尾统一提交改写。若要改变其行尾，必须重建
+MANIFEST **并出新的冻结提交**（旧冻结仍以 tag `freeze/p1-recall-4e80ac2` 指向
+`4e80ac2` 为准）。它们在 `.gitattributes` 中标为 `-text`，仓库的
+`scripts/check_line_endings.py`（CI `quality` job 与 `scripts/run_quality_gate.py`
+的 `line_endings` 步骤）有专门断言 C 防止被 renormalize；行尾策略与检查说明
+见 `.github/workflows/ci.yml` 的 `Line ending policy` 步骤与 PR 描述中的 PLAN §3.C。
+
+**基线漂移说明（aadf719）**：冻结提交 `4e80ac2` 之后的功能提交合法改写了
+`pyproject.toml`（mypy 版本锁定与 typecheck 配置），因此 `4e80ac2` 的 MANIFEST
+现值 `7774b82e77691e1cfa9d728a7c77ce70dc0459b30ceeb9bffcfd8dc880501d6b` 不再
+覆盖当前 `pyproject.toml`；本基线以现行 CRLF 哈希
+`3f04f0acd8a124591d759292ac374dfcc3346d3ec2483969c33f3be4020b3d22` 为锚，MANIFEST
+本身不改。另两个豁免文件仍直接取 MANIFEST 现值。
