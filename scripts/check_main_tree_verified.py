@@ -92,7 +92,12 @@ CONCLUSION_NOT_VERIFIED = (
 CONCLUSION_NO_DECISION = "CI carrier: no decision — {path} is missing (report step exits 3)"
 
 MAIN_REF = "origin/main"
+MAIN_BRANCH = "main"
 PER_PAGE = 100
+# Marks a *non-fatal* truncation note from `_merged_pr_map`, so the caller can
+# tell "the API failed" (unreadable evidence) from "the window may be too small"
+# (a warning that must not turn a readable listing into exit 3).
+MERGED_WINDOW_TRUNCATED = "merged PR listing truncated"
 
 STATUS_OK = "ok"
 STATUS_STALE = "stale"
@@ -247,10 +252,18 @@ def _merged_pr_map(*, repo: str) -> tuple[dict[str, int], str]:
     A merge-commit merge leaves the PR's `merge_commit_sha` on main's first
     parent, so this is proof by identity. Reading it per run would cost one API
     call per PR; one listing answers the same question for the whole window.
+
+    The listing is pinned to `base=main`: a merge into any other branch can
+    never leave its merge_commit_sha on main's tip, so counting it would only
+    spend window budget on PRs that cannot match. `per_page` is not infinite,
+    and a full page means the window may have cut off an older merge — that is
+    reported (``MERGED_WINDOW_TRUNCATED``) instead of being mistaken for "no
+    merge matches", which would read as a bare unverified tip.
     """
 
     ok, payload, detail = _gh_json(
-        f"repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page={PER_PAGE}"
+        f"repos/{repo}/pulls?state=closed&base={MAIN_BRANCH}&sort=updated"
+        f"&direction=desc&per_page={PER_PAGE}"
     )
     if not ok or not isinstance(payload, list):
         return {}, detail or "gh api returned a non-list payload"
@@ -262,6 +275,15 @@ def _merged_pr_map(*, repo: str) -> tuple[dict[str, int], str]:
         number = item.get("number")
         if sha and isinstance(number, int):
             mapping[sha] = number
+    if len(payload) >= PER_PAGE:
+        # A full page: the most recently updated PER_PAGE closed PRs filled the
+        # window, so an older merge_commit_sha may fall outside it. Say so; the
+        # caller treats this as a warning, never as unreadable evidence.
+        return mapping, (
+            f"{MERGED_WINDOW_TRUNCATED}: the listing returned a full page "
+            f"(per_page={PER_PAGE}); an older merge_commit_sha of base=main may "
+            "fall outside the window"
+        )
     return mapping, ""
 
 
@@ -276,6 +298,17 @@ def _diff_patch_id(*, root: Path | None, base: str, head: str) -> tuple[str, str
 
     patch_id, detail = _carrier_module()._diff_patch_id(root=root, base=base, head=head)
     return str(patch_id or ""), str(detail or "")
+
+
+def _is_ancestor(*, root: Path | None, ancestor: str, descendant: str) -> bool:
+    """True when `ancestor` is reachable from `descendant` (fail-closed: unknown → False)."""
+
+    if root is None or not ancestor or not descendant:
+        return False
+    code, _stdout, _stderr = _exec(
+        ["git", "-C", str(root), "merge-base", "--is-ancestor", ancestor, descendant]
+    )
+    return code == 0
 
 
 def _ancestor_diagnostic(*, root: Path | None, verified_sha: str, main_ref: str) -> str:
@@ -546,6 +579,9 @@ def check_main_tree(
     # Evidence that could not be read is never silence: it is recorded here and
     # turned into UNKNOWN (exit 3) *after* the remaining shapes had their say.
     unknown: list[str] = []
+    # Non-fatal coverage warning from `_merged_pr_map` (a full page); surfaced in
+    # the detail so a reader knows the window may have cut off an older merge.
+    truncation_note = ""
 
     # ---- shape (b): squash — same parent commit, same patch ---------------
     main_parent = _first_parent(root=root, sha=main_sha) if root is not None else ""
@@ -555,7 +591,18 @@ def check_main_tree(
         for item in verified:
             base = str(item.get("base") or "")
             head = str(item.get("sha") or "")
-            if not base or not head or base != main_parent:
+            if not base or not head:
+                continue
+            # main can move between the PR's green run and the squash landing on
+            # top of it. Requiring `base == main_parent` would then fall through
+            # to UNVERIFIED-MAIN (exit 6) even though the squash is provably the
+            # same patch. Accept the PR's base as *an ancestor* of main's parent
+            # and prove equivalence below with patch-ids; when that ancestry
+            # cannot be established nothing is accepted (fail-closed).
+            main_moved = base != main_parent
+            if main_moved and not _is_ancestor(
+                root=root, ancestor=base, descendant=main_parent
+            ):
                 continue
             main_patch, main_detail = _diff_patch_id(
                 root=root, base=main_parent, head=main_sha
@@ -586,6 +633,7 @@ def check_main_tree(
                         f"条件 (b) squash：main tip {main_sha[:7]} 的父提交 "
                         f"{main_parent[:7]} == PR #{item.get('pr')} base {base[:7]}；"
                         f"patch-id {main_patch} == {pr_patch}"
+                        + ("；main 在 PR base 之后前进（base 为 main 父提交的祖先）" if main_moved else "")
                     ),
                     repo=resolved_repo,
                 )
@@ -593,25 +641,48 @@ def check_main_tree(
     # ---- shape (c): the merge commit itself ------------------------------
     if merged_prs is None:
         merged_prs, merged_detail = _merged_pr_map(repo=resolved_repo)
-        if merged_detail:
+        if merged_detail.startswith(MERGED_WINDOW_TRUNCATED):
+            # A full page is a warning about coverage, not unreadable evidence:
+            # the mapping below is still valid for what it did return. Record it
+            # so a reader can see the window may have cut off an older merge.
+            truncation_note = merged_detail
+        elif merged_detail:
             unknown.append(f"cannot list merged PRs: {merged_detail}")
     if merged_prs and main_sha in merged_prs:
-        return TreeResult(
-            ok=True,
-            status=STATUS_OK,
-            main_sha=main_sha,
-            main_tree=main_tree,
-            verified_sha=main_sha,
-            verified_tree=main_tree,
-            verified_pr=int(merged_prs[main_sha]),
-            verified_runs=len(verified),
-            detail="main tip is the merge_commit_sha of a merged PR",
-            evidence=(
-                f"条件 (c) merge-commit：PR #{merged_prs[main_sha]} 的 "
-                f"merge_commit_sha {main_sha} == main tip"
-            ),
-            repo=resolved_repo,
-        )
+        merged_pr = int(merged_prs[main_sha])
+        # A merge_commit_sha on main's tip only proves *a PR landed there*; it
+        # does not prove that PR's CI was green. Shape (c) therefore only counts
+        # when that same PR also owns a successful pull_request run, so the
+        # claim stays "verified by a green PR run" rather than "was merged".
+        verified_prs = {
+            int(item["pr"])
+            for item in verified
+            if isinstance(item.get("pr"), int)
+        }
+        if merged_pr in verified_prs:
+            return TreeResult(
+                ok=True,
+                status=STATUS_OK,
+                main_sha=main_sha,
+                main_tree=main_tree,
+                verified_sha=main_sha,
+                verified_tree=main_tree,
+                verified_pr=merged_pr,
+                verified_runs=len(verified),
+                detail=(
+                    "main tip is the merge_commit_sha of a merged PR "
+                    "that also carries a green pull_request run"
+                ),
+                evidence=(
+                    f"条件 (c) merge-commit：PR #{merged_pr} 的 "
+                    f"merge_commit_sha {main_sha} == main tip，且该 PR 有成功的 "
+                    f"pull_request run"
+                ),
+                repo=resolved_repo,
+            )
+        # The merged PR owns no green run: the merge alone is not verification.
+        # Fall through to the stale/unverified verdicts below so the result stays
+        # non-zero without pretending the evidence was unreadable.
 
     if unknown:
         return TreeResult(
@@ -649,6 +720,14 @@ def check_main_tree(
             ),
             repo=resolved_repo,
         )
+    detail = (
+        f"main tip {main_sha[:7]} 不满足三种落地形态（同提交/同树、squash patch-id 等价、"
+        f"merge_commit_sha 相同）；已比对 {len(all_pr_heads)} 个 PR run head 与 "
+        f"{len(verified)} 条绿色 run"
+    )
+    if truncation_note:
+        # Surface the coverage warning on the verdict a reader actually sees.
+        detail = f"{detail}；{truncation_note}"
     return TreeResult(
         ok=False,
         status=STATUS_UNVERIFIED_MAIN,
@@ -660,11 +739,7 @@ def check_main_tree(
         verified_pr=(newest or {}).get("pr"),
         verified_runs=len(verified),
         ancestor_note=diagnostic,
-        detail=(
-            f"main tip {main_sha[:7]} 不满足三种落地形态（同提交/同树、squash patch-id 等价、"
-            f"merge_commit_sha 相同）；已比对 {len(all_pr_heads)} 个 PR run head 与 "
-            f"{len(verified)} 条绿色 run"
-        ),
+        detail=detail,
         repo=resolved_repo,
     )
 

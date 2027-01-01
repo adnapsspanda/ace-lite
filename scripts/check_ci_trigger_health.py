@@ -1297,16 +1297,32 @@ def _pull_request_runs_for_main(
       are dropped; every green record and every in-flight run stays visible.
     """
 
-    closed_unmerged, _detail = _closed_unmerged_pr_heads(repo=repo)
+    closed_unmerged, detail = _closed_unmerged_pr_heads(repo=repo)
     kept: list[dict[str, Any]] = []
     for run in runs:
         base = _pr_base_ref(run)
         if base and base != MAIN_BRANCH:
             continue
         head = str(run.get("head_sha") or "").strip()
-        if head and head in closed_unmerged and str(run.get("conclusion") or "") != "success":
+        conclusion = str(run.get("conclusion") or "").strip()
+        # Only a *finished and failed* run is counter-evidence about nothing.
+        # An in-flight run (no conclusion yet) must stay visible so the channel
+        # can still report it as pending — the same promise the docstring makes.
+        if (
+            head
+            and head in closed_unmerged
+            and conclusion
+            and conclusion != "success"
+        ):
             continue
         kept.append(run)
+    if detail:
+        # Conservative direction: when the counter-evidence set could not be
+        # read, nothing is filtered, but the degradation must not be silent.
+        degraded = f"closed-unmerged PR filter degraded: {detail}"
+        for run in kept:
+            marker = str(run.get("_filter_note") or "")
+            run["_filter_note"] = f"{marker}; {degraded}" if marker else degraded
     return kept
 
 
@@ -1335,6 +1351,21 @@ def _pull_request_channel(
     # PR became "the newest pull_request run" and read as FAILED while condition
     # ② (anchored on the last merged PR) read OK.
     runs = _pull_request_runs_for_main(repo=repo, runs=runs)
+    # The counter-evidence lookup can fail; when it does nothing is filtered
+    # (the conservative direction), but the degradation must stay visible in the
+    # diagnostic instead of silently reading as "no closed-unmerged PRs".
+    filter_notes = sorted(
+        {str(item.get("_filter_note") or "").strip() for item in runs} - {""}
+    )
+    filter_note = "；".join(filter_notes)
+
+    def _annotated(result: ChannelResult) -> ChannelResult:
+        if filter_note:
+            result.detail = (
+                f"{result.detail}；{filter_note}" if result.detail else filter_note
+            )
+        return result
+
     # One exclusion rule, used by both seasons: bootstrap prints the result,
     # steady judges with it. Never two copies of "which run is me".
     current_head = _current_head_sha(runs)
@@ -1350,40 +1381,46 @@ def _pull_request_channel(
     pending = _pending_runs_for_current_head(runs)
     if not visible:
         if informational:
-            return ChannelResult(
-                event=CHANNEL_PULL_REQUEST,
-                status=STATUS_NONE,
-                count_7d=0,
-                detail=(
-                    f"{len(excluded_ids)} pull_request run(s) excluded as self-reference; "
-                    "no usable run left"
-                ),
+            return _annotated(
+                ChannelResult(
+                    event=CHANNEL_PULL_REQUEST,
+                    status=STATUS_NONE,
+                    count_7d=0,
+                    detail=(
+                        f"{len(excluded_ids)} pull_request run(s) excluded as self-reference; "
+                        "no usable run left"
+                    ),
+                )
             )
         if pending:
-            return _pending_result(pending, runs=runs)
+            return _annotated(_pending_result(pending, runs=runs))
         detail = (
             f"{len(runs)} pull_request run(s) in the last {int(window_days)}d, none usable"
             if runs
             else f"0 pull_request runs in the last {int(window_days)}d"
         )
-        return ChannelResult(
-            event=CHANNEL_PULL_REQUEST,
-            status=STATUS_DEAD,
-            count_7d=0 if not runs else len(runs),
-            detail=detail,
+        return _annotated(
+            ChannelResult(
+                event=CHANNEL_PULL_REQUEST,
+                status=STATUS_DEAD,
+                count_7d=0 if not runs else len(runs),
+                detail=detail,
+            )
         )
     completed = [item for item in visible if str(item.get("conclusion") or "").strip()]
     if not completed:
         if pending:
-            return _pending_result(pending, runs=runs)
-        return ChannelResult(
-            event=CHANNEL_PULL_REQUEST,
-            status=STATUS_DEAD if not informational else STATUS_NONE,
-            count_7d=len(visible),
-            detail=(
-                f"{len(visible)} pull_request run(s) in the last {int(window_days)}d, "
-                "none completed yet"
-            ),
+            return _annotated(_pending_result(pending, runs=runs))
+        return _annotated(
+            ChannelResult(
+                event=CHANNEL_PULL_REQUEST,
+                status=STATUS_DEAD if not informational else STATUS_NONE,
+                count_7d=len(visible),
+                detail=(
+                    f"{len(visible)} pull_request run(s) in the last {int(window_days)}d, "
+                    "none completed yet"
+                ),
+            )
         )
     newest = _newest_run(completed) or {}
     run_id = newest.get("id") if isinstance(newest.get("id"), int) else None
@@ -1411,27 +1448,36 @@ def _pull_request_channel(
         # The PR head moved and a run for the new head is already executing: that
         # is CI being alive, not a stale verdict. Judging it here would fail the
         # gate on the very run that asks the question.
-        return _pending_result(pending, runs=runs)
+        return _annotated(_pending_result(pending, runs=runs))
     if pr_head and head_sha and pr_head != head_sha:
-        return ChannelResult(
-            **base,
-            status=STATUS_STALE,
-            base_sha=pr_head,
-            detail=(
-                f"newest pull_request run {run_id} covered {head_sha[:7]} but the PR head is "
-                f"{pr_head[:7]}: push another commit to re-validate"
-            ),
+        return _annotated(
+            ChannelResult(
+                **base,
+                status=STATUS_STALE,
+                base_sha=pr_head,
+                detail=(
+                    f"newest pull_request run {run_id} covered {head_sha[:7]} but the PR head is "
+                    f"{pr_head[:7]}: push another commit to re-validate"
+                ),
+            )
         )
     if conclusion != "success":
-        return ChannelResult(
-            **base,
-            status=STATUS_FAILED,
-            detail=f"newest pull_request run {run_id} concluded {conclusion or 'unknown'}",
+        return _annotated(
+            ChannelResult(
+                **base,
+                status=STATUS_FAILED,
+                detail=f"newest pull_request run {run_id} concluded {conclusion or 'unknown'}",
+            )
         )
-    return ChannelResult(
-        **base,
-        status=STATUS_OK,
-        detail=f"newest completed pull_request run {run_id} ({run_at or 'unknown time'}) is green",
+    return _annotated(
+        ChannelResult(
+            **base,
+            status=STATUS_OK,
+            detail=(
+                f"newest completed pull_request run {run_id} "
+                f"({run_at or 'unknown time'}) is green"
+            ),
+        )
     )
 
 

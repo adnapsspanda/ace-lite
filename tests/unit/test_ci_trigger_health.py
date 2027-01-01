@@ -2254,3 +2254,118 @@ def test_closed_unmerged_pr_failure_does_not_sink_the_pull_request_channel(
 
     assert [item["id"] for item in kept] == [405]
 
+
+
+# --------------------------------------------------------------------------
+# In-flight runs stay visible; only finished failures on abandoned PRs go
+# --------------------------------------------------------------------------
+
+
+def test_in_flight_run_on_closed_unmerged_pr_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The docstring promises every in-flight run stays visible — keep it."""
+
+    module = _load_script_module()
+    monkeypatch.setattr(
+        module, "_closed_unmerged_pr_heads", lambda **_: ({OTHER_SHA}, "")
+    )
+
+    in_flight = _run(
+        event="pull_request",
+        branch="feat/abandoned",
+        sha=OTHER_SHA,
+        run_id=406,
+        status="in_progress",
+    )
+
+    kept = module._pull_request_runs_for_main(repo="owner/name", runs=[in_flight])
+
+    assert [item["id"] for item in kept] == [406]
+
+
+def test_finished_failed_run_on_closed_unmerged_pr_is_dropped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only a finished, failed run from an unmerged PR is counter-evidence."""
+
+    module = _load_script_module()
+    monkeypatch.setattr(
+        module, "_closed_unmerged_pr_heads", lambda **_: ({OTHER_SHA}, "")
+    )
+
+    red = _run(
+        event="pull_request",
+        branch="feat/abandoned",
+        sha=OTHER_SHA,
+        conclusion="failure",
+        run_id=407,
+    )
+    cancelled = _run(
+        event="pull_request",
+        branch="feat/abandoned",
+        sha=OTHER_SHA,
+        conclusion="cancelled",
+        run_id=408,
+    )
+
+    kept = module._pull_request_runs_for_main(repo="owner/name", runs=[red, cancelled])
+
+    assert kept == []
+
+
+def test_degraded_closed_unmerged_lookup_is_stamped_on_kept_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A failed lookup filters nothing, but the degradation must be visible."""
+
+    module = _load_script_module()
+    monkeypatch.setattr(
+        module, "_closed_unmerged_pr_heads", lambda **_: (set(), "gh api exited 1")
+    )
+
+    red = _run(
+        event="pull_request",
+        branch="feat/abandoned",
+        sha=OTHER_SHA,
+        conclusion="failure",
+        run_id=409,
+    )
+
+    kept = module._pull_request_runs_for_main(repo="owner/name", runs=[red])
+
+    assert [item["id"] for item in kept] == [409]
+    note = kept[0]["_filter_note"]
+    assert "closed-unmerged PR filter degraded" in note
+    assert "gh api exited 1" in note
+
+
+def test_pull_request_channel_surfaces_a_degraded_filter_in_its_detail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The degradation reaches the reader of the channel result, not just the run."""
+
+    module = _load_script_module()
+    monkeypatch.setattr(
+        module, "_closed_unmerged_pr_heads", lambda **_: (set(), "gh api exited 1")
+    )
+    monkeypatch.setattr(module, "_current_head_sha", lambda runs: "")
+    monkeypatch.setattr(module, "_github_run_id", lambda: None)
+
+    class _Carrier:
+        name = "gh"
+        carrier = module.CARRIER_GITHUB
+
+        def fetch_runs(self, *, repo, event, branch=None, per_page=module.PER_PAGE):  # type: ignore[no-untyped-def]
+            return True, _payload([_run(event=event, branch="feat/x", conclusion="success", run_id=410)]), ""
+
+        def resolve_base_sha(self, *, repo):  # type: ignore[no-untyped-def]
+            return MAIN_SHA, ""
+
+    result = module._pull_request_channel(
+        carrier=_Carrier(), repo="owner/name", window_days=7, now=None
+    )
+
+    assert result.status == module.STATUS_OK
+    assert "closed-unmerged PR filter degraded" in result.detail
+    assert "gh api exited 1" in result.detail

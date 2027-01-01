@@ -425,6 +425,123 @@ def test_merge_commit_sha_equal_to_main_tip_is_ok_with_pr_number(
     assert MAIN_SHA in result.evidence
 
 
+def test_merge_commit_sha_on_main_tip_without_a_green_pr_run_is_not_ok(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(c) alone is not enough: a merged PR whose CI never ran green must fail.
+
+    `merge_commit_sha == main tip` only proves the PR landed there. If that PR
+    owns no successful pull_request run, the tip was never verified by a green
+    run, so shape (c) must not report OK.
+    """
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+
+    result = _check(
+        module,
+        runs=[_run(sha=PR_HEAD_SHA, conclusion="failure")],
+        verified=[],
+        merged_prs={MAIN_SHA: 6},
+    )
+
+    assert result.ok is False
+    assert result.exit_code != 0
+    assert result.status == module.STATUS_UNVERIFIED_MAIN
+    assert "条件 (c) merge-commit" not in result.evidence
+
+
+def test_merge_commit_sha_for_a_different_pr_than_the_green_run_is_not_ok(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The green run must belong to the *merged* PR, not merely exist."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+
+    result = _check(
+        module,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        # PR 6 is the merge_commit_sha owner; the only green run is PR 7.
+        verified=[{"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 7, "pr": 7}],
+        merged_prs={MAIN_SHA: 6},
+    )
+
+    assert result.ok is False
+    assert result.exit_code != 0
+    assert result.status == module.STATUS_UNVERIFIED_MAIN
+
+
+def test_squash_is_ok_after_main_moved_past_the_pr_base(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """(b) main advanced after the PR's base: still OK when patch-ids agree."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: MAIN_SHA)
+    monkeypatch.setattr(
+        module,
+        "_is_ancestor",
+        lambda *, root, ancestor, descendant: ancestor == BASE_SHA
+        and descendant == MAIN_SHA,
+    )
+    monkeypatch.setattr(module, "_diff_patch_id", lambda **_: (PATCH_ID, ""))
+
+    result = _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        verified=[
+            {
+                "sha": PR_HEAD_SHA,
+                "tree": OLD_TREE,
+                "run_id": 5,
+                "pr": 6,
+                "base": BASE_SHA,
+            }
+        ],
+    )
+
+    assert result.status == "ok"
+    assert result.exit_code == 0
+    assert result.verified_pr == 6
+    assert "条件 (b) squash" in result.evidence
+    assert "main 在 PR base 之后前进" in result.evidence
+
+
+def test_squash_without_provable_ancestry_is_nonzero(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """(b) when the PR base cannot be shown to be an ancestor: fail closed."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: MAIN_SHA)
+    monkeypatch.setattr(module, "_is_ancestor", lambda **_: False)
+    monkeypatch.setattr(module, "_diff_patch_id", lambda **_: (PATCH_ID, ""))
+
+    result = _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        verified=[
+            {
+                "sha": PR_HEAD_SHA,
+                "tree": OLD_TREE,
+                "run_id": 5,
+                "pr": 6,
+                "base": BASE_SHA,
+            }
+        ],
+        merged_prs={},
+    )
+
+    assert result.ok is False
+    assert result.exit_code != 0
+    assert result.status == module.STATUS_UNVERIFIED_MAIN
+
+
 def test_no_shape_matches_is_nonzero_and_says_all_three_were_tried(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -488,3 +605,79 @@ def test_unreadable_patch_id_is_unknown_evidence_not_a_bare_unverified_main(
     assert "git patch-id produced no id" in line
     assert "UNVERIFIED-MAIN" not in line
 
+
+
+# --------------------------------------------------------------------------
+# The merged-PR window: pinned to base=main, and honest about truncation
+# --------------------------------------------------------------------------
+
+
+def test_merged_pr_map_queries_base_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A merge into any other branch can never leave its sha on main's tip."""
+
+    module = _load()
+    seen: list[str] = []
+
+    def fake_gh_json(endpoint: str) -> tuple[bool, Any, str]:
+        seen.append(endpoint)
+        return True, [], ""
+
+    monkeypatch.setattr(module, "_gh_json", fake_gh_json)
+
+    mapping, detail = module._merged_pr_map(repo="owner/name")
+
+    assert mapping == {}
+    assert detail == ""
+    assert len(seen) == 1
+    assert "base=main" in seen[0]
+    assert "state=closed" in seen[0]
+
+
+def test_merged_pr_map_flags_a_full_page_as_a_coverage_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A full page may have cut off an older merge: say so instead of silence."""
+
+    module = _load()
+    rows = [
+        {"number": 100 + index, "merged_at": "2026-12-31T00:00:00Z",
+         "merge_commit_sha": f"{index:040d}"}
+        for index in range(module.PER_PAGE)
+    ]
+    monkeypatch.setattr(module, "_gh_json", lambda endpoint: (True, rows, ""))
+
+    mapping, detail = module._merged_pr_map(repo="owner/name")
+
+    assert len(mapping) == module.PER_PAGE
+    assert detail.startswith(module.MERGED_WINDOW_TRUNCATED)
+    assert "base=main" in detail
+
+
+def test_truncated_merged_pr_window_is_reported_on_the_unverified_verdict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The coverage warning reaches the verdict line, not just a local variable."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    rows = [
+        {"number": 100 + index, "merged_at": "2026-12-31T00:00:00Z",
+         "merge_commit_sha": f"{index:040d}"}
+        for index in range(module.PER_PAGE)
+    ]
+    monkeypatch.setattr(module, "_gh_json", lambda endpoint: (True, rows, ""))
+
+    result = _check(
+        module,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        verified=[{"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 4, "pr": 6}],
+        merged_prs=None,
+    )
+
+    assert result.ok is False
+    assert result.exit_code != 0
+    assert result.status == module.STATUS_UNVERIFIED_MAIN
+    # The marker is a warning, not unreadable evidence: exit 6, never exit 3.
+    assert result.status != module.STATUS_UNREADABLE
+    assert module.MERGED_WINDOW_TRUNCATED in result.detail
+    assert module.MERGED_WINDOW_TRUNCATED in json.dumps(result.to_payload())
