@@ -7,15 +7,25 @@ head of a successful PR run, or does it carry the same tree as one?" The two
 answers are independent on purpose — a live PR channel says nothing about
 whether main's current tip went through it.
 
-Judgement (only these two count as OK):
+Judgement — the three shapes a verified PR can reach main in; any one is OK:
 
-    (a) origin/main == <verified head sha>          # same commit
-    (b) origin/main^{tree} == <verified_sha>^{tree} # same content (squash)
+    (a) origin/main == <verified head sha>            # the very same commit
+        origin/main^{tree} == <verified head tree>    # ... or the same content
+    (b) squash: origin/main^ == <PR base sha> and
+        patch-id(origin/main^...origin/main) == patch-id(<PR base>...<PR head>)
+    (c) merge commit: <PR merge_commit_sha> == origin/main
+
+Every OK carries an evidence line naming the PR and the tree / patch-id /
+merge_commit_sha that proved it, so a reader can re-run the check by hand.
 
 `git merge-base --is-ancestor` is *not* used as a pass criterion: it only proves
 that some verification happened somewhere in main's history, not that main's tip
 was verified. It is printed as a diagnostic only, so a main that moved past a
 verified commit cannot masquerade as OK.
+
+Finding no evidence is not the same as "no verification exists": when a PR's
+base sha or a patch-id cannot be read, the answer is UNKNOWN (exit 3) with the
+reason spelled out — never a bare UNVERIFIED-MAIN, and never OK.
 
 Three conclusions, never merged:
 
@@ -88,11 +98,13 @@ STATUS_OK = "ok"
 STATUS_STALE = "stale"
 STATUS_UNVERIFIED_MAIN = "unverified_main"
 STATUS_UNKNOWN = "unknown"
+STATUS_UNREADABLE = "unreadable_evidence"
 
 CONCLUSION_OK = "CI gate: OK — main tip {main} 与已验证 {verified} 同树/同提交"
 CONCLUSION_STALE = "CI gate: STALE — main tip {main} tree {tree} 与所有已验证 tree 都不同"
 CONCLUSION_UNVERIFIED = "CI gate: UNVERIFIED-MAIN — main tip {main} 从未出现在任何 PR run 的 head 里"
 CONCLUSION_UNKNOWN = "CI gate: UNKNOWN — 无法读取 GitHub API（{detail}）"
+CONCLUSION_UNREADABLE = "CI gate: UNKNOWN-EVIDENCE — 证据不可读，不可判为 OK（{detail}）"
 
 
 def _exec(command: list[str], *, timeout: float = 30.0) -> tuple[int, str, str]:
@@ -212,6 +224,60 @@ def commit_tree(*, root: Path | None, repo: str, sha: str) -> str:
     return tree
 
 
+def _pr_base_sha(run: dict[str, Any]) -> str:
+    """The base commit the pull_request run was opened against, from the run payload.
+
+    GitHub puts `pull_requests[0].base.sha` on a pull_request run, which is the
+    one fact a squash merge needs: main's parent must be that very commit.
+    """
+
+    pulls = run.get("pull_requests")
+    if isinstance(pulls, list) and pulls and isinstance(pulls[0], dict):
+        base = pulls[0].get("base")
+        if isinstance(base, dict):
+            sha = str(base.get("sha") or "").strip()
+            if sha:
+                return sha
+    return ""
+
+
+def _merged_pr_map(*, repo: str) -> tuple[dict[str, int], str]:
+    """{merge_commit_sha: pr_number} for recently merged PRs — one API call.
+
+    A merge-commit merge leaves the PR's `merge_commit_sha` on main's first
+    parent, so this is proof by identity. Reading it per run would cost one API
+    call per PR; one listing answers the same question for the whole window.
+    """
+
+    ok, payload, detail = _gh_json(
+        f"repos/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page={PER_PAGE}"
+    )
+    if not ok or not isinstance(payload, list):
+        return {}, detail or "gh api returned a non-list payload"
+    mapping: dict[str, int] = {}
+    for item in payload:
+        if not isinstance(item, dict) or not item.get("merged_at"):
+            continue
+        sha = str(item.get("merge_commit_sha") or "").strip()
+        number = item.get("number")
+        if sha and isinstance(number, int):
+            mapping[sha] = number
+    return mapping, ""
+
+
+def _first_parent(*, root: Path | None, sha: str) -> str:
+    """`sha^`, or "" when unreadable. Delegates to the sibling script."""
+
+    return str(_carrier_module()._first_parent(root=root, sha=sha) or "")
+
+
+def _diff_patch_id(*, root: Path | None, base: str, head: str) -> tuple[str, str]:
+    """(patch_id, detail); an empty id always means "no evidence", never "equal"."""
+
+    patch_id, detail = _carrier_module()._diff_patch_id(root=root, base=base, head=head)
+    return str(patch_id or ""), str(detail or "")
+
+
 def _ancestor_diagnostic(*, root: Path | None, verified_sha: str, main_ref: str) -> str:
     if root is None or not verified_sha:
         return ""
@@ -238,6 +304,7 @@ class TreeResult:
     verified_runs: int = 0
     ancestor_note: str = ""
     detail: str = ""
+    evidence: str = ""
     repo: str = ""
     phase: str = ""
     bootstrap: bool = False
@@ -261,6 +328,8 @@ class TreeResult:
             return CONCLUSION_STALE.format(main=self.main_sha[:7], tree=(self.main_tree or "unknown")[:7])
         if self.status == STATUS_UNVERIFIED_MAIN:
             return CONCLUSION_UNVERIFIED.format(main=self.main_sha[:7])
+        if self.status == STATUS_UNREADABLE:
+            return CONCLUSION_UNREADABLE.format(detail=self.detail or "unreadable")
         return CONCLUSION_UNKNOWN.format(detail=self.detail or "unreadable")
 
     def to_payload(self) -> dict[str, Any]:
@@ -279,6 +348,7 @@ class TreeResult:
             "verified_runs": int(self.verified_runs),
             "ancestor_note": self.ancestor_note,
             "detail": self.detail,
+            "evidence": self.evidence,
             "conclusion": self.conclusion_line(),
             "phase": self.phase,
             "bootstrap": bool(self.bootstrap),
@@ -371,6 +441,7 @@ def check_main_tree(
     main_sha: str | None = None,
     main_tree: str | None = None,
     verified: list[dict[str, Any]] | None = None,
+    merged_prs: dict[str, int] | None = None,
 ) -> TreeResult:
     """Judge main's tip against successful PR runs.
 
@@ -422,6 +493,7 @@ def check_main_tree(
                     "tree": tree,
                     "run_id": run.get("id") if isinstance(run.get("id"), int) else None,
                     "pr": _run_pr_number(run),
+                    "base": _pr_base_sha(run),
                 }
             )
 
@@ -431,6 +503,7 @@ def check_main_tree(
         if str(run.get("head_sha") or "").strip()
     }
 
+    # ---- shape (a): the same commit, or the same tree ---------------------
     for item in verified:
         if item["sha"] and item["sha"] == main_sha:
             return TreeResult(
@@ -444,6 +517,10 @@ def check_main_tree(
                 verified_pr=item.get("pr"),
                 verified_runs=len(verified),
                 detail="main tip is exactly the verified PR head",
+                evidence=(
+                    f"条件 (a) 同提交：main tip {main_sha} == PR #{item.get('pr')} 的 head "
+                    f"{item['sha']}（tree {main_tree[:7]}）"
+                ),
                 repo=resolved_repo,
             )
     for item in verified:
@@ -459,8 +536,93 @@ def check_main_tree(
                 verified_pr=item.get("pr"),
                 verified_runs=len(verified),
                 detail="main tip carries the same tree as a verified PR head (squash)",
+                evidence=(
+                    f"条件 (a) 同树：main tree {main_tree} == PR #{item.get('pr')} 的 head "
+                    f"{str(item['sha'])[:7]} tree {item['tree']!s}"
+                ),
                 repo=resolved_repo,
             )
+
+    # Evidence that could not be read is never silence: it is recorded here and
+    # turned into UNKNOWN (exit 3) *after* the remaining shapes had their say.
+    unknown: list[str] = []
+
+    # ---- shape (b): squash — same parent commit, same patch ---------------
+    main_parent = _first_parent(root=root, sha=main_sha) if root is not None else ""
+    if root is not None and not main_parent:
+        unknown.append(f"cannot read the first parent of main tip {main_sha[:7]}")
+    if main_parent:
+        for item in verified:
+            base = str(item.get("base") or "")
+            head = str(item.get("sha") or "")
+            if not base or not head or base != main_parent:
+                continue
+            main_patch, main_detail = _diff_patch_id(
+                root=root, base=main_parent, head=main_sha
+            )
+            pr_patch, pr_detail = _diff_patch_id(root=root, base=base, head=head)
+            if not main_patch or not pr_patch:
+                unknown.append(
+                    f"patch-id unreadable for PR #{item.get('pr')}: "
+                    f"{main_detail or pr_detail}"
+                )
+                continue
+            if main_patch == pr_patch:
+                return TreeResult(
+                    ok=True,
+                    status=STATUS_OK,
+                    main_sha=main_sha,
+                    main_tree=main_tree,
+                    verified_sha=head,
+                    verified_tree=str(item.get("tree") or ""),
+                    verified_run_id=item.get("run_id"),
+                    verified_pr=item.get("pr"),
+                    verified_runs=len(verified),
+                    detail=(
+                        "main tip is the squash of a verified PR "
+                        "(same parent commit, same patch-id)"
+                    ),
+                    evidence=(
+                        f"条件 (b) squash：main tip {main_sha[:7]} 的父提交 "
+                        f"{main_parent[:7]} == PR #{item.get('pr')} base {base[:7]}；"
+                        f"patch-id {main_patch} == {pr_patch}"
+                    ),
+                    repo=resolved_repo,
+                )
+
+    # ---- shape (c): the merge commit itself ------------------------------
+    if merged_prs is None:
+        merged_prs, merged_detail = _merged_pr_map(repo=resolved_repo)
+        if merged_detail:
+            unknown.append(f"cannot list merged PRs: {merged_detail}")
+    if merged_prs and main_sha in merged_prs:
+        return TreeResult(
+            ok=True,
+            status=STATUS_OK,
+            main_sha=main_sha,
+            main_tree=main_tree,
+            verified_sha=main_sha,
+            verified_tree=main_tree,
+            verified_pr=int(merged_prs[main_sha]),
+            verified_runs=len(verified),
+            detail="main tip is the merge_commit_sha of a merged PR",
+            evidence=(
+                f"条件 (c) merge-commit：PR #{merged_prs[main_sha]} 的 "
+                f"merge_commit_sha {main_sha} == main tip"
+            ),
+            repo=resolved_repo,
+        )
+
+    if unknown:
+        return TreeResult(
+            ok=False,
+            status=STATUS_UNREADABLE,
+            main_sha=main_sha,
+            main_tree=main_tree,
+            verified_runs=len(verified),
+            detail="; ".join(unknown),
+            repo=resolved_repo,
+        )
 
     newest = verified[0] if verified else None
     diagnostic = ""
@@ -498,7 +660,11 @@ def check_main_tree(
         verified_pr=(newest or {}).get("pr"),
         verified_runs=len(verified),
         ancestor_note=diagnostic,
-        detail=f"main tip {main_sha[:7]} is not in any PR run head ({len(all_pr_heads)} heads seen)",
+        detail=(
+            f"main tip {main_sha[:7]} 不满足三种落地形态（同提交/同树、squash patch-id 等价、"
+            f"merge_commit_sha 相同）；已比对 {len(all_pr_heads)} 个 PR run head 与 "
+            f"{len(verified)} 条绿色 run"
+        ),
         repo=resolved_repo,
     )
 
@@ -550,6 +716,10 @@ def main(argv: list[str] | None = None) -> int:
         print(CONCLUSION_NOT_VERIFIED.format(status=STATUS_UNVERIFIED_MAIN))
     if mode == MODE_REPORT and not result.carrier_exists:
         print(CONCLUSION_NO_DECISION.format(path=result.carrier_path))
+    if result.evidence:
+        # Audit trail: PR number plus tree / patch-id / merge_commit_sha, so a
+        # reader can re-run the proof by hand instead of trusting the verdict.
+        print(f"CI gate evidence: {result.evidence}")
     if result.ancestor_note:
         print(f"CI gate detail: {result.ancestor_note}")
     if result.status != STATUS_OK and result.detail:

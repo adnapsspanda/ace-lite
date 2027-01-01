@@ -46,6 +46,9 @@ def _check(module: Any, **kwargs: Any) -> Any:
         "main_sha": MAIN_SHA,
         "main_tree": MAIN_TREE,
         "root": None,
+        # Injected so unit tests never reach the network. An empty map means
+        # "no merged PR's merge_commit_sha matches", not "could not ask".
+        "merged_prs": {},
     }
     base.update(kwargs)
     return module.check_main_tree(**base)
@@ -332,4 +335,156 @@ def test_steady_keeps_the_original_verdicts(
 
     assert module.main(["--root", str(tmp_path), "--mode", "report"]) == expected
     assert module.main(["--root", str(tmp_path), "--mode", "verdict"]) == expected
+
+
+# --------------------------------------------------------------------------
+# The three shapes a verified PR can reach main in: (a) same tree,
+# (b) squash with equal patch-ids, (c) merge_commit_sha == main tip
+# --------------------------------------------------------------------------
+
+BASE_SHA = "d" * 40
+PR_HEAD_SHA = "b" * 40
+PATCH_ID = "f" * 40
+
+
+def test_same_tree_as_a_pr_head_is_ok_with_pr_and_tree_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(a) main's tree equals a green PR head's tree, the shas differ."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+
+    result = _check(
+        module,
+        runs=[_run(sha=SQUASH_SHA)],
+        verified=[{"sha": SQUASH_SHA, "tree": MAIN_TREE, "run_id": 3, "pr": 4}],
+    )
+
+    assert result.status == "ok"
+    assert result.exit_code == 0
+    assert result.verified_pr == 4
+    assert "条件 (a) 同树" in result.evidence
+    assert "#4" in result.evidence
+    assert MAIN_TREE in result.evidence
+
+
+def test_squash_with_equal_patch_id_is_ok_and_prints_both_ids(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """(b) main's parent is the PR's base and the patches are identical."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: BASE_SHA)
+    monkeypatch.setattr(
+        module, "_diff_patch_id", lambda **_: (PATCH_ID, "")
+    )
+
+    result = _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        verified=[
+            {
+                "sha": PR_HEAD_SHA,
+                "tree": OLD_TREE,  # deliberately different: squash rewrote it
+                "run_id": 5,
+                "pr": 6,
+                "base": BASE_SHA,
+            }
+        ],
+    )
+
+    assert result.status == "ok"
+    assert result.exit_code == 0
+    assert result.verified_pr == 6
+    assert "条件 (b) squash" in result.evidence
+    assert f"patch-id {PATCH_ID} == {PATCH_ID}" in result.evidence
+
+
+def test_merge_commit_sha_equal_to_main_tip_is_ok_with_pr_number(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """(c) main's tip is the merge_commit_sha of a merged PR."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+
+    result = _check(
+        module,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        verified=[{"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 7, "pr": 6}],
+        merged_prs={MAIN_SHA: 6},
+    )
+
+    assert result.status == "ok"
+    assert result.exit_code == 0
+    assert result.verified_pr == 6
+    assert "条件 (c) merge-commit" in result.evidence
+    assert MAIN_SHA in result.evidence
+
+
+def test_no_shape_matches_is_nonzero_and_says_all_three_were_tried(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """None of (a)/(b)/(c) holds: fail closed, and the detail names the shapes."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: BASE_SHA)
+
+    def _unequal_patch_ids(*, root: Any, base: str, head: str) -> tuple[str, str]:
+        # Same parent, *different* patches: this is what makes shape (b) fail.
+        # Returning one constant id for both sides would be an equal patch-id
+        # and would legitimately pass as a squash — the very opposite of this case.
+        return ("f" * 40 if head == MAIN_SHA else "0" * 40), ""
+
+    monkeypatch.setattr(module, "_diff_patch_id", _unequal_patch_ids)
+
+    result = _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        verified=[
+            {"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 8, "pr": 6, "base": BASE_SHA}
+        ],
+        merged_prs={},
+    )
+
+    assert result.ok is False
+    assert result.exit_code != 0
+    assert result.status == "unverified_main"
+    assert "三种落地形态" in result.detail
+
+
+def test_unreadable_patch_id_is_unknown_evidence_not_a_bare_unverified_main(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A patch-id that cannot be read is missing evidence: exit 3, never OK."""
+
+    module = _load()
+    monkeypatch.setattr(module, "_ancestor_diagnostic", lambda **_: "")
+    monkeypatch.setattr(module, "_first_parent", lambda **_: BASE_SHA)
+    monkeypatch.setattr(
+        module, "_diff_patch_id", lambda **_: ("", "git patch-id produced no id")
+    )
+
+    result = _check(
+        module,
+        root=tmp_path,
+        runs=[_run(sha=PR_HEAD_SHA)],
+        verified=[
+            {"sha": PR_HEAD_SHA, "tree": OLD_TREE, "run_id": 9, "pr": 6, "base": BASE_SHA}
+        ],
+        merged_prs={},
+    )
+
+    line = result.conclusion_line()
+    assert result.ok is False
+    assert result.exit_code == 3
+    assert result.status == module.STATUS_UNREADABLE
+    assert "CI gate: UNKNOWN-EVIDENCE" in line
+    assert "git patch-id produced no id" in line
+    assert "UNVERIFIED-MAIN" not in line
 
