@@ -93,6 +93,25 @@ def _extract_failure_signatures(payload: dict[str, Any]) -> list[str]:
                     signatures.append(f"validation_rich_q3_gate:{metric}")
         else:
             signatures.append("validation_rich_q3_gate:gate_failed")
+    validation_rich_gate_raw = payload.get("validation_rich_gate")
+    validation_rich_gate = (
+        validation_rich_gate_raw if isinstance(validation_rich_gate_raw, dict) else {}
+    )
+    if bool(validation_rich_gate.get("enabled", False)) and not bool(
+        validation_rich_gate.get("passed", True)
+    ):
+        gate_failure_rows_raw = validation_rich_gate.get("failures")
+        gate_failure_rows = (
+            gate_failure_rows_raw if isinstance(gate_failure_rows_raw, list) else []
+        )
+        if not gate_failure_rows:
+            signatures.append("validation_rich_gate:gate_failed")
+        for item in gate_failure_rows:
+            row = item if isinstance(item, dict) else {"metric": str(item)}
+            signature_detail = str(row.get("reason") or "").strip() or str(
+                row.get("metric") or "unknown"
+            )
+            signatures.append(f"validation_rich_gate:{signature_detail}")
     return signatures
 
 
@@ -116,6 +135,10 @@ def _extract_row(*, path: Path, payload: dict[str, Any]) -> dict[str, Any]:
     embedding_gate = embedding_gate_raw if isinstance(embedding_gate_raw, dict) else {}
     embedding_means_raw = embedding_gate.get("means")
     embedding_means = embedding_means_raw if isinstance(embedding_means_raw, dict) else {}
+    validation_rich_gate_raw = payload.get("validation_rich_gate")
+    validation_rich_gate = (
+        validation_rich_gate_raw if isinstance(validation_rich_gate_raw, dict) else {}
+    )
     validation_rich_raw = payload.get("validation_rich_benchmark")
     validation_rich = validation_rich_raw if isinstance(validation_rich_raw, dict) else {}
     validation_gate_raw = validation_rich.get("retrieval_control_plane_gate_summary")
@@ -153,6 +176,8 @@ def _extract_row(*, path: Path, payload: dict[str, Any]) -> dict[str, Any]:
         "generated_at": str(payload.get("generated_at", "") or ""),
         "path": str(path),
         "passed": bool(payload.get("passed", False)),
+        "validation_rich_gate_mode": str(validation_rich_gate.get("mode", "") or ""),
+        "validation_rich_gate_passed": bool(validation_rich_gate.get("passed", False)),
         "tabiv3_latency_p95_ms": _safe_float(tabiv3_means.get("latency_p95_ms"), 0.0),
         "tabiv3_repomap_latency_p95_ms": _safe_float(
             tabiv3_means.get("repomap_latency_p95_ms"), 0.0
@@ -288,6 +313,13 @@ def _render_markdown(*, payload: dict[str, Any]) -> str:
                 emb=_safe_float(latest.get("embedding_enabled_ratio"), 0.0),
             )
         )
+        if str(latest.get("validation_rich_gate_mode", "") or "").strip():
+            lines.append(
+                "- Validation-rich gate: mode={mode}, passed={passed}".format(
+                    mode=str(latest.get("validation_rich_gate_mode")),
+                    passed=bool(latest.get("validation_rich_gate_passed", False)),
+                )
+            )
         lines.append(
             "- Validation-rich Q2 gate: passed={passed}, shadow_coverage={shadow:.4f}, risk_upgrade_gain={gain:.4f}, latency_p95_ms={latency:.2f}".format(
                 passed=bool(latest.get("validation_rich_q2_gate_passed", False)),
