@@ -150,3 +150,126 @@ def test_freeze_stability_main_writes_report(
     assert len(payload["iterations"]) == 3
     assert payload["feature_slice_stability"][0]["name"] == "dependency_recall"
     assert payload["feature_slice_stability"][0]["classification"] == "stable_pass"
+
+
+def test_freeze_stability_collects_validation_rich_gate_failures() -> None:
+    module = _load_script("run_freeze_stability.py")
+    payload = {
+        "validation_rich_gate": {
+            "enabled": True,
+            "passed": False,
+            "mode": "enforced",
+            "summary_path": "",
+            "failures": [
+                {
+                    "repo": "validation_rich_gate",
+                    "metric": "summary",
+                    "actual": "missing",
+                    "operator": "==",
+                    "expected": "present",
+                    "reason": "summary_missing",
+                }
+            ],
+        }
+    }
+
+    failures = module._collect_gate_failures(payload)
+    assert failures == [
+        {
+            "gate": "validation_rich_gate",
+            "metric": "summary",
+            "repo": "validation_rich_gate",
+            "operator": "==",
+            "actual": "missing",
+            "expected": "present",
+            "reason": "summary_missing",
+        }
+    ]
+
+
+def test_freeze_stability_iteration_forwards_validation_rich_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script("run_freeze_stability.py")
+    summary_path = tmp_path / "validation_rich" / "summary.json"
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(json.dumps({"metrics": {"task_success_rate": 1.0}}), encoding="utf-8")
+    captured: dict[str, list[str]] = {}
+
+    class _Completed:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(command, **kwargs):
+        _ = kwargs
+        captured["command"] = list(command)
+        return _Completed()
+
+    monkeypatch.setattr(module.subprocess, "run", fake_run)
+
+    kwargs = {
+        "run_id": 1,
+        "root": tmp_path,
+        "output_dir": tmp_path / "out",
+        "matrix_config": tmp_path / "repos.yaml",
+        "cli_bin": "ace-lite",
+        "fail_on_thresholds": True,
+        "skip_skill_validation": True,
+    }
+    module._run_freeze_iteration(**kwargs, validation_rich_summary=str(summary_path))
+    command = captured["command"]
+    assert "--validation-rich-summary" in command
+    assert command[command.index("--validation-rich-summary") + 1] == str(summary_path)
+
+    module._run_freeze_iteration(**kwargs, validation_rich_summary="")
+    assert "--validation-rich-summary" not in captured["command"]
+
+
+def test_freeze_stability_main_records_validation_rich_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script("run_freeze_stability.py")
+    summary_path = tmp_path / "validation_rich" / "summary.json"
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(json.dumps({"metrics": {"task_success_rate": 1.0}}), encoding="utf-8")
+    captured: list[dict[str, object]] = []
+
+    def fake_run_freeze_iteration(**kwargs):
+        captured.append(dict(kwargs))
+        return module.IterationResult(
+            run_id=int(kwargs["run_id"]),
+            command=["python", "freeze"],
+            returncode=0,
+            elapsed_seconds=0.1,
+            report_path="a.json",
+            freeze_passed=True,
+            tabiv3_retry_attempts=1,
+            gate_failures=[],
+            feature_slice_results={},
+        )
+
+    monkeypatch.setattr(module, "_run_freeze_iteration", fake_run_freeze_iteration)
+    monkeypatch.setattr(
+        module.sys,
+        "argv",
+        [
+            "run_freeze_stability.py",
+            "--runs",
+            "2",
+            "--output-dir",
+            str(tmp_path / "stability"),
+            "--validation-rich-summary",
+            str(summary_path),
+        ],
+    )
+
+    assert module.main() == 0
+    assert len(captured) == 2
+    for kwargs in captured:
+        assert kwargs["validation_rich_summary"] == str(summary_path)
+
+    payload = json.loads((tmp_path / "stability" / "stability_summary.json").read_text(encoding="utf-8"))
+    assert payload["validation_rich_summary_path"] == str(summary_path)

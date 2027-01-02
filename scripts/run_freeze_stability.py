@@ -53,6 +53,7 @@ def _collect_gate_failures(payload: dict[str, Any]) -> list[dict[str, Any]]:
         "plugin_policy_gate",
         "e2e_success_gate",
         "runtime_gate",
+        "validation_rich_gate",
     ):
         gate_raw = payload.get(gate_name)
         gate = gate_raw if isinstance(gate_raw, dict) else {}
@@ -73,6 +74,7 @@ def _collect_gate_failures(payload: dict[str, Any]) -> list[dict[str, Any]]:
                         "operator": str(row.get("operator") or ""),
                         "actual": row.get("actual"),
                         "expected": row.get("expected"),
+                        "reason": str(row.get("reason") or ""),
                     }
                 )
             continue
@@ -129,6 +131,7 @@ def _run_freeze_iteration(
     cli_bin: str,
     fail_on_thresholds: bool,
     skip_skill_validation: bool,
+    validation_rich_summary: str = "",
 ) -> IterationResult:
     run_output = output_dir / f"run-{run_id:02d}"
     run_output.mkdir(parents=True, exist_ok=True)
@@ -147,6 +150,8 @@ def _run_freeze_iteration(
         command.append("--fail-on-thresholds")
     if skip_skill_validation:
         command.append("--skip-skill-validation")
+    if validation_rich_summary:
+        command.extend(["--validation-rich-summary", str(validation_rich_summary)])
 
     started = perf_counter()
     completed = subprocess.run(command, cwd=str(root), check=False, capture_output=True, text=True)
@@ -389,13 +394,18 @@ def _render_markdown(*, payload: dict[str, Any]) -> str:
             if not isinstance(row, dict):
                 continue
             lines.append(
-                "  - gate={gate}, metric={metric}, repo={repo}, actual={actual}, expected={expected}, operator={op}".format(
+                "  - gate={gate}, metric={metric}, repo={repo}, actual={actual}, expected={expected}, operator={op}{reason}".format(
                     gate=str(row.get("gate", "")),
                     metric=str(row.get("metric", "")),
                     repo=str(row.get("repo", "")),
                     actual=str(row.get("actual", "")),
                     expected=str(row.get("expected", "")),
                     op=str(row.get("operator", "")),
+                    reason=(
+                        f", reason={row.get('reason')}"
+                        if str(row.get("reason") or "").strip()
+                        else ""
+                    ),
                 )
             )
         lines.append("")
@@ -457,16 +467,36 @@ def main() -> int:
         action="store_true",
         help="Exit non-zero if stability budget fails.",
     )
+    parser.add_argument(
+        "--validation-rich-summary",
+        default="",
+        help=(
+            "Path to the validation-rich benchmark summary.json generated for this run; "
+            "forwarded to every freeze iteration so the validation_rich_gate is evaluated "
+            "against fresh evidence instead of failing with summary_missing."
+        ),
+    )
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parents[1]
     matrix_config_path = _resolve_path(root=root, value=str(args.matrix_config))
     output_dir = _resolve_path(root=root, value=str(args.output_dir))
     output_dir.mkdir(parents=True, exist_ok=True)
+    validation_rich_summary_arg = str(args.validation_rich_summary or "").strip()
+    validation_rich_summary_path = (
+        _resolve_path(root=root, value=validation_rich_summary_arg)
+        if validation_rich_summary_arg
+        else None
+    )
 
     run_count = max(1, int(args.runs))
     tracked_feature_slices = _parse_csv_names(str(args.tracked_feature_slices))
     iterations: list[IterationResult] = []
+    if validation_rich_summary_path is None:
+        print("[stability] validation-rich summary: (not provided)")
+    else:
+        exists = "present" if validation_rich_summary_path.is_file() else "missing"
+        print(f"[stability] validation-rich summary: {validation_rich_summary_path} ({exists})")
 
     for run_id in range(1, run_count + 1):
         print(f"[stability] running freeze iteration {run_id}/{run_count}...")
@@ -478,6 +508,11 @@ def main() -> int:
             cli_bin=str(args.cli_bin),
             fail_on_thresholds=bool(args.fail_on_thresholds),
             skip_skill_validation=bool(args.skip_skill_validation),
+            validation_rich_summary=(
+                str(validation_rich_summary_path)
+                if validation_rich_summary_path is not None
+                else ""
+            ),
         )
         iterations.append(result)
         print(
@@ -496,6 +531,9 @@ def main() -> int:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "matrix_config": str(matrix_config_path),
         "cli_bin": str(args.cli_bin),
+        "validation_rich_summary_path": (
+            str(validation_rich_summary_path) if validation_rich_summary_path is not None else ""
+        ),
         **summary,
         "iterations": [
             {

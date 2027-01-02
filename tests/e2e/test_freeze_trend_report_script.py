@@ -373,3 +373,152 @@ def test_freeze_trend_report_extract_failure_signatures_includes_q3_gate() -> No
     signatures = module._extract_failure_signatures(payload)
     assert "validation_rich_q3_gate:native_scip_loaded_rate" in signatures
     assert "validation_rich_q3_gate:noise_rate" in signatures
+
+
+def test_freeze_trend_report_extract_failure_signatures_reports_summary_missing() -> None:
+    module = _load_script("build_freeze_trend_report.py")
+    payload = {
+        "validation_rich_gate": {
+            "enabled": True,
+            "passed": False,
+            "mode": "enforced",
+            "report_only": False,
+            "enforced": True,
+            "summary_path": "",
+            "thresholds": {"task_success_rate_min": 0.9},
+            "failures": [
+                {
+                    "repo": "validation_rich_gate",
+                    "metric": "summary",
+                    "actual": "missing",
+                    "operator": "==",
+                    "expected": "present",
+                    "reason": "summary_missing",
+                }
+            ],
+        }
+    }
+
+    signatures = module._extract_failure_signatures(payload)
+    assert signatures == ["validation_rich_gate:summary_missing"]
+
+
+def test_freeze_trend_report_extract_failure_signatures_reports_gate_metric() -> None:
+    module = _load_script("build_freeze_trend_report.py")
+    payload = {
+        "validation_rich_gate": {
+            "enabled": True,
+            "passed": False,
+            "mode": "enforced",
+            "summary_path": "artifacts/benchmark/validation_rich/nightly/summary.json",
+            "failures": [
+                {
+                    "repo": "ace-lite-engine",
+                    "metric": "precision_at_k",
+                    "actual": 0.2,
+                    "operator": ">=",
+                    "expected": 0.4,
+                }
+            ],
+        }
+    }
+
+    signatures = module._extract_failure_signatures(payload)
+    assert signatures == ["validation_rich_gate:precision_at_k"]
+
+
+def test_freeze_trend_report_extract_failure_signatures_skips_passing_validation_rich_gate() -> None:
+    module = _load_script("build_freeze_trend_report.py")
+    payload = {
+        "validation_rich_gate": {
+            "enabled": True,
+            "passed": True,
+            "mode": "enforced",
+            "summary_path": "artifacts/benchmark/validation_rich/nightly/summary.json",
+            "failures": [],
+        }
+    }
+
+    assert module._extract_failure_signatures(payload) == []
+
+
+def test_freeze_trend_report_surfaces_validation_rich_gate_in_top_failures(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_script("build_freeze_trend_report.py")
+
+    history_root = tmp_path / "history"
+    summary_missing_gate = {
+        "enabled": True,
+        "passed": False,
+        "mode": "enforced",
+        "report_only": False,
+        "enforced": True,
+        "source": "config_mode",
+        "summary_path": "",
+        "thresholds": {
+            "task_success_rate_min": 0.9,
+            "precision_at_k_min": 0.4,
+            "noise_rate_max": 0.6,
+        },
+        "failures": [
+            {
+                "repo": "validation_rich_gate",
+                "metric": "summary",
+                "actual": "missing",
+                "operator": "==",
+                "expected": "present",
+                "reason": "summary_missing",
+            }
+        ],
+    }
+    for run_id in (1, 2):
+        report_path = history_root / f"run-{run_id:02d}" / "freeze_regression.json"
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(
+            json.dumps(
+                {
+                    "generated_at": f"2026-03-0{run_id}T04:00:00+00:00",
+                    "passed": False,
+                    "concept_gate": {"enabled": True, "passed": True, "failures": []},
+                    "external_concept_gate": {"enabled": True, "passed": True, "failures": []},
+                    "embedding_gate": {"enabled": True, "passed": True, "failures": []},
+                    "validation_rich_gate": summary_missing_gate,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    def fake_git_diff(cmd, cwd, check, capture_output, text):
+        _ = (cmd, cwd, check, capture_output, text)
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(module.subprocess, "run", fake_git_diff)
+    monkeypatch.setattr(
+        module.sys,
+        "argv",
+        [
+            "build_freeze_trend_report.py",
+            "--history-root",
+            str(history_root),
+            "--latest-report",
+            str(history_root / "run-02" / "freeze_regression.json"),
+            "--output-dir",
+            str(tmp_path / "trend"),
+        ],
+    )
+
+    assert module.main() == 0
+
+    output = json.loads(
+        (tmp_path / "trend" / "freeze_trend_report.json").read_text(encoding="utf-8")
+    )
+    assert output["failure_signature_count"] == 2
+    assert output["failure_top3"] == [{"signature": "validation_rich_gate:summary_missing", "count": 2}]
+    assert output["latest"]["validation_rich_gate_mode"] == "enforced"
+    assert output["latest"]["validation_rich_gate_passed"] is False
+
+    markdown = (tmp_path / "trend" / "freeze_trend_report.md").read_text(encoding="utf-8")
+    assert "- validation_rich_gate:summary_missing: 2" in markdown
+    assert "- Validation-rich gate: mode=enforced, passed=False" in markdown
